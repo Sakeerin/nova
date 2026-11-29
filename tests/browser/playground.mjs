@@ -10,16 +10,20 @@
 // line's data attributes, and fails if that compile took 2,000 ms or more
 // (B12). Then: each console example's output; type_error's diagnostics and
 // closing line; the counter clicked to `Count: 2` in its frame, whose
-// origin is opaque; the depth cases of `tests/playground/depth.mjs`
-// through the editor, compiled in the page's worker, where the stack is
-// thinnest, failing on any throw at 128; 10,000 `if`s showing the too-long
-// message, then hello world; a loop stopped by Stop, then by the 10 s
-// limit, its worker gone each time, the page answering throughout and not
-// showing a `write` from another window; a `std/dom` `fetch` to this server
-// failing, the server seeing no request; every request one of the page's
-// files, none to another host; and the page served again with a module
-// that is not one, saying the compiler could not be loaded. Playwright is
-// the job's own install, as for `counter.mjs`.
+// origin is opaque and whose `sandbox` is exactly `allow-scripts`; the
+// depth cases of `tests/playground/depth.mjs` through the editor, compiled
+// in the page's worker, where the stack is thinnest, failing on any throw
+// at 128; 10,000 `if`s showing the too-long message, then hello world; a
+// loop stopped by Stop, then by the 10 s limit, read while polling as 10.0
+// to 11.5 s, its worker gone each time, the page answering throughout and
+// not showing a `write` from another window; a program printing without
+// end, Stop handled within 1 s (or the 1 MB cap first), and one printing
+// over 1 MB, stopped at the cap with the pane holding its first 1,000,000
+// bytes; a `std/dom` `fetch` to this server failing, the server seeing no
+// request; every request one of the page's files, none to another host;
+// and the page served again with a module that is not one, saying the
+// compiler could not be loaded. Playwright is the job's own install, as for
+// `counter.mjs`.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -84,6 +88,7 @@ const TOO_LONG =
   "The playground's compiler ran out of stack on this program: one of its functions is probably too long for the compiler in the browser. Splitting it into smaller functions should help, and nova build --target wasm compiles it as it is on your own machine.\n";
 const STOPPED = "Stopped.\n";
 const RUN_LIMIT = "Stopped: the program was still running after 10 seconds.\n";
+const OUTPUT_LIMIT = "Stopped: the program printed more than 1 MB.\n";
 // The program fetches this path from the test's own server.
 const PROBE = "/from-the-program";
 
@@ -183,6 +188,8 @@ try {
   check(counter.state === "waiting" && (await page.locator("#frame").isVisible()), `counter: ${JSON.stringify(counter)}`);
   const programFrame = page.frames().find((f) => f !== page.mainFrame());
   check((await programFrame.evaluate(() => self.origin)) === "null", "the program's frame has an origin, not an opaque one");
+  const sandbox = await page.locator("#frame iframe").getAttribute("sandbox");
+  check(sandbox === "allow-scripts", `the program's frame has sandbox "${sandbox}", not exactly "allow-scripts"`);
   const frame = page.frameLocator("#frame iframe");
   const reads = (text) =>
     frame.locator("#app .counter").evaluate((el, t) => el.firstChild?.textContent === t, text);
@@ -229,14 +236,19 @@ try {
   // it runs, and the program's worker goes with its frame.
   const loop = "fn main() {\n    let mut i = 0\n    while true {\n        i = i + 1\n    }\n}\n";
   let slowest = 0;
+  // Poll the page for `ms`, keeping its slowest answer; the time it was
+  // first read `stopped`, or null.
   async function answering(ms) {
     const until = Date.now() + ms;
+    let stoppedAt = null;
     while (Date.now() < until) {
       const t = Date.now();
-      await page.evaluate(() => document.getElementById("status").dataset.state);
+      const now = await page.evaluate(() => document.getElementById("status").dataset.state);
       slowest = Math.max(slowest, Date.now() - t);
+      if (now === "stopped" && stoppedAt === null) stoppedAt = Date.now();
       await new Promise((r) => setTimeout(r, 100));
     }
+    return stoppedAt;
   }
   async function workersAre(n) {
     const until = Date.now() + 5000;
@@ -255,7 +267,7 @@ try {
   check(await workersAre(1), `the loop runs in ${workers.size} workers, not one`);
   // A `write` from another window than the program's frame, here the
   // page's own: the pane shows only the frame's messages.
-  await page.evaluate(() => window.postMessage({ kind: "write", fd: 1, text: "from another window\n" }, "*"));
+  await page.evaluate(() => window.postMessage({ kind: "write", runs: [[1, "from another window\n"]] }, "*"));
   await answering(1000);
   check((await pane()).out === "", `another window's write reached the pane: ${JSON.stringify(await pane())}`);
   await page.click("#stop");
@@ -265,13 +277,64 @@ try {
   await page.click("#run");
   const limitStart = Date.now();
   await page.waitForFunction(() => document.getElementById("status").dataset.state === "running", null, { timeout: 30000 });
-  await answering(9000);
-  await page.waitForFunction(() => document.getElementById("status").dataset.state === "stopped", null, { timeout: 15000 });
-  const limitMs = Date.now() - limitStart;
+  let stoppedAt = await answering(9000);
+  if (stoppedAt === null) {
+    await page.waitForFunction(() => document.getElementById("status").dataset.state === "stopped", null, { timeout: 15000, polling: 50 });
+    stoppedAt = Date.now();
+  }
+  const limitMs = stoppedAt - limitStart;
   check((await pane()).note === RUN_LIMIT, `the limit: ${JSON.stringify(await pane())}`);
+  check(limitMs >= 10_000 && limitMs <= 11_500, `the limit stopped the loop after ${limitMs} ms, not 10,000 to 11,500`);
   await workerGone();
   check(slowest < 1000, `the page took ${slowest} ms to answer while the loop ran`);
   console.log(`playground: the loop stopped by Stop, then by the limit after ${limitMs} ms; the page answered within ${slowest} ms`);
+
+  // A program printing without end, for 1 s, the wait the test's own, not
+  // the page's, which a flood would hold up: then Stop is handled within
+  // 1 s, unless the 1 MB cap stopped the program first, its frame and
+  // worker gone, the pane holding at most 1,000,000 bytes of its lines, in
+  // order. Then one printing 200,000 lines, about 2.3 MB: stopped at the
+  // cap, the pane holding its first 1,000,000 bytes exactly.
+  const bytes = (text) => Buffer.byteLength(text, "utf8");
+  const theLines = Array.from({ length: 200_000 }, (_, k) => `line ${k}\n`).join("");
+  const theFirst = (out) => out.length <= theLines.length && theLines.startsWith(out);
+  const flood = 'fn main() {\n    let mut i = 0\n    while true {\n        println("line ${i}")\n        i = i + 1\n    }\n}\n';
+  await edit(flood);
+  runs += 1;
+  await page.click("#run");
+  await page.waitForFunction(
+    (n) => {
+      const s = document.getElementById("status").dataset;
+      return s.run === String(n) && s.state !== "compiling";
+    },
+    runs,
+    { timeout: 30000 },
+  );
+  await new Promise((r) => setTimeout(r, 1000));
+  const stopAt = Date.now();
+  const handled = await page.click("#stop", { force: true, timeout: 1000 }).then(
+    () => true,
+    () => false,
+  );
+  const stopMs = Date.now() - stopAt;
+  check(handled && (await state()) === "stopped", `Stop was not handled within 1 s of a program printing without end (${stopMs} ms)`);
+  const flooded = await pane();
+  check(
+    (flooded.note === STOPPED || flooded.note === OUTPUT_LIMIT) && flooded.err === "" && bytes(flooded.out) <= 1_000_000 && theFirst(flooded.out),
+    `printing without end: ${JSON.stringify({ note: flooded.note, err: flooded.err.slice(0, 200), bytes: bytes(flooded.out) })}`,
+  );
+  await workerGone();
+  const by = flooded.note === STOPPED ? "Stop" : "the cap";
+  const capped = await runSource('fn main() {\n    let mut i = 0\n    while i < 200000 {\n        println("line ${i}")\n        i = i + 1\n    }\n}\n');
+  check(
+    capped.state === "stopped" && capped.note === OUTPUT_LIMIT && capped.err === "" && bytes(capped.out) === 1_000_000 && theFirst(capped.out),
+    `the 1 MB cap: ${JSON.stringify({ state: capped.state, note: capped.note, err: capped.err.slice(0, 200), bytes: bytes(capped.out) })}`,
+  );
+  await workerGone();
+  console.log(
+    `playground: printing without end, Stop handled in ${stopMs} ms (stopped by ${by}, ${bytes(flooded.out)} bytes shown); ` +
+      `200,000 lines stopped at the cap, ${bytes(capped.out)} bytes shown`,
+  );
 
   // The program's own network: none.
   const fetching = `import dom\n\nasync fn main() {\n    match fetch("${origin}${PROBE}").await {\n        Ok(res) => println("fetched: \${res.status}")\n        Err(e) => println("failed: \${e.message}")\n    }\n}\n`;

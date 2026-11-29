@@ -7,10 +7,11 @@
 // nine words, and `panic_info`, two words a panic hook fills.
 //
 // A throw out of `compile` leaves the instance past use. It is classified
-// (§3.7): a `RangeError` about the call stack, or an out-of-bounds trap
-// with no panic message, is the compiler running out of stack on a long
-// function body, `too-long`; anything else is `internal`. Either way the
-// next compile runs on a fresh instance of the module already compiled.
+// (§3.7): a `RangeError` about the call stack (Firefox's `InternalError`,
+// "too much recursion"), or an out-of-bounds trap with no panic message, is
+// the compiler running out of stack on a long function body, `too-long`;
+// anything else is `internal`. Either way the next compile runs on a fresh
+// instance of the module already compiled.
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -25,11 +26,13 @@ const ERRORS = 7;
 const PAGE = 8;
 
 // Whether a throw out of `compile`, with the panic message `panic` ("" if
-// none), is the stack running out on a long function body (§3.7): V8's own
-// stack, or Rust's shadow stack, which ends in an out-of-bounds access.
+// none), is the stack running out on a long function body (§3.7): the JS
+// engine's own stack (V8's `RangeError`, Firefox's `InternalError`), or
+// Rust's shadow stack, which ends in an out-of-bounds access.
 export function tooLong(error, panic) {
   if (panic !== "") return false;
   if (error instanceof RangeError) return /call stack/i.test(error.message);
+  if (error instanceof Error && error.name === "InternalError") return /too much recursion/i.test(error.message);
   if (error instanceof WebAssembly.RuntimeError) return /memory access out of bounds/i.test(error.message);
   return false;
 }

@@ -27,13 +27,13 @@ changes yet.
   sandboxed frame of its own: an editor that opens on hello world, Run
   and Stop, eight examples to pick from, the diagnostics as `nova`
   prints them, and a program's output. The program has no network, and
-  one still running after 10 seconds is stopped, though a page waiting
-  for clicks is left to wait. A function too long for the compiler in
-  the browser is named, with the advice to split it. In CI the compiler
-  is 657,316 bytes gzipped, after `wasm-opt`, and compiles hello world
-  the first time in 82.2 ms in Chromium. The page is a CI artifact,
-  `playground`, until 6.8 puts it on the site; no release carries it
-  (6.1, ADR 0063).
+  one still running after 10 seconds, or printing more than 1 MB, is
+  stopped, though a page waiting for clicks is left to wait. A function
+  too long for the compiler in the browser is named, with the advice to
+  split it. In CI the compiler is 657,316 bytes gzipped, after
+  `wasm-opt`, and compiles hello world the first time in 82.2 ms in
+  Chromium. The page is a CI artifact, `playground`, until 6.8 puts it
+  on the site; no release carries it (6.1, ADR 0063).
 - **`init` takes `print(fd, text)`:** a WASM build's `app.js` hands it
   every write to standard output (1) and error (2), whole and in order,
   in place of Node's streams or the console. Without it nothing changes

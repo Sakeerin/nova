@@ -8,6 +8,16 @@
 //! byte; a failure the same error count, and the text `render_to_string`
 //! makes of `nova_driver::analyze`'s diagnostics, the file named
 //! `main.nova`.
+//!
+//! So a failure's text is held to the native front end's, `analyze`'s
+//! (native std, the native target), not to what `nova build --target wasm`
+//! prints. Two kinds of failure are untested here: a diagnostic only the
+//! WASM target gives, such as an `import fs`, which `analyze` lets through
+//! (the playground's text and count were compared with `nova build
+//! --target wasm`'s by hand, in 6.1's review, and agreed); and a limit of
+//! WebAssembly's, which is `build_program_wasm`'s own error, on which this
+//! test panics. The Node test meets the locals limit through the page's
+//! module.
 
 use std::path::{Path, PathBuf};
 
@@ -219,6 +229,22 @@ fn a_missing_module_fails_as_nova_fails() {
         matches!(outcome, Outcome::Failed { errors: 1, .. }),
         "{outcome:?}"
     );
+}
+
+/// An import of `main`, the file itself: `nova` finds `main.nova` beside
+/// the entry, so the module imports itself.
+#[test]
+fn an_import_of_main_fails_as_nova_fails() {
+    let outcome = the_same(
+        "import-main",
+        "import main\n\nfn main() {\n    println(\"hi\")\n}\n",
+    );
+    match outcome {
+        Outcome::Failed { text, errors: 1 } => {
+            assert!(text.contains("module `main` imports itself"), "{text}")
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

@@ -12,6 +12,8 @@
 
 const RUN_LIMIT_MS = 10_000;
 const COMPILE_LIMIT_MS = 30_000;
+// The program's output the pane holds, in UTF-8 bytes.
+const OUTPUT_LIMIT = 1_000_000;
 
 const MESSAGES = {
   internal:
@@ -19,6 +21,7 @@ const MESSAGES = {
   runLimit: "Stopped: the program was still running after 10 seconds.",
   stopped: "Stopped.",
   compileLimit: "The compiler took more than 30 seconds and was restarted.",
+  outputLimit: "Stopped: the program printed more than 1 MB.",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -43,6 +46,9 @@ let frame = null;
 let drawing = false;
 let program = null;
 let runTimer = null;
+// The bytes of the program's output in the pane.
+let printed = 0;
+const encoder = new TextEncoder();
 
 // The compiler is ready, the runner's text is here, and no compile is in
 // flight.
@@ -69,6 +75,25 @@ function show(kind, text) {
 
 function note(text) {
   show("note", `${text}\n`);
+}
+
+// A run of the program's output, `fd` its stream: shown, unless it would
+// take the pane past OUTPUT_LIMIT bytes; then the part that fits is shown
+// and the program stopped, as Stop stops it. False once stopped.
+function printedRun(fd, text) {
+  const kind = fd === 2 ? "err" : "out";
+  const bytes = encoder.encode(text);
+  if (printed + bytes.length <= OUTPUT_LIMIT) {
+    printed += bytes.length;
+    show(kind, text);
+    return true;
+  }
+  // A character cut at the limit is left out.
+  const fits = new TextDecoder().decode(bytes.subarray(0, OUTPUT_LIMIT - printed), { stream: true });
+  if (fits !== "") show(kind, fits);
+  printed = OUTPUT_LIMIT;
+  stopProgram(MESSAGES.outputLimit);
+  return false;
 }
 
 function tooLong() {
@@ -174,6 +199,7 @@ function startProgram({ js, wasm, page }) {
     `<body><div id="app"></div><script nonce="${nonce}">${runner}</script></body></html>`;
   program = { js, wasm, page };
   drawing = page;
+  printed = 0;
   frameBox.hidden = !page;
   frameBox.replaceChildren(frame);
   runTimer = setTimeout(() => stopProgram(MESSAGES.runLimit), RUN_LIMIT_MS);
@@ -197,7 +223,7 @@ function stopProgram(why) {
 }
 
 // What the program's frame says: only its own window's messages count,
-// and only as text.
+// and only as text. A `write` is a batch of runs, `[fd, text]`.
 addEventListener("message", (event) => {
   if (frame === null || event.source !== frame.contentWindow) return;
   const m = event.data;
@@ -206,8 +232,10 @@ addEventListener("message", (event) => {
     const { js, wasm, page } = program;
     program = null;
     frame.contentWindow.postMessage({ js, wasm, page }, "*", [wasm.buffer]);
-  } else if (m.kind === "write") {
-    show(m.fd === 2 ? "err" : "out", String(m.text));
+  } else if (m.kind === "write" && Array.isArray(m.runs)) {
+    for (const run of m.runs) {
+      if (Array.isArray(run) && !printedRun(run[0], String(run[1]))) break;
+    }
   } else if (m.kind === "end" || m.kind === "error") {
     if (m.kind === "error") show("err", `${String(m.text)}\n`);
     if (runTimer === null) return;
