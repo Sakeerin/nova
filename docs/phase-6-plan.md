@@ -460,6 +460,28 @@ This plan's `path:line`s stay `4fe11d55`'s.
   (recommended: none that run on open); the editor (a textarea, or a
   library, asked); the MSRV job and `wasm32`; a release asset or not.
 
+**Amended 2026-11-29 (6.1, branch `claude/loving-archimedes-frtf5q-61`,
+ADR 0063; spec
+`docs/superpowers/specs/2026-11-28-phase-6-1-the-playground-design.md`):**
+the playground is built. The entry is a new unpublished crate,
+`nova-playground`: S0's front end, its steps copied from `nova-driver`
+and held to it by a test, and the WASM backend, built for
+`wasm32-unknown-unknown` behind a C ABI; codegen compiles on the
+caller's thread on wasm32, with 4 MiB of shadow stack; the shim's
+`init` takes a print hook. The page, in `tools/playground/`, runs the
+compiler in a worker and each program in a sandboxed frame, with a 10 s
+limit and Stop; a Playground job builds and tests it, and the MSRV job
+checks the crate for wasm32 on 1.78. In CI, on the draft pull request
+#154 (run 46121925044, 20 jobs green): 657,316 bytes gzipped after
+`wasm-opt`; hello world's first compile 82.2 ms in Chromium; every
+depth case at 128 survived in the worker; the Playground job 2m14s. A
+long body's overflow is caught and named on the page. The page is a CI
+artifact until 6.8 deploys it. By the user's rulings of 2026-11-28 it is
+built without LTO, which Cargo does not apply beside an `rlib`, and
+console programs run in a classic worker; about 2,500 lines with tests,
+above this entry's 800 to 1,500. This plan's `path:line`s stay
+`4fe11d55`'s.
+
 ### 6.2 — The stability policy, the RFC process, the MSRV policy and `SECURITY.md`
 - **Goal:** what `1.0.0` promises, and how it changes, written first.
 - **Deliverables:** `docs/stability.md` (name per spec: coverage,

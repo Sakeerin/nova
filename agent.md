@@ -164,6 +164,14 @@ which `nova-cli` builds through `nova-driver`'s `build_test_program_with`;
 `nova-lsp` depends on `nova-doc`, whose rule hides an example's hidden
 lines in hover (`docs/adr/0035-doc-tests.md`).
 
+**Amended 2026-11-29 (branch `claude/loving-archimedes-frtf5q-61`):**
+`nova-playground`, `publish = false`, is the playground's compiler: the
+front-end crates and `nova-codegen-wasm`, built for
+`wasm32-unknown-unknown`, compiling one source text behind a C ABI for
+the page's worker; the steps of `nova-driver`'s front end it needs are
+copied, and a test holds them to the driver. It depends on no external
+crate (`docs/adr/0063-the-playground.md`).
+
 ---
 
 ## 6. Compilation Pipeline (Data Flow)

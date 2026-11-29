@@ -363,6 +363,17 @@ token `nova_wake`, and either exports `nova_turn` and `nova_gc_switches`
 (`docs/superpowers/specs/2026-10-16-phase-4-2-std-dom-and-the-shim-design.md`
 §3.1, §5, §7; ADR 0041).
 
+**Amended 2026-11-29 (branch `claude/loving-archimedes-frtf5q-61`, ADR
+0063):** built for `wasm32-unknown-unknown`, as the playground builds
+the backend, `compile_module` compiles on the caller's thread, whose
+stack the playground's build sets; natively it still compiles on its
+256 MB thread. The shim's `init` takes `print(fd, text)`, which gets
+every write to standard output (1) and error (2), whole and in order,
+in place of Node's streams or the console; without it the output goes
+where it went
+(`docs/superpowers/specs/2026-11-28-phase-6-1-the-playground-design.md`
+§3.2, §3.5).
+
 ---
 
 ## 9. Debugging
