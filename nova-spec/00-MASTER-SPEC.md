@@ -955,6 +955,17 @@ WASM, which ADRs 0048 and 0061 mapped here, is on the backlog. Item 4's
 site is on GitHub Pages until there is a domain. The phase's release is
 `1.0.0`, in place of the `v0.6.0` that §7 would give it.
 
+**Amended 2026-11-29 (branch `claude/loving-archimedes-frtf5q-61`, ADR
+0063):** item 5 is built
+(`docs/superpowers/specs/2026-11-28-phase-6-1-the-playground-design.md`):
+the playground compiles Nova in the browser with the Rust `nova`'s own
+front end and WASM backend, built for WebAssembly as the unpublished
+crate `nova-playground`, the compiler in a worker and each program in a
+sandboxed frame, with no network. In CI its compiler is 657,316 bytes
+gzipped and compiles hello world in 82.2 ms in Chromium, and every depth
+case at 128 survives, within ADR 0062's limits. The page is a CI
+artifact until item 4's site carries it.
+
 ---
 
 ## 4. Files in This Spec Bundle
