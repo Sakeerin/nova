@@ -21,7 +21,9 @@ use std::collections::HashMap;
 
 use nova_diagnostics::{render, Diagnostic, FileDb, FileId, Severity};
 use nova_mir::ExternAbi;
-use nova_resolver::{CompileTarget, Def, DefKind, Definitions, ModuleId, ModuleSource};
+use nova_resolver::{
+    CompileTarget, Def, DefKind, Definitions, ImportTarget, ModuleId, ModuleSource,
+};
 
 /// The name the source is compiled under, as diagnostics show it.
 pub const FILE_NAME: &str = "main.nova";
@@ -51,7 +53,7 @@ const TARGET: CompileTarget = CompileTarget::Wasm;
 const A_BUG: &str = "internal WASM codegen error (this is a compiler bug)";
 
 /// Compile `source` as `nova build --target wasm` compiles a loose
-/// `main.nova` that imports no file, with std embedded.
+/// `main.nova` alone in its directory, with std embedded.
 pub fn compile(source: &str) -> Outcome {
     let mut shown = Shown::default();
     let Some(mir) = lower(source, &mut shown) else {
@@ -153,7 +155,7 @@ impl Shown {
 }
 
 /// The front end and MIR, as `nova build --target wasm` runs them on a
-/// loose `main.nova` that imports no file: `None` once a stage has shown an
+/// loose `main.nova` alone in its directory: `None` once a stage has shown an
 /// error, as each stops. Copied from `FrontendContext::check`, for one
 /// module without `std/test`, and `lower_to_mir_for`, for WASM.
 fn lower(source: &str, shown: &mut Shown) -> Option<nova_mir::Module> {
@@ -164,12 +166,11 @@ fn lower(source: &str, shown: &mut Shown) -> Option<nova_mir::Module> {
     }
     strip_test_functions(&mut ast);
     let std_files = register_std(&mut shown.db);
-    // A loose module is named by its file's stem, and an import of a file
-    // beside it would be "cannot find module".
+    // A loose module is named by its file's stem.
     let sources = [ModuleSource {
         name: "main".to_string(),
         file: &ast,
-        imports: HashMap::new(),
+        imports: imports(&ast),
         text: shown.db.get_source(file),
         package: None,
         importable: Vec::new(),
@@ -219,6 +220,28 @@ fn parse(source: &str, file: FileId, shown: &mut Shown) -> nova_ast::File {
     }));
     shown.add(&diagnostics);
     parsed.file
+}
+
+/// What `file`'s imports name: `import main` names the module itself,
+/// `main.nova`, the one file there is; an import of any other file finds
+/// nothing, so the resolver says "cannot find module". Copied from
+/// `nova-driver`'s `load_program` (`program.rs`), its loop over a module's
+/// single-segment imports, and `Loader::find_place`'s loose case, which
+/// finds `main.nova` beside the entry: the entry itself, module 0.
+fn imports(file: &nova_ast::File) -> HashMap<String, ImportTarget> {
+    let mut imports = HashMap::new();
+    for item in &file.items {
+        let nova_ast::Item::Import(import) = &item.value else {
+            continue;
+        };
+        let [segment] = import.path.value.segments.as_slice() else {
+            continue;
+        };
+        if segment.value == "main" {
+            imports.insert(segment.value.clone(), ImportTarget::Module(0));
+        }
+    }
+    imports
 }
 
 /// Remove every top-level `@test` function, before resolving. Copied from

@@ -82,15 +82,17 @@ pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
 /// # Safety
 ///
 /// `ptr` and `len` name `len` bytes the caller may read, such as a buffer
-/// [`alloc`] returned.
+/// [`alloc`] returned, or one the last call named: the source is copied
+/// before that call's buffers are freed.
 #[no_mangle]
 pub unsafe extern "C" fn compile(ptr: *const u8, len: usize) -> *const u32 {
     set_panic_hook();
-    // The last compile's buffers go first, so two never coexist.
-    LAST.with(|last| *last.borrow_mut() = Last::default());
     // SAFETY: the caller's promise.
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    let outcome = crate::compile(&String::from_utf8_lossy(bytes));
+    let source = String::from_utf8_lossy(bytes).into_owned();
+    // Then the last compile's buffers go, so two never coexist.
+    LAST.with(|last| *last.borrow_mut() = Last::default());
+    let outcome = crate::compile(&source);
     let (status, wasm, js, text, errors, page) = match outcome {
         Outcome::Compiled {
             wasm,

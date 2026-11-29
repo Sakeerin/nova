@@ -10,12 +10,13 @@
 // `<page>/examples.json` compiles and, run by `init({ wasm, print })` from
 // a `data:` import, prints its expected text, with nothing on standard
 // error; `page` is set for the counter alone; type_error's diagnostics and
-// error count; the ABI keeps `compile`'s buffers until the next compile;
-// the depth cases of `depth.mjs` at 128 (no throw, each typed kind's
-// output, nested `fn` items E0900) and 129 (P0002); 10,000 `if`s in a row
-// are `too-long`, and hello world compiles on the next instance; 10,000
-// `while` loops meet the locals limit; `tooLong` calls a panic's throw
-// internal; and `build.mjs` fails at its limit and at its two guards, the
+// error count; the ABI keeps `compile`'s three buffers until the next
+// compile; the depth cases of `depth.mjs` at 128 (no throw, each typed
+// kind's output, nested `fn` items E0900) and 129 (P0002); 10,000 `if`s in
+// a row are `too-long`, and hello world compiles on the next instance;
+// 10,000 `while` loops meet the locals limit; `tooLong` calls a panic's
+// throw internal, and Firefox's "too much recursion" (a made error)
+// too-long; and `build.mjs` fails at its limit and at its two guards, the
 // runner's on each of its two patterns. It prints the figures. It reads
 // `<page>`, this directory and `tools/playground/` (`build.mjs` reads the
 // fixed list's files), and writes only in two directories under the
@@ -80,23 +81,32 @@ for (const { name, source, expected } of examples) {
 
 // The ABI's promise (`abi.rs`): what `compile` returns lives until the next
 // compile, so memory the caller allocates and fills meanwhile leaves
-// `app.wasm` as it was. `compiler.js` copies each buffer at once, so only
-// the ABI's own calls show it.
+// `app.wasm`, `app.js` and the text as they were: hello world's module and
+// shim, then type_error's diagnostics. `compiler.js` copies each buffer at
+// once, so only the ABI's own calls show it.
 const ex = compiler.exports;
-const helloBytes = new TextEncoder().encode(example("hello").source);
-const sourceAt = ex.alloc(helloBytes.length);
-new Uint8Array(ex.memory.buffer, sourceAt, helloBytes.length).set(helloBytes);
-const wordsAt = ex.compile(sourceAt, helloBytes.length);
-ex.dealloc(sourceAt, helloBytes.length);
-// A word, read afresh each time: an allocation may grow the memory.
-const word = (i) => new Uint32Array(ex.memory.buffer, wordsAt, 9)[i];
-assert.equal(word(0), 0, "hello's status through the ABI");
-const appWasm = new Uint8Array(ex.memory.buffer, word(1), word(2)).slice();
-for (let k = 0; k < 64; k += 1) {
-  const at = ex.alloc(64 << 10);
-  new Uint8Array(ex.memory.buffer, at, 64 << 10).fill(0xaa);
+for (const [name, status, buffers] of [
+  ["hello", 0, [["app.wasm", 1], ["app.js", 3]]],
+  ["type_error", 1, [["the text", 5]]],
+]) {
+  const sourceBytes = new TextEncoder().encode(example(name).source);
+  const sourceAt = ex.alloc(sourceBytes.length);
+  new Uint8Array(ex.memory.buffer, sourceAt, sourceBytes.length).set(sourceBytes);
+  const wordsAt = ex.compile(sourceAt, sourceBytes.length);
+  ex.dealloc(sourceAt, sourceBytes.length);
+  // A word, read afresh each time: an allocation may grow the memory.
+  const word = (i) => new Uint32Array(ex.memory.buffer, wordsAt, 9)[i];
+  assert.equal(word(0), status, `${name}'s status through the ABI`);
+  const kept = buffers.map(([, i]) => new Uint8Array(ex.memory.buffer, word(i), word(i + 1)).slice());
+  assert.ok(kept.every((b) => b.length > 0), `${name}: an empty buffer through the ABI`);
+  for (let k = 0; k < 64; k += 1) {
+    const at = ex.alloc(64 << 10);
+    new Uint8Array(ex.memory.buffer, at, 64 << 10).fill(0xaa);
+  }
+  buffers.forEach(([what, i], n) => {
+    assert.deepEqual(new Uint8Array(ex.memory.buffer, word(i), word(i + 1)), kept[n], `${what} changed before the next compile`);
+  });
 }
-assert.deepEqual(new Uint8Array(ex.memory.buffer, word(1), word(2)), appWasm, "app.wasm changed before the next compile");
 
 // The depth cases: no throw at 128, P0002 at 129.
 let ran = 0;
@@ -146,6 +156,10 @@ assert.equal(tooLong(new RangeError("Maximum call stack size exceeded"), ""), tr
 assert.equal(tooLong(new WebAssembly.RuntimeError("memory access out of bounds"), ""), true, "the shadow stack's");
 assert.equal(tooLong(new RangeError("Maximum call stack size exceeded"), "panicked at x"), false, "a panic is internal");
 assert.equal(tooLong(new WebAssembly.RuntimeError("unreachable"), ""), false, "another trap is internal");
+// Firefox's overflow, made here: an `InternalError`, "too much recursion".
+const recursion = Object.assign(new Error("too much recursion"), { name: "InternalError" });
+assert.equal(tooLong(recursion, ""), true, "Firefox's overflow is too-long");
+assert.equal(tooLong(recursion, "panicked at x"), false, "a panic is internal, in Firefox too");
 
 // The build's limit (B12): `build.mjs` fails on a module of 5,000,000
 // bytes or more gzipped; random bytes do not compress.
