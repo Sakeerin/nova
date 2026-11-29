@@ -649,3 +649,281 @@ CI green on it and on `main`'s merged commit, and:
   block; the Release run is green, Publish skipped;
 - ADR 0063 and §8's notes are merged. Then 6.2, if not under way, waits
   for the user's word.
+
+## Amendment (2026-11-28)
+
+Dated, with the plan
+(`docs/superpowers/plans/2026-11-28-phase-6-1-the-playground.md`), after
+the prototype, its measurement on CI, and the plan's split, replay and
+mutants. Where this section and the text
+above differ, this section holds; ADR 0063 records each point. It names
+`main`'s commits only.
+
+1. **No LTO: the user's ruling R1 of 2026-11-28,** "ใช้ z ไม่มี LTO
+   (แนะนำ)" ("use `z` without LTO", recommended) (§1 item 1, §3.1's
+   "`cdylib` and `rlib`", §3.4, §6 item 2, §11's B4 and the spec's own
+   decision 3). Cargo does not apply LTO to a crate whose types include
+   `rlib`: with `lto = true`, the verbose build of `nova-playground`
+   passed `-C opt-level=z -C codegen-units=1 -C strip=symbols` and no `-C
+   lto`. Measured in Node 22, the module as cargo writes it: `z` with
+   both crate types, no LTO, 2,107,926 bytes raw and 665,686 zlib level
+   9, hello world's first compile 115 ms, a median of 62.9 ms, depth 128
+   needing 300 to 350 KB of V8's 984 KB; `z` with LTO, the `cdylib`
+   alone (measured, then reverted), 1,518,906 and 515,370 bytes, 99.6
+   and 52.8 ms, 400 to 450 KB. The crate keeps both types, as §3.1 has
+   it; `[profile.playground]` is `inherits = "release"`, `opt-level =
+   "z"`, `codegen-units = 1` and `strip = true`, with no `lto`, its
+   comment saying why; B4's fallback becomes opt-level 3 without LTO. A
+   `cdylib`-only crate (a fifth unpublished crate, a second lock block)
+   and `cargo rustc --crate-type cdylib` were the options not taken.
+2. **A classic worker for console programs: the user's ruling R2 of
+   2026-11-28,** "ใช้ classic worker (แนะนำ)" ("use a classic worker",
+   recommended) (§3.6's "a module worker the runner starts inside the
+   iframe", §6 item 3, the spec's own decision 5). In an opaque origin
+   Chromium does not start a module worker from a `blob:` URL, even with
+   no policy at all; a classic `blob:` worker starts, instantiates
+   WebAssembly, imports a `blob:` module and is refused `fetch`. The
+   runner starts a classic worker whose source is its own `run` function,
+   which imports `app.js` from a `blob:` URL. Removing the frame closes
+   the worker; Stop and the 10 s limit stop a console loop with the page
+   answering (within 3 ms in CI).
+3. **A looping `std/dom` program in the headless shell: the user's
+   ruling R3 of 2026-11-28,** "ยอมรับ + บันทึก (แนะนำ)" ("accept and
+   record", recommended) (§9 risk 2, confirmed). The headless shell that
+   Playwright's `chromium.launch()` gives, which CI's test uses too, ran
+   a sandboxed `srcdoc` frame on the page's thread (Chromium 153,
+   locally), even with `IsolateSandboxedIframes`; a `std/dom` program,
+   which runs on its frame's thread, that never yields freezes the tab
+   before Stop or the limit can act. Full Chromium runs the frame in another process: the
+   page answered in 1 ms during a spin, and Stop removed a looping
+   program. Recorded as a known limit in ADR 0063; no test of it.
+4. **The draft pull request: the user's ruling R4 of 2026-11-28,**
+   "อนุญาต push […] + draft PR (แนะนำ)" ("allow the push of […] and a
+   draft PR", recommended; the elided word names the measurement
+   branch) (§6's last paragraph). The prototype went to the draft pull
+   request #154, measurement only, closed unmerged: CI run 46121925044,
+   20 jobs, all green; Release run 46121924978, green, Publish skipped.
+   It answered §6 items 1, 2 and 6 (items 13 to 15 below).
+5. **Linux `selfhost.rs` over its line on #154: the user's ruling R5 of
+   2026-11-28,** "บันทึก ดูอีกทีใน PR จริง (แนะนำ)" ("record it, look
+   again in the real PR", recommended) (§12's "`selfhost.rs` within its
+   lines"). It finished in 83.04 s against 80 s (macOS 72.14 against
+   100, Windows 79.28 against 110; #153's run 45954286014: 57.68, 60.47,
+   88.90), counts unchanged, in a cold run on a newer stable; 6.1 changes
+   neither `selfhost/` nor the native path. Recorded as the runner's; if
+   this pull request's run is over a line again, the user is asked with
+   the merge question.
+6. **MSRV's cache step under cargo 1.78: the user's ruling R6 of
+   2026-11-28,** "บันทึกไว้ แก้ทีหลัง (แนะนำ)" ("record it, fix it later",
+   recommended). On #154 the post-job step of `Swatinem/rust-cache@v2` in
+   the MSRV job ran `cargo metadata --all-features`, which cargo 1.78
+   cannot finish (`assert_cmd` 2.2.1's manifest needs `edition2024`),
+   logged the error and saved a 1,682-byte cache under the new key; the
+   job passed. `assert_cmd` 2.2.1 is in `main`'s `Cargo.lock` at
+   `9142d541`; the changed lock made a new key and the step tried a save.
+   Recorded in ADR 0063's "Found outside 6.1"; not fixed in 6.1.
+7. **`app.js` from a `blob:` URL, and the policies as written** (§3.6,
+   "The CSP", which left the strings to the prototype). Inline code the
+   runner makes is refused by the page's policy, which a `srcdoc` frame
+   obeys beside its own, so `app.js` loads from a `blob:` URL. The
+   page's policy: `default-src 'none'; script-src 'self'
+   'sha256-RUNNER_HASH' blob: 'wasm-unsafe-eval'; worker-src 'self'
+   blob:; connect-src 'self'; style-src 'self'; base-uri 'none';
+   form-action 'none'`, `build.mjs` writing the runner's hash in place of
+   `RUNNER_HASH`. Each frame's: `default-src 'none'; script-src
+   'nonce-…' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src
+   'none'`, a nonce of 32 hexadecimal digits per Run. Neither allows
+   inline styles, so a `std/dom` program's `style` attribute does nothing.
+8. **The `connect-src 'none'` mutant cannot be caught** (§5's mutants,
+   "no `connect-src 'none'`"). With it removed, the frame's `default-src
+   'none'` still refuses the program's `fetch`: an equivalent mutant.
+   `connect-src *` in its place is caught: the server sees the program's
+   request, since the page's policy, `connect-src 'self'`, alone lets a
+   frame reach the page's own origin. Every other mutant §5 names was
+   caught, and one more: the hook's null check broken (the print hook's
+   second test). The plan's mutants (item 17) found five checks the
+   prototype's tests did not hold, each since added to its test: std's
+   file names in a
+   diagnostic (the equality test's seventh, an `impl String` overlapping
+   std's, E0074 at `<std/strings>`), a panic's throw classified
+   too-long and the instance after an overflow not a fresh one (the Node
+   test, which also checks `tooLong` itself), `build.mjs`'s limit (the
+   Node test builds 5,000,000 random bytes, in
+   `nova-playground-test-limit`, and sees it fail), and output written as
+   HTML (the Chromium test prints `<b>bold</b> &amp; <i>`). The plan's
+   first fact-check found three more: the ABI's promise that `compile`'s
+   buffers live until the next compile, which a caller of the ABI can see
+   though `compiler.js` copies them at once (the Node test compiles hello
+   world through the ABI, allocates and fills 64 buffers of 64 KiB, and
+   reads `app.wasm` again, unchanged); `build.mjs`'s two guards, a runner
+   holding a closing script tag and an `index.html` without its
+   placeholder (the Node test, in `nova-playground-test-guards`); and the
+   worker's `load-error` (the Chromium test serves the page with bytes
+   that are not a module for its compiler, and the page says so). The
+   plan's second fact-check found two more: the runner guard's other pattern, `<!--` (the
+   Node test feeds it too), and the page's check of a message's window,
+   first thought unreachable (the Chromium test posts a `write` from the
+   page's own window while a loop runs, and the pane stays empty).
+9. **The figures, against the estimates.**
+   - **Size** (§3.4, the spike's 1,534,479 bytes raw and 519,967 gzipped
+     at `z` with LTO): on #154 2,104,192 bytes raw, 1,928,580 after
+     `wasm-opt` (8.35% less), 657,316 gzipped, 13.1% of B12's 5,000,000.
+   - **Hello world's first compile** (§3.4, the spike's 126 ms in
+     Chromium): 82.2 ms in CI's Chromium 141 worker; locally 124.9 to
+     156.0 ms, median 131.7, in Chromium 153's. **Ready:** 70 ms after
+     navigation in CI (the spike's 60), locally a median of 65.6.
+   - **The long-body limits** (§3.7, the spike's worker: 1,500 `if`s
+     compile and 2,000 overflow, 600 and 800 `while` loops): locally in
+     Chromium's worker 2,000 and 2,149 `if`s, 997 and 1,074 loops; on its
+     main thread 3,822 and 4,107, 1,954 and 2,105; in Node 4,743 and
+     5,097, 1,682 and 1,813. Every depth case at 128 survived in Node,
+     in the worker and on the main thread, and in CI's worker (84 cases).
+   - **The job's time** (§4, "5 to 8 minutes cold"): the Playground job
+     took 2m14s on #154, 14th of 20 jobs; MSRV took 54 s against #153's
+     49 s, the wasm32 check 9.59 s ("about a minute more"); CI's wall
+     time 12m15s against #153's 11m52s.
+   - **The line count** (§7, "about 1,200 to 1,700 lines"): 2,609 lines
+     added and 6 removed over 29 files outside this spec and ADR 0063's
+     records, 1,184 of them tests (`lib.rs`'s unit-test module, 77 lines,
+     among them; with item 8's ten later checks) and 154 CSS. **The copy** (§3.1, "about 60 lines"): about 145
+     lines of code after rustfmt.
+   - **Memory** (§3.3, "about 5.25 MB"): a fresh instance is 84 pages,
+     5,505,024 bytes; 13,303,808 to 14,090,240 after a compile. **Tests**
+     (§4): 14 more on each system, 2852/0/10, 2852/0/9, 2829/0/9 on #154;
+     15 more with the equality test's seventh (item 8), so this pull
+     request's are 2853/0/10, 2853/0/9 and 2830/0/9, and its Chromium
+     test makes 99 Runs, not 98.
+10. **The spec's citations** hold at `9142d541`: its 64 citations with a
+    path resolve there, 54 by the full path and 10 by the file their
+    sentence names, and the drafter read its 44 short ones in context.
+    The research's that the spec corrected: hello world's test,
+    `crates/nova-cli/tests/run_tests.rs:27-33` (the research's `:30`),
+    and producer-consumer's, `:1340-1346` (the research's `:1339-1347`).
+    The research's "E0900, 64 uses" counts the quoted literal in every
+    file under `crates/`; in their Rust sources it is 61, and E0900 in
+    any form 131 there; this spec gives no count.
+11. **`type_error.txt` and the closing line** (§3.7, §3.8, §5 test 2).
+    `type_error.txt` is `nova run`'s standard error on `main.nova`,
+    whole, its closing `Error: could not compile due to 1 previous error`
+    line with it, which is not a diagnostic: `Outcome::Failed`'s text is
+    the diagnostics alone, and the three tests compare it with the file
+    less that line. (The prototype kept the file without the line, so it
+    ended with the diagnostics' blank line, which `git apply` reports as
+    a new blank line at the end of a file.) The page writes the closing line, "could not
+    compile due to N previous error(s)", without `nova`'s `Error: `, as
+    §3.7 drafts it. A `Limit` is `Failed` with one error, so the page
+    closes it with "could not compile due to 1 previous error", which
+    `nova` does not print.
+12. **Decided in the prototype, left open by this spec,** each cheap to
+    change:
+    - the 10 s limit runs from the frame's creation, after the compile,
+      not from the click (§3.6, "10 s after it started");
+    - `build.mjs` writes the runner's SHA-256 into the page's policy and
+      refuses a runner holding a closing script tag or `<!--`;
+    - `examples.json` carries each example's expected text, which the
+      tests read (about 3.5 KB shipped); `examples.txt`'s paths are from
+      the repository's root, `-` the counter's expected text;
+      `type_error.nova` opens with a comment line, its error at 5:21;
+    - the worker posts `load-error` when the module cannot be loaded,
+      beside §3.6's messages (the Chromium test sees it, item 8); the
+      status line's data attributes
+      (`data-state`, `data-run`, `data-ready-ms`, `data-compile-ms`) are
+      the tests' interface;
+    - the C ABI replaces invalid UTF-8; an `Internal` text is built from
+      the error's chain, as `anyhow` reports `main`'s error, never with a
+      backtrace, so CI's `RUST_BACKTRACE=1` changes no text, and the
+      crate needs no `anyhow`;
+    - `build.rs` prints no `rerun-if-changed`; the equality test reads
+      files with `\r\n` as `\n`, for Windows checkouts;
+    - the Chromium test sets the editor's value as a paste would, since
+      Playwright's `fill` passed 30 s on 10,000 lines; it also fails on
+      any console error;
+    - the 30 s compile limit is in neither test: checked once on a copy
+      of the page with the limit at 400 ms and 20,000 functions.
+13. **§6's questions, answered.** 1.78 checks `nova-playground` for
+    wasm32 under `-D warnings` (#154, 9.59 s). Both crate types build
+    under the profile, without LTO (item 1). `wasm-opt -Oz
+    --enable-bulk-memory --enable-multivalue
+    --enable-nontrapping-float-to-int --enable-reference-types`, §3.4's
+    flags, ran silently and its module passed both tests. The sandboxed
+    `srcdoc` frame runs the program under its policy, `app.js` from a
+    `blob:` URL (item 7), a classic worker for console programs (item 2),
+    on the page's thread in the headless shell (item 3).
+14. **The stack and the lock** (§3.3, §6 items 4 and 5). Every overflow
+    whose error was read was V8's `RangeError`, never the shadow stack's
+    out-of-bounds trap, so 4 MiB stays and 8 MiB was not needed; B4's
+    fallback was not needed. `Cargo.lock` gained one 16-line block, 255
+    packages, `version = 3` kept by cargo 1.97 and read by 1.78.
+15. **The gate** (§12) on #154: both tests passed in CI; the size and
+    compile time are within ADR 0062's limits, and every depth case at
+    128 survived in the worker; the WASM suite's files and the Selfhost
+    job's are unedited and pass, Linux's `selfhost.rs` over its line
+    (item 5); the host tests pass on three systems; MSRV checks the crate
+    for wasm32 on 1.78; fmt, Clippy (three hosts and wasm32) and the
+    package gate's 20 crates pass; the Release run is green, Publish
+    skipped. #154 ran the prototype before its records, before item 11's
+    `type_error.txt` and before item 8's later checks, so CI has not run
+    them: the records, `type_error.txt` whole and the three tests'
+    comparisons with it, the equality test's seventh case, the Node test's
+    checks of the classification, of a fresh instance, of `build.mjs`'s
+    limit and guards and of the ABI's buffers, and the Chromium test's
+    HTML check, its `write` from another window and its page without the
+    compiler. This pull request's run is the first to run them, and it
+    decides the gate.
+16. **The cut** (§7). The plan makes one commit a task, test first, with
+    §7's subjects but the page's, which is `playground: the page, its
+    build, and the Node and Chromium tests` in place of §7's `playground:
+    the page, its build and the fixed list`, since the fixed list goes
+    with the crate and the two tests with the page, in an order of its
+    own: the crate (§7's 4) first,
+    then codegen's thread and the print hook (3), whose only test, the
+    print hook's, calls the crate's `compile`; the fixed list's files
+    with the crate, whose equality test reads them; the Node and Chromium
+    tests with the page (5), each run first against an empty directory,
+    where it fails at load; CI (6) alone, held by a check of the
+    workflow's YAML and the draft pull request's run; then the records
+    (8), and the review's fixes (7) after them, which bring the records up
+    to date and run their checks again. Natively the `cfg` changes
+    nothing; on wasm32 the Node test's every compile holds it.
+17. **The replay** of the plan's tasks, on one machine (Rust 1.97 and
+    1.100.0, Node 22.23.4, Playwright 1.63.0's Chromium 153, 4 cores), the
+    page's, CI's and the records' tasks run again after each of item 8's
+    fact-checks:
+    the whole suite `2837 1 10` at the base, `2850 1 10` after the
+    crate, `2852 1 10` from the print hook on (the IPv6 test the
+    failure, no network here), `selfhost.rs` 71 passed at each; fmt and
+    both clippy commands on 1.97 and 1.100.0, the wasm32 build and its
+    clippy, the page's build without `wasm-opt` (665,462 bytes gzipped)
+    and both tests from their tasks on; at the last commit Rust 1.78's
+    workspace check, `Cargo.lock` one block, `selfhost.rs` as the
+    Selfhost job runs it (59.74 and 57.99 s) and the suite under
+    `RUST_BACKTRACE=1`. Against `main`'s `nova` at `9142d541`: `nova
+    build --target wasm` on 193 programs and packages, 142 built,
+    `app.wasm` byte-identical each time and `app.js` 328 bytes longer by
+    the same 13 lines, the hook's; `nova check` (2,066 checks), `nova
+    run` (155 programs), `nova test` and `nova build` (22 runs) and every
+    `--help` unchanged. The plan's 43 mutants: 39 caught, 4 accepted
+    (the `connect-src 'none'` one of item 8; the entry's `main` kept
+    without the call, no std module having one; `build.rs`'s argument on
+    every target, which Linux's linker takes; the 30 s compile limit,
+    which serving `page.js` with a lower limit could test). `app.wasm`'s
+    buffer freed before the next compile, first thought invisible, is
+    caught by item 8's check of the ABI, and the page taking any window's
+    messages, first thought unreachable, by its `write` from another
+    window. No test holds Stop during a compile, a real panic read
+    through `panic_info`, a program's own error at run time, the worker
+    or the page failing to start, the compile limit, `build.mjs`'s usage
+    and four-field checks, the page's check that a message is an object,
+    or the other checks ADR 0063 §9 names, each. CI has run none of the
+    work after #154's commit (item 15): not the records, `type_error.txt`
+    whole and the three tests' comparisons with it, the equality test's
+    seventh case, the Node test's six later checks (the classification, a
+    fresh instance, `build.mjs`'s limit, its two guards, the runner
+    guard's `<!--`, the ABI's buffers) or the Chromium test's three
+    (output as text, the page without its compiler, a `write` from another
+    window); this pull request's run is the first to run them.
+18. **Found outside 6.1, in the replay:** once, `blog_tests.rs`'s
+    `a_comment_needs_its_sessions_csrf_token` failed with "reading failed
+    (Interrupted system call (os error 4))": its reader treats an
+    interrupted `read` as an error. It passed when run again, and in
+    every other run; 6.1 does not touch it.
