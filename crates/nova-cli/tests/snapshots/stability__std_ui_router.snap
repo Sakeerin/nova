@@ -1,0 +1,16 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::ui::router"
+---
+pub component HistoryRouter(routes: [Route])
+pub record Route
+  pub path: String
+  pub component: fn() -> View
+pub component Router(routes: [Route])
+pub fn found(routes: [Route], location: String) -> Bool
+pub fn link(attrs: [Attr], children: [View]) -> View
+pub fn navigate(to: String)
+pub fn static_paths(routes: [Route]) -> [String]
+pub fn use_params() -> Map<String, String>
+pub fn use_query() -> Map<String, String>
+pub fn with_location<T>(location: String, f: fn() -> T) -> T

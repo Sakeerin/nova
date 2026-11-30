@@ -1,0 +1,85 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::http"
+---
+pub record Cookie
+  pub name: String
+  pub value: String
+  pub path: String
+  pub max_age: Option<Int>
+  pub http_only: Bool
+  pub same_site: String
+  pub secure: Bool
+  impl Cookie
+    pub fn expired(name: String) -> Cookie
+    pub fn new(name: String, value: String) -> Cookie
+pub record HttpError
+  pub kind: HttpErrorKind
+  pub message: String
+pub type HttpErrorKind
+  HeadTooLarge
+  TooManyHeaders
+  BadRequestLine
+  BadHeader
+  BadNewline
+  IncompleteHeadFields
+  SliceOutOfBuffer
+  InvalidUtf8
+  BodyTooLarge
+  Transport
+pub record Limits
+  pub max_head_bytes: Int
+  pub max_header_count: Int
+  pub max_body_bytes: Int
+  impl Default for Limits
+pub type Method
+  Get
+  Post
+  Put
+  Delete
+  Patch
+  Head
+  Options
+  Unknown(String)
+pub record Request
+  pub method: Method
+  pub path: String
+  pub headers: Map<String, String>
+  pub body: Bytes
+  pub params: Map<String, String>
+  impl Request
+    pub fn cookies(self) -> Map<String, String>
+    pub fn form(self) -> Map<String, String>
+    pub fn query(self) -> Map<String, String>
+pub record Response
+  pub status: Int
+  pub headers: Map<String, String>
+  pub body: Bytes
+  pub cookies: [Cookie]
+  impl Response
+    pub fn html(status: Int, s: String) -> Response
+    pub fn json(v: JsonValue) -> Response
+    pub fn not_found() -> Response
+    pub fn ok(body: Bytes) -> Response
+    pub fn redirect(location: String) -> Response
+    pub fn text(status: Int, s: String) -> Response
+    pub fn to_bytes(self) -> Bytes
+    pub fn with_cookie(self, c: Cookie) -> Response
+pub record Server
+  (private fields)
+  impl Server
+    pub fn delete(self, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub fn dispatch(self, req: Request) -> Response
+    pub fn fallback(self, handler: fn(Request) -> Response) -> Server
+    pub fn get(self, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub async fn listen(self, addr: String) -> Result<(), IoError>
+    pub async fn listen_on(self, l: TcpListener) -> Result<(), IoError>
+    pub fn new() -> Server
+    pub fn post(self, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub fn put(self, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub fn route(self, method: Method, pattern: String, handler: fn(Request) -> Response) -> Server
+pub fn http_error_kind_of(code: Int) -> HttpErrorKind
+pub fn parse_offsets(buf: Bytes) -> [Int]
+pub fn parse_request_head(buf: Bytes, limits: Limits) -> Result<Option<Request>, HttpError>
+pub async fn read_request(conn: TcpStream, limits: Limits) -> Result<Request, HttpError>
+pub async fn write_response(conn: TcpStream, resp: Response) -> Result<Int, IoError>

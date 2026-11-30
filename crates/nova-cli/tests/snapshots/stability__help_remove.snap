@@ -1,0 +1,14 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova remove --help
+---
+Remove a dependency from nova.toml
+
+Usage: nova remove [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The dependency's package name
+
+Options:
+      --dev   Remove it from [dev-dependencies]
+  -h, --help  Print help

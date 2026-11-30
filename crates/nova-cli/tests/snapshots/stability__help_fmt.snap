@@ -1,0 +1,15 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova fmt --help
+---
+Format Nova source files: the project's `src/`, or the files and directories given
+
+Usage: nova fmt [OPTIONS] [PATHS]...
+
+Arguments:
+  [PATHS]...  Files or directories to format (default: the project's `src/`)
+
+Options:
+      --check  Write nothing; print each file that would change, and exit 1 if any would
+      --stdin  Read source from standard input and write it, formatted, to standard output
+  -h, --help   Print help

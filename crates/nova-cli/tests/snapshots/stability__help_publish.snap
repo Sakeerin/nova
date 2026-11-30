@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova publish --help
+---
+Pack and verify the library, then publish it to the package index
+
+Usage: nova publish
+
+Options:
+  -h, --help  Print help

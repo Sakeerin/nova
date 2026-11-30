@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova version --help
+---
+Show the version, the target, and whether the runtime library is embedded
+
+Usage: nova version
+
+Options:
+  -h, --help  Print help

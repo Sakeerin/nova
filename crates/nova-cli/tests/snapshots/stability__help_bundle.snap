@@ -1,0 +1,14 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova bundle --help
+---
+Compile a Nova program to a page in dist/: `build --target wasm`
+
+Usage: nova bundle [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  The Nova source file to build (default: as for `nova run`)
+
+Options:
+  -o, --output <OUTPUT>  The directory to write (default: dist/ at the project's root, or in the current directory)
+  -h, --help             Print help

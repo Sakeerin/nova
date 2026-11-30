@@ -1,0 +1,14 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova new --help
+---
+Create a new project in a new directory
+
+Usage: nova new [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The project's name, which is also the directory `nova new` creates
+
+Options:
+      --lib   Make a library: src/lib.nova and tests/, in place of src/main.nova
+  -h, --help  Print help

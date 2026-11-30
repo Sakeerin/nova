@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova package --help
+---
+Pack the library into target/package/, and verify the tarball
+
+Usage: nova package
+
+Options:
+  -h, --help  Print help

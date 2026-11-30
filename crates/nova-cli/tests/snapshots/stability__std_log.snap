@@ -1,0 +1,31 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::log"
+---
+pub record Log
+  impl Log
+    pub fn debug(msg: String)
+    pub fn error(msg: String)
+    pub fn info(msg: String)
+    pub fn init()
+    pub fn init_with(config: LogConfig)
+    pub fn trace(msg: String)
+    pub fn warn(msg: String)
+pub record LogConfig
+  pub level: LogLevel
+  pub format: LogFormat
+  pub output: LogOutput
+pub type LogFormat
+  Human
+pub type LogLevel
+  Trace
+  Debug
+  Info
+  Warn
+  Error
+  impl LogLevel
+    pub fn label(self) -> String
+    pub fn to_int(self) -> Int
+pub type LogOutput
+  Stderr
+  Stdout

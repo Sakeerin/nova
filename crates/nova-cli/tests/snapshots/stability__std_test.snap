@@ -1,0 +1,7 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::test"
+---
+pub fn assert(cond: Bool, msg: String)
+pub fn assert_eq<T: Eq + Debug>(a: T, b: T)
+pub fn assert_ne<T: Eq + Debug>(a: T, b: T)

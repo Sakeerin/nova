@@ -1,0 +1,20 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::crypto"
+---
+pub record CryptoError
+  pub kind: CryptoErrorKind
+  pub message: String
+pub type CryptoErrorKind
+  EntropyUnavailable
+  InvalidLength
+  RequestTooLarge
+  InvalidRange
+pub fn hmac_sha256(key: Bytes, data: Bytes) -> Bytes
+pub fn hmac_sha256_verify(key: Bytes, data: Bytes, tag: Bytes) -> Bool
+pub fn pbkdf2_sha256(password: Bytes, salt: Bytes, iterations: Int, length: Int) -> Bytes
+pub fn pbkdf2_sha256_verify(password: Bytes, salt: Bytes, iterations: Int, expected: Bytes) -> Bool
+pub fn random_bytes(n: Int) -> Result<Bytes, CryptoError>
+pub fn random_int(min: Int, max: Int) -> Result<Int, CryptoError>
+pub fn sha256(data: Bytes) -> Bytes
+pub fn sha512(data: Bytes) -> Bytes

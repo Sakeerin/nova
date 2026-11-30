@@ -1,0 +1,24 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova check --help
+---
+Type-check a Nova program without running it
+
+Usage: nova check [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          The Nova source file to check (default: as for `nova run`)
+
+Options:
+      --target <TARGET>
+          What to check for: `native`, or `wasm`, with WASM's std and rules
+
+          Possible values:
+          - native: A native executable
+          - wasm:   A WASM module and its JS shim
+
+          [default: native]
+
+  -h, --help
+          Print help (see a summary with '-h')

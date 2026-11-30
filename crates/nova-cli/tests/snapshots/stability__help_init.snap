@@ -1,0 +1,12 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova init --help
+---
+Make the current directory a project
+
+Usage: nova init [OPTIONS]
+
+Options:
+      --name <NAME>  The project's name (default: the current directory's name)
+      --lib          Make a library: src/lib.nova and tests/, in place of src/main.nova
+  -h, --help         Print help

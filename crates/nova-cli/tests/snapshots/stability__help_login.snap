@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova login --help
+---
+Store a GitHub token for `nova publish`, read from standard input: `gh auth token | nova login`
+
+Usage: nova login
+
+Options:
+  -h, --help  Print help

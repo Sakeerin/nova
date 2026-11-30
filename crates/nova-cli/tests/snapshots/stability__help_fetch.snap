@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova fetch --help
+---
+Download what nova.lock names and the cache lacks, resolving first if the lock does not answer nova.toml
+
+Usage: nova fetch
+
+Options:
+  -h, --help  Print help

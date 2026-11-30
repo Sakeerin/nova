@@ -1,0 +1,28 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::json"
+---
+pub trait FromJson
+  fn from_json(v: JsonValue) -> Result<Self, JsonError>
+  impl FromJson for Bool
+  impl FromJson for Float
+  impl FromJson for Int
+  impl FromJson for String
+pub record JsonError
+  pub msg: String
+  pub at: Int
+pub type JsonValue
+  Null
+  Bool(Bool)
+  Number(Float)
+  String(String)
+  Array([JsonValue])
+  Object(Map<String, JsonValue>)
+pub trait ToJson
+  fn to_json(self) -> JsonValue
+  impl ToJson for Bool
+  impl ToJson for Float
+  impl ToJson for Int
+  impl ToJson for String
+pub fn parse(s: String) -> Result<JsonValue, JsonError>
+pub fn stringify(v: JsonValue) -> String

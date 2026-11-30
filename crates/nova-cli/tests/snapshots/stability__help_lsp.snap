@@ -1,0 +1,10 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova lsp --help
+---
+Run the language server over stdin and stdout (editors start it)
+
+Usage: nova lsp
+
+Options:
+  -h, --help  Print help

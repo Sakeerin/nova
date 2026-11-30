@@ -1,0 +1,104 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::core"
+---
+pub trait Clone
+  fn clone(self) -> Self
+  impl Clone for Bool
+  impl Clone for Char
+  impl Clone for Float
+  impl Clone for Int
+  impl Clone for String
+pub trait Debug
+  fn dbg(self) -> String
+  impl Debug for Bool
+  impl Debug for Char
+  impl Debug for Float
+  impl Debug for Int
+  impl Debug for String
+pub trait Default
+  fn default() -> Self
+  impl Default for Bool
+  impl Default for Char
+  impl Default for Float
+  impl Default for Int
+  impl Default for Limits
+  impl Default for OpenOptions
+  impl Default for String
+pub trait Display
+  fn fmt(self) -> String
+  impl Display for Bool
+  impl Display for Char
+  impl Display for Float
+  impl Display for Int
+  impl Display for String
+  impl Display for StringBuilder
+pub trait Eq
+  fn eq(self, other: Self) -> Bool
+  fn ne(self, other: Self) -> Bool
+  impl Eq for Bool
+  impl Eq for Bytes
+  impl Eq for Char
+  impl Eq for Float
+  impl Eq for Int
+  impl Eq for String
+pub record FilterIter<I: Iterator>
+  (private fields)
+  impl<I: Iterator> Iterator for FilterIter<I>
+pub trait Hash
+  fn hash(self) -> Int
+  impl Hash for Bool
+  impl Hash for Char
+  impl Hash for Int
+  impl Hash for String
+pub trait Iterator
+  type Item
+  fn any(self, p: fn(Self::Item) -> Bool) -> Bool
+  fn collect(self) -> Vec<Self::Item>
+  fn count(self) -> Int
+  fn filter(self, keep: fn(Self::Item) -> Bool) -> FilterIter<Self>
+  fn fold<A>(self, init: A, f: fn(A, Self::Item) -> A) -> A
+  fn map<U>(self, f: fn(Self::Item) -> U) -> MapIter<Self, U>
+  fn next(mut self) -> Option<Self::Item>
+  impl<I: Iterator, U> Iterator for MapIter<I, U>
+  impl<I: Iterator> Iterator for FilterIter<I>
+  impl<K, V> Iterator for OrderedMapIter<K, V>
+  impl<T> Iterator for ArrayIter<T>
+  impl<T> Iterator for VecIter<T>
+pub record MapIter<I: Iterator, U>
+  (private fields)
+  impl<I: Iterator, U> Iterator for MapIter<I, U>
+pub type Option<T>
+  Some(T)
+  None
+  impl<T> Option<T>
+    pub fn and_then<U>(self, f: fn(T) -> Option<U>) -> Option<U>
+    pub fn is_none(self) -> Bool
+    pub fn is_some(self) -> Bool
+    pub fn map<U>(self, f: fn(T) -> U) -> Option<U>
+    pub fn ok_or<E>(self, err: E) -> Result<T, E>
+    pub fn unwrap(self) -> T
+    pub fn unwrap_or(self, default: T) -> T
+pub trait Ord: Eq
+  fn cmp(self, other: Self) -> Ordering
+  impl Ord for Bool
+  impl Ord for Char
+  impl Ord for Float
+  impl Ord for Int
+  impl Ord for String
+pub type Ordering
+  Less
+  Equal
+  Greater
+pub type Result<T, E>
+  Ok(T)
+  Err(E)
+  impl<T, E> Result<T, E>
+    pub fn and_then<U>(self, f: fn(T) -> Result<U, E>) -> Result<U, E>
+    pub fn is_err(self) -> Bool
+    pub fn is_ok(self) -> Bool
+    pub fn map<U>(self, f: fn(T) -> U) -> Result<U, E>
+    pub fn map_err<F>(self, f: fn(E) -> F) -> Result<T, F>
+    pub fn unwrap(self) -> T
+    pub fn unwrap_or(self, default: T) -> T
+pub fn char_from_int(n: Int) -> Option<Char>

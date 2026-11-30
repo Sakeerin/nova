@@ -1,0 +1,13 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova update --help
+---
+Move locked versions to the newest that fit: every package, or one
+
+Usage: nova update [NAME]
+
+Arguments:
+  [NAME]  Update only this package; every other locked version stays
+
+Options:
+  -h, --help  Print help

@@ -1,0 +1,4 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::fmt"
+---

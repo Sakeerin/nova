@@ -1,0 +1,16 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova dev --help
+---
+Build a page into dist/ and serve it on 127.0.0.1, building it again and reloading the page when a source changes
+
+Usage: nova dev [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  The Nova source file to serve (default: as for `nova run`)
+
+Options:
+      --port <PORT>      The port to serve on, on 127.0.0.1; 0 lets the system choose one [default: 3000]
+      --open             Open the page in the system's browser after the first build
+  -o, --output <OUTPUT>  The directory to build into and serve (default: dist/ at the project's root, or in the current directory)
+  -h, --help             Print help

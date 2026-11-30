@@ -1,0 +1,14 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova run --help
+---
+Compile and run a Nova program
+
+Usage: nova run [FILE] [-- <ARGS>...]
+
+Arguments:
+  [FILE]     The Nova source file to run (default: the project's src/main.nova, found through the nearest nova.toml; or src/main.nova)
+  [ARGS]...  Arguments for the program, after `--`: `nova run [FILE] -- ARGS...`. The program's `args()` is FILE followed by these
+
+Options:
+  -h, --help  Print help
