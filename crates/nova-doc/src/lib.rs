@@ -7,6 +7,7 @@ mod highlight;
 mod links;
 mod markdown;
 mod model;
+mod outline;
 mod render;
 mod search;
 mod signature;
@@ -16,6 +17,7 @@ pub use doctest::{package_doc_tests, std_doc_tests, DocTest, Origin};
 pub use links::{check_links, BrokenLink};
 pub use markdown::{classify, code_blocks, hidden, hide_lines, Block, CodeBlock, CodeLine};
 pub use model::{document_package, document_std, Documented, Failure, Site};
+pub use outline::Outline;
 pub use write::{write_site, WriteError, MARKER};
 
 /// The site's stylesheet: its light and dark themes (spec §10.2).
