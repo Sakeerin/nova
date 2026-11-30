@@ -1,0 +1,34 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova --help
+---
+The Nova programming language toolchain
+
+Usage: nova <COMMAND>
+
+Commands:
+  parse    Parse a Nova source file and print the AST (for debugging)
+  run      Compile and run a Nova program
+  build    Compile a Nova program to a standalone executable, or with `--target wasm` to a page in dist/
+  bundle   Compile a Nova program to a page in dist/: `build --target wasm`
+  dev      Build a page into dist/ and serve it on 127.0.0.1, building it again and reloading the page when a source changes
+  check    Type-check a Nova program without running it
+  test     Compile and run `@test` functions, one process per test
+  fmt      Format Nova source files: the project's `src/`, or the files and directories given
+  doc      Write the project's documentation site to target/doc/, with its dependencies' and std's
+  lsp      Run the language server over stdin and stdout (editors start it)
+  new      Create a new project in a new directory
+  init     Make the current directory a project
+  add      Add a dependency to nova.toml
+  remove   Remove a dependency from nova.toml
+  fetch    Download what nova.lock names and the cache lacks, resolving first if the lock does not answer nova.toml
+  update   Move locked versions to the newest that fit: every package, or one
+  login    Store a GitHub token for `nova publish`, read from standard input: `gh auth token | nova login`
+  package  Pack the library into target/package/, and verify the tarball
+  publish  Pack and verify the library, then publish it to the package index
+  version  Show the version, the target, and whether the runtime library is embedded
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

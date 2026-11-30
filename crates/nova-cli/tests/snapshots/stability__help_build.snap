@@ -1,0 +1,34 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova build --help
+---
+Compile a Nova program to a standalone executable, or with `--target wasm` to a page in dist/
+
+Usage: nova build [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          The Nova source file to build (default: as for `nova run`)
+
+Options:
+  -o, --output <OUTPUT>
+          Output executable path (default: target/debug/<name> in a project, or target/release/<name> with --release; otherwise `<file stem>` in the current directory; each with the platform executable suffix). With `--target wasm`, `--ssr` or `--ssg`, the page's directory; the server of `--ssr` is always target/<profile>/<name>-server
+
+      --release
+          Optimizing build via the LLVM backend (emits LLVM IR and compiles it with a discovered `clang`/`llc`); the default is the fast Cranelift backend. With `--target wasm`, optimizes app.wasm for size with binaryen's `wasm-opt` when it is on PATH. With `--ssr` or `--ssg`, both builds
+
+      --target <TARGET>
+          What to build for: `native`, an executable (the default); or `wasm`, a page in a directory (default: dist/ at the project's root, or in the current directory), which `-o` names
+
+          Possible values:
+          - native: A native executable
+          - wasm:   A WASM module and its JS shim
+
+      --ssr
+          Build a project for server-side rendering: the client from src/main.nova for WASM, as `--target wasm` builds it, into dist/ or the directory `-o` names; and the server from src/server.nova, natively, into target/debug/<name>-server, or target/release/<name>-server with --release
+
+      --ssg
+          Build as `--ssr` does, then generate the static routes' pages: run the server from the project's root with `--ssg <dist>`, which writes dist/<path>/index.html for each, and list them in dist/manifest.json
+
+  -h, --help
+          Print help (see a summary with '-h')

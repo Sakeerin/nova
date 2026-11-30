@@ -1,0 +1,66 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::collections"
+---
+pub record ArrayIter<T>
+  (private fields)
+  impl<T> Iterator for ArrayIter<T>
+pub record Map<K, V>
+  (private fields)
+  impl<K: Hash + Eq, V> Map<K, V>
+    pub fn contains_key(self, k: K) -> Bool
+    pub fn get(self, k: K) -> Option<V>
+    pub fn insert(mut self, k: K, v: V) -> Option<V>
+    pub fn is_empty(self) -> Bool
+    pub fn keys(self) -> [K]
+    pub fn len(self) -> Int
+    pub fn new() -> Map<K, V>
+    pub fn remove(mut self, k: K) -> Option<V>
+pub record OrderedMap<K, V>
+  (private fields)
+  impl<K: Hash + Eq, V> OrderedMap<K, V>
+    pub fn contains_key(self, k: K) -> Bool
+    pub fn entries(self) -> [(K, V)]
+    pub fn get(self, k: K) -> Option<V>
+    pub fn insert(mut self, k: K, v: V) -> Option<V>
+    pub fn is_empty(self) -> Bool
+    pub fn iter(self) -> OrderedMapIter<K, V>
+    pub fn keys(self) -> [K]
+    pub fn len(self) -> Int
+    pub fn new() -> OrderedMap<K, V>
+    pub fn remove(mut self, k: K) -> Option<V>
+    pub fn values(self) -> [V]
+pub record OrderedMapIter<K, V>
+  (private fields)
+  impl<K, V> Iterator for OrderedMapIter<K, V>
+pub record Set<T>
+  (private fields)
+  impl<T: Hash + Eq> Set<T>
+    pub fn contains(self, v: T) -> Bool
+    pub fn insert(mut self, v: T) -> Bool
+    pub fn is_empty(self) -> Bool
+    pub fn len(self) -> Int
+    pub fn new() -> Set<T>
+    pub fn remove(mut self, v: T) -> Bool
+pub record Vec<T>
+  (private fields)
+  impl<T> Vec<T>
+    pub fn at(self, i: Int) -> T
+    pub fn clear(mut self)
+    pub fn from_array(a: [T]) -> Vec<T>
+    pub fn get(self, i: Int) -> Option<T>
+    pub fn is_empty(self) -> Bool
+    pub fn iter(self) -> VecIter<T>
+    pub fn last(self) -> T
+    pub fn len(self) -> Int
+    pub fn new() -> Vec<T>
+    pub fn pop(mut self) -> Option<T>
+    pub fn push(mut self, x: T)
+    pub fn set(mut self, i: Int, v: T)
+    pub fn to_array(self) -> [T]
+pub record VecIter<T>
+  (private fields)
+  impl<T> Iterator for VecIter<T>
+impl<T> [T]
+  pub fn iter(self) -> ArrayIter<T>
+  pub fn slice(self, start: Int, end: Int) -> [T]

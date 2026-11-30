@@ -1,0 +1,19 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::net"
+---
+pub record TcpListener
+  (private fields)
+  impl TcpListener
+    pub async fn accept(self) -> Result<TcpStream, IoError>
+    pub async fn close(self) -> Result<(), IoError>
+    pub fn local_port(self) -> Result<Int, IoError>
+pub record TcpStream
+  (private fields)
+  impl Read for TcpStream
+  impl TcpStream
+    pub async fn close(self) -> Result<(), IoError>
+    pub async fn read_timeout(self, max: Int, ms: Int) -> Result<Bytes, IoError>
+  impl Write for TcpStream
+pub fn bind(addr: String) -> Result<TcpListener, IoError>
+pub async fn connect(addr: String) -> Result<TcpStream, IoError>

@@ -1,0 +1,15 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova parse --help
+---
+Parse a Nova source file and print the AST (for debugging)
+
+Usage: nova parse [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Path to the Nova source file to parse
+
+Options:
+      --ast    Print the full AST debug representation
+      --check  Print only errors (exit 1 if any)
+  -h, --help   Print help

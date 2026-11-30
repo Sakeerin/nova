@@ -1,0 +1,40 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::io"
+---
+pub record IoError
+  pub kind: IoErrorKind
+  pub message: String
+pub type IoErrorKind
+  NotFound
+  PermissionDenied
+  AlreadyExists
+  InvalidData
+  Interrupted
+  TimedOut
+  ConnectionRefused
+  Other
+pub trait Read
+  fn read(self, max: Int) -> Future<Result<Bytes, IoError>>
+  fn read_to_end(self) -> Future<Result<Bytes, IoError>>
+  impl Read for File
+  impl Read for Stdin
+  impl Read for TcpStream
+pub record Stderr
+  impl Write for Stderr
+pub record Stdin
+  impl Read for Stdin
+pub record Stdout
+  impl Write for Stdout
+pub trait Write
+  fn flush(self) -> Future<Result<(), IoError>>
+  fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>
+  impl Write for File
+  impl Write for Stderr
+  impl Write for Stdout
+  impl Write for TcpStream
+pub fn decode_count(b: Bytes) -> Int
+pub fn io_error_kind_of(code: Int) -> IoErrorKind
+pub fn stderr() -> Stderr
+pub fn stdin() -> Stdin
+pub fn stdout() -> Stdout

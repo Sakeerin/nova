@@ -1,0 +1,26 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::time"
+---
+pub record Duration
+  (private fields)
+  impl Duration
+    pub fn as_millis(self) -> Int
+    pub fn as_secs(self) -> Int
+    pub fn from_micros(us: Int) -> Duration
+    pub fn from_millis(ms: Int) -> Duration
+    pub fn from_secs(s: Int) -> Duration
+pub record Instant
+  (private fields)
+  impl Instant
+    pub fn duration_since(self, earlier: Instant) -> Duration
+    pub fn elapsed(self) -> Duration
+    pub fn now() -> Instant
+pub record SystemTime
+  (private fields)
+  impl SystemTime
+    pub fn now() -> SystemTime
+    pub fn to_iso8601(self) -> String
+pub record TimeoutError
+pub async fn sleep(d: Duration)
+pub async fn timeout<T>(d: Duration, fut: Future<T>) -> Result<T, TimeoutError>

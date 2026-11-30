@@ -1,0 +1,12 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova doc --help
+---
+Write the project's documentation site to target/doc/, with its dependencies' and std's
+
+Usage: nova doc [OPTIONS]
+
+Options:
+      --open  Open the site's start page afterwards, with $BROWSER or the system's opener
+      --std   Document std alone, inside a project or not
+  -h, --help  Print help

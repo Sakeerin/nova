@@ -1,0 +1,14 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::process"
+---
+pub record ProcessOutput
+  pub status: Int
+  pub stdout: Bytes
+  pub stderr: Bytes
+pub fn args() -> Vec<String>
+pub fn current_exe() -> Result<String, IoError>
+pub fn env(name: String) -> Option<String>
+pub fn exit(code: Int)
+pub fn run(program: String, args: [String]) -> Result<ProcessOutput, IoError>
+pub fn status(program: String, args: [String]) -> Result<Int, IoError>

@@ -1,0 +1,15 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova test --help
+---
+Compile and run `@test` functions, one process per test
+
+Usage: nova test [OPTIONS] [FILTER]
+
+Arguments:
+  [FILTER]  Only run tests whose name contains this substring
+
+Options:
+      --doc   Run only the doc tests: the code examples in the library's docs
+      --std   With --doc: run std's doc tests instead, inside a project or not
+  -h, --help  Print help

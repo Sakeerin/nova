@@ -1,0 +1,7 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::bytes"
+---
+pub fn bytes_from_hex(s: String) -> Option<Bytes>
+pub fn bytes_from_ints(ints: [Int]) -> Bytes
+pub fn bytes_from_string(s: String) -> Bytes

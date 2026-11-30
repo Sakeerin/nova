@@ -1,0 +1,22 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::ui::ssr"
+---
+pub record Dist
+  (private fields)
+  impl Dist
+    pub fn file(self, req: Request) -> Option<Response>
+    pub async fn open(dir: String) -> Result<Dist, IoError>
+    pub fn respond(self, status: Int, page: Page) -> Response
+pub record Page
+  pub body: String
+  pub data: Option<String>
+pub record Site
+  pub address: String
+  pub dist: String
+  pub routes: [Route]
+  pub render: fn(String) -> Page
+pub fn document(template: String, page: Page) -> String
+pub fn page(location: String, f: fn() -> View) -> Page
+pub fn page_with<T: ToJson>(location: String, data: T, f: fn(T) -> View) -> Page
+pub async fn serve(site: Site) -> Result<(), IoError>

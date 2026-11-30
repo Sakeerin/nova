@@ -1,0 +1,35 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::ui"
+---
+pub type Attr
+  Static(String, String)
+  Dynamic(String, fn() -> String)
+  Property(String, String)
+  DynProperty(String, fn() -> String)
+  On(String, fn(String))
+pub record Signal<T>
+  (private fields)
+  impl<T> Signal<T>
+    pub fn set(self, new_value: T)
+    pub fn update(self, f: fn(T) -> T)
+    pub fn value(self) -> T
+pub type View
+  Element(String, [Attr], [View])
+  Text(String)
+  DynText(fn() -> String)
+  Region(fn() -> [View])
+pub fn batch(f: fn())
+pub fn effect(f: fn())
+pub fn for_each<T>(items: Signal<[T]>, render: fn(T) -> View) -> View
+pub fn hydrate(selector: String, f: fn() -> View)
+pub fn hydrate_with<T: FromJson>(selector: String, fallback: T, f: fn(T) -> View)
+pub fn memo<T>(f: fn() -> T) -> Signal<T>
+pub fn mount(selector: String, f: fn() -> View)
+pub fn on_cleanup(f: fn())
+pub fn on_mount(f: fn())
+pub fn render_hydratable(f: fn() -> View) -> String
+pub fn render_to_string(f: fn() -> View) -> String
+pub fn root<T>(f: fn(fn()) -> T) -> T
+pub fn show(when: Signal<Bool>, then: fn() -> View) -> View
+pub fn signal<T>(initial: T) -> Signal<T>

@@ -1,0 +1,15 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: nova add --help
+---
+Add a dependency to nova.toml
+
+Usage: nova add [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The dependency: a package name, or `name@requirement` for a package from the index, such as `json@1.4`
+
+Options:
+      --path <PATH>  A local package instead: the directory holding its nova.toml, from the current directory
+      --dev          Add it to [dev-dependencies], which only tests/ files import
+  -h, --help         Print help

@@ -1,0 +1,11 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::task"
+---
+pub record JoinHandle<T>
+  (private fields)
+  impl<T> JoinHandle<T>
+    pub async fn join(self) -> T
+pub fn block_on<T>(fut: Future<T>) -> T
+pub fn spawn<T>(fut: Future<T>) -> JoinHandle<T>
+pub async fn yield_now()

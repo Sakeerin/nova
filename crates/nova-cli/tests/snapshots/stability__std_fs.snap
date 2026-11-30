@@ -1,0 +1,35 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::fs"
+---
+pub record DirEntry
+  pub name: String
+  pub path: String
+  pub is_file: Bool
+  pub is_dir: Bool
+pub record File
+  (private fields)
+  impl File
+    pub async fn close(self) -> Result<(), IoError>
+  impl Read for File
+  impl Write for File
+pub record OpenOptions
+  (private fields)
+  impl Default for OpenOptions
+  impl OpenOptions
+    pub fn appending() -> OpenOptions
+    pub fn reading() -> OpenOptions
+    pub fn writing() -> OpenOptions
+pub async fn create_dir(path: String) -> Result<(), IoError>
+pub async fn create_dir_all(path: String) -> Result<(), IoError>
+pub async fn exists(path: String) -> Bool
+pub async fn open(path: String, options: OpenOptions) -> Result<File, IoError>
+pub async fn read(path: String) -> Result<Bytes, IoError>
+pub async fn read_dir(path: String) -> Result<[DirEntry], IoError>
+pub async fn read_to_string(path: String) -> Result<String, IoError>
+pub async fn remove_dir_all(path: String) -> Result<(), IoError>
+pub async fn remove_file(path: String) -> Result<(), IoError>
+pub async fn rename(from: String, to: String) -> Result<(), IoError>
+pub fn temp_dir() -> String
+pub async fn write(path: String, content: Bytes) -> Result<(), IoError>
+pub async fn write_string(path: String, content: String) -> Result<(), IoError>

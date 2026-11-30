@@ -1,0 +1,33 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::sync"
+---
+pub record Channel<T>
+  (private fields)
+  impl<T> Channel<T>
+    pub fn receiver(self) -> Receiver<T>
+    pub fn sender(self) -> Sender<T>
+pub record Mutex<T>
+  (private fields)
+  impl<T> Mutex<T>
+    pub async fn lock(mut self) -> MutexGuard<T>
+    pub fn new(value: T) -> Mutex<T>
+    pub fn try_lock(mut self) -> Option<MutexGuard<T>>
+pub record MutexGuard<T>
+  (private fields)
+  impl<T> MutexGuard<T>
+    pub fn get(self) -> T
+    pub fn release(mut self)
+    pub fn set(mut self, v: T)
+pub record Receiver<T>
+  (private fields)
+  impl<T> Receiver<T>
+    pub async fn recv(mut self) -> Option<T>
+    pub fn try_recv(mut self) -> Option<T>
+pub record Sender<T>
+  (private fields)
+  impl<T> Sender<T>
+    pub fn close(mut self)
+    pub async fn send(mut self, v: T) -> Bool
+    pub fn try_send(mut self, v: T) -> Bool
+pub fn channel<T>(buffer: Int) -> Channel<T>

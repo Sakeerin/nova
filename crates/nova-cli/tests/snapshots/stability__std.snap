@@ -1,0 +1,105 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: std
+---
+fn eprint(String) -> ()
+fn eprintln(String) -> ()
+fn panic(String) -> !
+fn print(String) -> ()
+fn println(String) -> ()
+primitive Bool
+  impl Clone for Bool
+  impl Debug for Bool
+  impl Default for Bool
+  impl Display for Bool
+  impl Eq for Bool
+  impl FromJson for Bool
+  impl Hash for Bool
+  impl Ord for Bool
+  impl ToJson for Bool
+primitive Bytes
+  impl Bytes
+    pub fn byte_at(self, i: Int) -> Option<Int>
+    pub fn concat(self, other: Bytes) -> Bytes
+    pub fn contains(self, needle: Bytes) -> Bool
+    pub fn index_of(self, needle: Bytes) -> Option<Int>
+    pub fn len(self) -> Int
+    pub fn slice(self, start: Int, end: Int) -> Bytes
+    pub fn to_hex(self) -> String
+    pub fn to_ints(self) -> [Int]
+    pub fn to_string(self) -> Option<String>
+  impl Eq for Bytes
+primitive Char
+  impl Char
+    pub fn to_int(self) -> Int
+  impl Clone for Char
+  impl Debug for Char
+  impl Default for Char
+  impl Display for Char
+  impl Eq for Char
+  impl Hash for Char
+  impl Ord for Char
+primitive Float
+  impl Clone for Float
+  impl Debug for Float
+  impl Default for Float
+  impl Display for Float
+  impl Eq for Float
+  impl Float
+    pub fn fixed(self, places: Int) -> String
+  impl Float
+    pub fn to_bits(self) -> Int
+  impl FromJson for Float
+  impl Ord for Float
+  impl ToJson for Float
+primitive Future
+primitive Int
+  impl Clone for Int
+  impl Debug for Int
+  impl Default for Int
+  impl Display for Int
+  impl Eq for Int
+  impl FromJson for Int
+  impl Hash for Int
+  impl Int
+    pub fn pad(self, width: Int) -> String
+  impl Ord for Int
+  impl ToJson for Int
+primitive String
+  impl Clone for String
+  impl Debug for String
+  impl Default for String
+  impl Display for String
+  impl Eq for String
+  impl FromJson for String
+  impl Hash for String
+  impl Ord for String
+  impl String
+    pub fn byte_at(self, i: Int) -> Int
+    pub fn byte_len(self) -> Int
+    pub fn byte_slice(self, start: Int, end: Int) -> String
+    pub fn char_at(self, i: Int) -> Option<Char>
+    pub fn chars(self) -> [Char]
+    pub fn contains(self, needle: String) -> Bool
+    pub fn ends_with(self, suffix: String) -> Bool
+    pub fn index_of(self, needle: String) -> Option<Int>
+    pub fn is_empty(self) -> Bool
+    pub fn join(self, parts: [String]) -> String
+    pub fn len(self) -> Int
+    pub fn parse_float(self) -> Option<Float>
+    pub fn parse_int(self) -> Option<Int>
+    pub fn parse_int_radix(self, radix: Int) -> Option<Int>
+    pub fn repeat(self, n: Int) -> String
+    pub fn reverse(self) -> String
+    pub fn slice(self, start: Int, end: Int) -> String
+    pub fn split(self, sep: String) -> [String]
+    pub fn starts_with(self, prefix: String) -> Bool
+    pub fn to_lower(self) -> String
+    pub fn to_upper(self) -> String
+    pub fn trim(self) -> String
+    pub fn trim_end(self) -> String
+    pub fn trim_start(self) -> String
+  impl String
+    pub fn pad_left(self, width: Int) -> String
+    pub fn pad_right(self, width: Int) -> String
+  impl ToJson for String
