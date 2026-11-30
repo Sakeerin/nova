@@ -129,6 +129,17 @@ byte for byte. [`selfhost/README.md`](selfhost/README.md) says how to
 build and run it; [ADR 0060](docs/adr/0060-the-bootstrap-gate-and-its-tolerances.md)
 records the gate.
 
+### Stability and contributing
+
+From `1.0.0`, Nova keeps a stability promise: the language, std, the
+`nova` command, `nova.toml`, `nova.lock` and the package index's format
+change only as [`docs/stability.md`](docs/stability.md) allows, and a
+change to the promise starts as an [RFC](docs/rfcs/README.md).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how a change lands,
+[`SECURITY.md`](SECURITY.md) how to report a vulnerability privately,
+and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) what everyone taking part
+agrees to. [`CHANGELOG.md`](CHANGELOG.md) lists each release's changes.
+
 ---
 
 ## How to use this bundle
@@ -184,6 +195,11 @@ Read `00-MASTER-SPEC.md` first. It tells you what order to read the rest of the 
 - Optimization choices in codegen
 - Stdlib internal implementation
 - CLI flag names (within reason)
+
+**Amended 2026-11-30 (6.2, ADR 0064):** from `1.0.0`, the commands and
+flags `--help` shows are part of Nova's stability promise
+(`docs/stability.md`), so their names are no longer flexible; an error
+message's wording still is.
 
 ---
 

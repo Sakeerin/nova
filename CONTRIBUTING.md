@@ -1,10 +1,36 @@
 # Contributing to Nova
 
-Thank you for your interest in contributing!
+Thank you for your interest in contributing! This page says who decides,
+how a change lands, and the rules that hold Nova together.
+
+## Who decides
+
+Nova has one maintainer, the repository's owner, who reviews and merges
+every change and decides what this page leaves open. A decision that
+departs from the specifications in `nova-spec/` is recorded as an ADR in
+`docs/adr/`. From `1.0.0`, a change to what Nova promises is decided as
+an RFC in `docs/rfcs/`.
+
+## How a change lands
+
+- **A fix, a test, documentation or a speed-up:** open a pull request.
+- **Something larger:** open an issue first, so its shape is agreed
+  before the work.
+- **A change to the stability promise**
+  ([`docs/stability.md`](docs/stability.md)): from `1.0.0`, an RFC first;
+  [`docs/rfcs/README.md`](docs/rfcs/README.md) says which changes need
+  one.
+
+The maintainer's own work, and large contributions, are designed before
+they are built: a design spec in `docs/superpowers/specs/`, then a plan
+in `docs/superpowers/plans/`, each approved by the maintainer; then the
+work on a branch, reviewed, as one pull request. Every pull request needs
+CI green on Linux, macOS and Windows, and is merged by rebase on the
+maintainer's word; nothing merges itself.
 
 ## Development Setup
 
-1. Install Rust (MSRV 1.78): https://rustup.rs
+1. Install Rust (1.78 or newer; see below): https://rustup.rs
 2. Clone the repo
 3. `cargo build --workspace`
 4. `cargo test --workspace`
@@ -25,8 +51,55 @@ Use conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test
 - No `unwrap()` outside tests
 - All public items have rustdoc
 
+## Two compilers
+
+Nova has two compilers. The Rust `nova`, in `crates/`, is the one
+released. N, in `selfhost/`, is Nova's compiler written in Nova: it is
+not shipped, and the self-hosting differential holds it to the Rust
+`nova`, byte for byte. N has the lexer, the parser, the resolver, the
+type checker, MIR and the LLVM IR emitter. A change to one of those
+parts, a diagnostic's words, order, notes, labels or fixes included,
+changes both compilers in the same pull request
+(docs/adr/0056-the-self-hosted-type-checker-and-the-full-hir-dump.md
+§16). Both type-check std, so a change to std must pass both. The other
+parts (the formatter, the language server, the WebAssembly backend, the
+package manager, `nova doc`) exist once.
+
+## The stability promise and its snapshots
+
+`docs/stability.md` says what each release keeps working. Snapshot tests
+hold two parts of it: std's public signatures, one snapshot per module,
+and every command's `--help` (`crates/nova-cli/tests/stability.rs`, the
+snapshots in `crates/nova-cli/tests/snapshots/`). A change to either
+makes them fail and print the difference. Check that the change is
+meant, then update them:
+
+```sh
+INSTA_UPDATE=always cargo test -p nova-cli --test stability
+```
+
+(in PowerShell, `$env:INSTA_UPDATE = "always"` first), and commit the
+changed `.snap` files with the change, so that the review sees them. A
+run without the variable leaves the new text in `.snap.new` files beside
+the old; they are not committed, and an `INSTA_UPDATE=always` run can
+leave an earlier one behind, so delete any `.snap.new` before committing
+(`git status` shows them). CI never updates a snapshot.
+
+## The minimum Rust version
+
+`nova` builds with Rust 1.78, which CI's MSRV job checks, so write code
+that 1.78 compiles. The minimum is raised only on the maintainer's
+decision, as `docs/stability.md` says.
+
 ## Pull Requests
 
 - One logical change per PR
 - Include tests for new functionality
 - Update CHANGELOG.md
+- Update the snapshots when std's API or a command's `--help` changes
+
+## Security and conduct
+
+Report a vulnerability privately, as [`SECURITY.md`](SECURITY.md) says,
+never in an issue. Everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).

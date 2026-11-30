@@ -7,8 +7,13 @@ generator.
 
 Its API is internal to `nova`. It is published only so that `nova` can be
 installed from crates.io, and it changes with every release, without
-notice. Every crate of a release depends on the others at exactly that
-release's version.
+notice: it is outside Nova's
+[stability promise](https://github.com/Sakeerin/nova/blob/main/docs/stability.md),
+which covers the language, std and the `nova` command. Every crate of a
+release depends on the others at exactly that release's version.
+
+To report a vulnerability, see the repository's
+[security policy](https://github.com/Sakeerin/nova/blob/main/SECURITY.md).
 
 To install `nova`:
 

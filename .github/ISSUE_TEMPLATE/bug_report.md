@@ -4,6 +4,8 @@ about: Report a bug in the Nova compiler or toolchain
 labels: bug
 ---
 
+<!-- A security vulnerability? Please do not open an issue: report it privately, as SECURITY.md says. -->
+
 ## Bug Description
 
 <!-- Clear description of what went wrong -->
@@ -26,6 +28,6 @@ labels: bug
 
 ## Environment
 
-- Nova version:
+- Nova version (nova --version):
 - OS:
 - Rust version (if building from source):

@@ -16,6 +16,15 @@
 - [ ] New tests added for new functionality
 - [ ] CHANGELOG.md updated
 
+## Stability
+
+<!-- See docs/stability.md. Tick what applies. -->
+
+- [ ] Changes nothing the stability promise covers
+- [ ] Changes std's public API or a command's `--help`: the snapshots are updated, and the diff is meant
+- [ ] Needs an RFC (docs/rfcs/README.md): RFC ____
+- [ ] Breaks the promise, or is an exception: recorded in CHANGELOG.md and an ADR
+
 ## Phase Gate Criteria
 
 <!-- If this PR advances a phase gate, list which criteria it satisfies -->
