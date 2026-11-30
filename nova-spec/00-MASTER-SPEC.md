@@ -101,6 +101,19 @@ These are NOT up for debate. If a tradeoff appears mid-implementation, prefer th
 - **Post-1.0:** semver strict, edition system (`edition = "2026"`) for opt-in breaking
 - **Deprecation:** minimum 2 minor versions before removal
 
+**Amended 2026-11-30 (branch `claude/loving-archimedes-frtf5q-62`, ADR
+0064):** `docs/stability.md` and ADR 0064 make these rules precise, in
+force from `1.0.0`. "Minimum 2 minor versions before removal" is the
+notice: at least two minor releases carry a deprecation's warning, and
+the removal comes only in a new major version or a new edition, as
+strict semver requires. `edition = "2026"` is the only edition; a new
+one is proposed by an RFC, arrives in a minor release and leaves every
+earlier edition as it was. Two kinds of fix may break a program in a
+minor or patch release, a soundness fix and a security fix, each
+recorded in the CHANGELOG and an ADR. Before 1.0, each sub-phase's
+approved spec and ADR stand as the RFC (ADR 0062); from 1.0, RFCs follow
+`docs/rfcs/README.md`. `SECURITY.md` joins the root files §2 lists.
+
 ---
 
 ## 2. Folder Structure (FINAL)
@@ -965,6 +978,19 @@ sandboxed frame, with no network. In CI its compiler is 657,316 bytes
 gzipped and compiles hello world in 82.2 ms in Chromium, and every depth
 case at 128 survives, within ADR 0062's limits. The page is a CI
 artifact until item 4's site carries it.
+
+**Amended 2026-11-30 (branch `claude/loving-archimedes-frtf5q-62`, ADR
+0064):** item 2's freeze has its rules
+(`docs/superpowers/specs/2026-11-29-phase-6-2-the-stability-policy-design.md`):
+`docs/stability.md` says what each 1.x release keeps working from
+`1.0.0` and how each part may change, and `docs/rfcs/README.md` makes
+"RFC for any breaking change" a process that, from `1.0.0`, covers every
+change that enters or changes the promise. Snapshot tests of std's
+public signatures and of every command's `--help` fail a pull request
+that changes either until its snapshots are updated. `SECURITY.md`, a
+part of item 1's in-repository hardening, asks for reports through
+GitHub's private reporting, which the user switches on. The freeze holds
+from `1.0.0`.
 
 ---
 

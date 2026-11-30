@@ -502,6 +502,29 @@ entry's 800 to 1,500. This plan's `path:line`s stay `4fe11d55`'s.
   new features and std modules too); the snapshot's format; the conduct
   contact `CODE_OF_CONDUCT.md:7` lacks.
 
+**Amended 2026-11-30 (6.2, branch `claude/loving-archimedes-frtf5q-62`,
+ADR 0064; spec
+`docs/superpowers/specs/2026-11-29-phase-6-2-the-stability-policy-design.md`):**
+the promise is written, in force from `1.0.0`: `docs/stability.md` (what
+is promised and what is not, the exit codes, error codes, semver and its
+two exceptions, editions, deprecation, support and the minimum Rust
+version); `docs/rfcs/README.md` and `template.md`; `SECURITY.md`;
+`CONTRIBUTING.md` rewritten; `CODE_OF_CONDUCT.md` naming where to
+report; and the links, from the README, the issue and pull request
+templates and the crates' READMEs. Snapshot tests hold std's public
+signatures, through `nova-doc`'s new `Site::outline`, and every
+command's `--help`: 43 snapshots, 22 of std's pages and 21 of help,
+1,106 lines; the plan's 38 mutants behaved as expected (35 caught, 3
+passing as they must), a changed signature or flag failing and a
+docs-only change passing. By the user's rulings P1 of 2026-11-29 and P2
+of 2026-11-30, two approved sentences were corrected to match CI and
+insta. The user gave the conduct contact before the documents' commit;
+the user switches on private vulnerability reporting, before `1.0.0`,
+and `SECURITY.md`'s channel works once it is on. About 545 lines of
+documents, 519 of code and tests (354 of them tests) and 1,106 of
+generated snapshots, against this entry's 600 to 1,000 of prose and 200
+to 400 of tests. This plan's `path:line`s stay `4fe11d55`'s.
+
 ### 6.3 — Before the freeze: `@deprecated`, the two kept bugs and issue #3
 - **Goal:** a way to deprecate, and fixes to what 1.0 would promise.
 - **Scope:** `@deprecated` with a note on public items, warning at each

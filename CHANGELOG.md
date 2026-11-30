@@ -38,6 +38,34 @@ changes yet.
   every write to standard output (1) and error (2), whole and in order,
   in place of Node's streams or the console. Without it nothing changes
   (6.1, ADR 0063).
+- **Nova's stability promise,** `docs/stability.md`: what each 1.x
+  release keeps working from `1.0.0` (the language at edition
+  `"2026"`, std, the `nova` command and its exit codes, `nova.toml`,
+  `nova.lock`, the index's format), what it does not, and the rules for
+  error codes, editions, deprecation, support and the minimum Rust
+  version; the RFC process, `docs/rfcs/README.md`; and `SECURITY.md`,
+  which asks for vulnerabilities through GitHub's private reporting.
+  The promise takes effect at `1.0.0`; until then a minor release may
+  still break things, each break through an approved design spec and
+  its ADR (6.2, ADR 0064).
+- **Snapshot tests of std's public signatures and of every command's
+  `--help`,** `crates/nova-cli/tests/stability.rs`: one snapshot per page
+  of std's documentation (22) and one per `--help` (21), so that a pull
+  request that changes either fails until its snapshots are updated,
+  with `INSTA_UPDATE=always cargo test -p nova-cli --test stability`,
+  and the change shows in review. `nova-doc`'s `Site::outline` gives
+  each page's public signatures as plain text (6.2, ADR 0064).
+
+### Changed
+
+- **`CONTRIBUTING.md` says who decides and how a change lands:** the
+  maintainer; an issue first for something large; from `1.0.0`, an RFC
+  for a change to the promise; the two compilers' rule; how to update
+  the snapshots; the minimum Rust version; and where to report a
+  vulnerability. **`CODE_OF_CONDUCT.md`** says where to report a breach
+  of it, privately, to the maintainer. The README links them all, and
+  the issue and pull request templates and the crates' READMEs point to
+  the promise, the RFC process and `SECURITY.md` (6.2, ADR 0064).
 
 ## [0.5.0] - 2026-11-24
 
