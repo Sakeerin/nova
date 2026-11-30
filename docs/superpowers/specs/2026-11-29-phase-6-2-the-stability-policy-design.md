@@ -1097,3 +1097,280 @@ CI green on it and on `main`'s merged commit, and:
   `CODE_OF_CONDUCT.md`; private vulnerability reporting switched on, or
   recorded in ADR 0064 and the plan's note as the user's to do before
   `1.0.0`. Then 6.3 waits for the user's word.
+
+## Amendment (2026-11-29)
+
+Dated, with the plan
+(`docs/superpowers/plans/2026-11-29-phase-6-2-the-stability-policy.md`),
+after the prototype, the main session's rulings on its open items, and the
+plan's split, replay and mutants. It is dated 2026-11-29 to match the
+plan's name. The prototype's first part and the user's ruling P1, with its
+edits, came on 2026-11-29; the prototype's records, its second part's,
+early on 2026-11-30; and the main session's rulings (a) to (c), the user's
+ruling P2, the split, its replay and the fix passes after the first and
+second fact-checks, on 2026-11-30. Where this section and the text above
+differ, this section holds; ADR 0064 records each point. It names `main`'s
+commits only.
+
+1. **Two approved sentences corrected: the user's ruling P1 of
+   2026-11-29,** "แก้ถ้อยคำให้ตรงความจริง (แนะนำ)" ("make the wording
+   match the truth", recommended) (§3.1's "How the promise is held",
+   §3.5's snapshot section). The prototype found the code contradicting
+   two sentences of the approved text, written as approved and then
+   corrected, nothing else in them changed:
+   - **`docs/stability.md`** (this spec's `:315-317`) said "the
+     WebAssembly and browser suites ... run on Linux, macOS and Windows
+     on every pull request". The browser suites, Chromium driven by
+     `tests/browser/*.mjs`, run only in the Browser job and the
+     Playground job's page test, both on `ubuntu-24.04` (`ci.yml`'s
+     "Ubuntu only: one browser job suffices"); the WebAssembly suite,
+     `wasm_tests` under `NOVA_REQUIRE_NODE=1`, runs in the Test job on
+     the three systems. The sentence now reads, its last words as P2 has
+     them (item 18): "The golden programs, the WebAssembly suite and the
+     formatter's, manifest's, lock's and index's tests run on Linux,
+     macOS and Windows on every pull request, the browser suites on
+     Linux, and CI's MSRV job checks the workspace with Rust 1.78 (`cargo
+     check`)."
+   - **`CONTRIBUTING.md`** (this spec's `:609-610`) said of the
+     `.snap.new` files "the next passing run removes them". A plain run
+     that fails writes `<name>.snap.new`; the `INSTA_UPDATE=always` run
+     that follows passes and rewrites the `.snap`, but leaves that
+     `.snap.new` behind, and only a later plain passing run removes it,
+     so `git add -A` would commit it. The sentence now reads: "they are
+     not committed, and an `INSTA_UPDATE=always` run can leave an earlier
+     one behind, so delete any `.snap.new` before committing (`git
+     status` shows them)." `.snap.new` is not ignored by `.gitignore`.
+   §4.3's "a passing assertion removes a stale `.snap.new`" (`:851-852`)
+   holds for a plain run only, the same finding.
+2. **clap does not wrap help at all** (§2, `:94-97`, "so help wraps at
+   100 columns whatever the terminal"). Without its `wrap_help` feature
+   clap 4.5.61's `StyledStr::wrap` is an empty function, so a long line
+   of help stays one line: 18 lines of the help snapshots pass 100
+   columns, the longest 337 (`nova build --help`). What §2 needed holds:
+   the text does not depend on the terminal, and `NO_COLOR` turns
+   colour off.
+3. **`nova run` runs the program in `nova`'s own process** (§2, `:72`,
+   "runs the program in its own process"). `nova` compiles it on its
+   pipeline thread and runs it, compiled to memory, on its main thread
+   (`crates/nova-cli/src/main.rs:151-158`; `Compiled::run`,
+   `cmd/run.rs:148-153`). The exit codes promised stand: `exit(3)` gives
+   3, and a panic the signal the native build gives (both checked, item
+   6).
+4. **The figures, against the estimates,** with the split's fixes (items
+   12 and 13).
+   - **Documents** (§8, "about 550 to 650 lines"): 545 lines added and 8
+     removed over 13 files, after P1: `docs/stability.md` 211,
+     `docs/rfcs/README.md` 74, `template.md` 46, `SECURITY.md` 76,
+     `CONTRIBUTING.md` 105 (32 before), `CODE_OF_CONDUCT.md` 17 (7),
+     `config.yml` 8, and the links' edits.
+   - **Code and tests** (§8, "250 to 300"): 519 lines: `outline.rs`
+     298, of them 163 of code and docs (§4.1, "about 60 lines with
+     docs") and 135 of four unit tests; `lib.rs` 2; `stability.rs` 219
+     (§4.2, "150 to 200 lines of test"). With the unit tests, 354 lines
+     of tests, within the plan's 200 to 400.
+   - **Snapshots** (§8, "1,000 to 1,350"; §4.2, "about 700 to 1,000
+     lines for std and 250 to 350 for help"): 43 files, 1,106 lines,
+     35,101 bytes; std's 22, 785 lines with their four-line headers (697
+     of outline: `std` 101, `std::core` 100, `std::http` 81,
+     `std::collections` 62, `std::ui::html` 57, down to `std::bytes` and
+     `std::test` 3 and `std::fmt` empty); help's 21, 321 lines (237 of
+     help). 22 std pages and 21 help pages, as §4.2 counted at
+     `fcab9506`.
+   - **Time** (§7): the test target 0.17 to 0.28 s, about 0.3 to 0.5 s
+     of wall time; alone, test 1 0.35 s, test 2 0.13 s, test 3 under 0.01
+     s; the outline's unit tests 0.73 to 1.24 s.
+   - **Tests** (§6, "each Test count up by §5's tests"): 7 more, 4 unit
+     tests and §4.2's 3: locally 2,860 passed, 1 failed (the IPv6 test)
+     and 10 ignored, against 2,853, 1 and 10, in 116 `test result:`
+     lines, against 115; `selfhost.rs` 71 and 3, unchanged.
+5. **The outline read against std's sources** (§7): on each module's
+   page the lines at the left margin are the site's items, one each,
+   with `std::collections`' one impl on another type besides; the 21
+   modules' sources hold 425 `pub` lines and the outline 425; std's two
+   signatures over several lines, `std::crypto`'s `pbkdf2_sha256_verify`
+   and `std::http`'s `Server::route`, each read as one line; `std::fmt`
+   has no public item, so its snapshot is empty. A temporary probe test
+   gave these counts and was removed.
+6. **The promises checked against the built `nova`** (§3.1's text,
+   recommendation 2): 43 checks, all as written. Exit 0, 1 and 2 in each
+   case the table names (unknown commands and flags, missing and extra
+   arguments, a bad `--target` value among the 2s); `nova fmt` 2 on a
+   missing file, a syntax error in plain, `--check` and `--stdin` use,
+   and outside a project; `nova run` passing `exit(3)` and a panic's
+   signal as the native build gives them; `nova lsp` 0 after `shutdown`
+   and `exit`, 1 on `exit` alone and at the end of input; `NOVA_INDEX`
+   naming a local index that serves `add` and `run`, its packages under
+   a moved `NOVA_HOME`, and a missing one failing with 1; `dist/`'s six
+   entries; `init({ wasm, print })` with `app.wasm` moved away, `print`
+   given each write with its descriptor. `build --ssg` passing a failed
+   server's code is an existing test's. An unknown edition, `"2027"`, is
+   M0003 and exit 1; the five hidden dumps work and no `--help` shows
+   them.
+7. **The mutants as built** (§5): 22, all as expected, 19 caught and 3
+   passing as they must, each with `CI=1` so that insta wrote nothing.
+   §5's "a std function's parameter type changed (`std_strings`)" became
+   two: `std/test`'s `assert` given an `Int` message, caught by
+   `std_test`, and `string_from_chars`' parameter renamed, caught by
+   `std_strings`. Added beyond §5: a std function removed and a record's
+   fields reordered (`std_process`, caught: fields keep their order),
+   `nova doc --open` removed (`help_doc`), `nova init`'s description
+   changed (`help` and `help_init`), a stale help snapshot as well as a
+   std one, and two more that must pass: two std items reordered, a
+   declaration reformatted over five lines. The entity mutant left
+   `&gt;` encoded (21 pages, all but the empty `std_fmt`); the sort
+   mutant left a page's items unsorted (19 pages). **Test 3** passed
+   when first run, `normalise` being written with it; the `normalise`
+   mutant shows it failing. Tests 1 and 2 were seen to fail under
+   `CI=1` before any snapshot existed, naming all 22 and 21, writing
+   nothing.
+8. **Decided in the prototype, left open by this spec,** each cheap to
+   change:
+   - the outline's order: names by byte order, so capitalised types
+     come before functions; a tie broken by the kind's word; impls by
+     header, then their sorted methods, so two impls with one header
+     take no order from the source;
+   - `feature_request.md`'s comment wrapped greedily at 72 columns, six
+     lines, the longest 71; `bug_report.md`'s comment kept on one line
+     of 105 characters, which §3.7 did not wrap;
+   - insta 1.48.0 prints "Stopped on the first failure. Run `cargo insta
+     test` to run all snapshots." after each failing assertion, though
+     the test goes on under `catch_unwind` and `cargo insta` is not
+     needed; only its `glob` feature, which the workspace does not
+     enable (`Cargo.toml:80`), or silencing its output would stop it,
+     so the test's own last message names the command that updates the
+     snapshots;
+   - every page of the outline ends with a newline, an empty page with
+     none (its snapshot ends with its header, item 12).
+9. **The records** (§9), as written in the prototype and brought up to
+   date by item 15:
+   - **ADR 0064** has §9's points in fifteen numbered sections, with the
+     prototype's figures and mutants and, after the split, the plan's (§13
+     names when each figure was taken), its departures from this spec (the
+     split's fixes and P1 and P2 among them) and decisions it left open,
+     and the user's part (§15); 72 `path:line` citations, each checked by
+     script at the prototype's tip.
+   - **`CHANGELOG.md`:** §9's bullet keeps its words and gains one
+     sentence, "The promise takes effect at `1.0.0`; until then a minor
+     release may still break things, each break through an approved
+     design spec and its ADR"; a second bullet under `### Added` for the
+     snapshot tests and `Site::outline`; and a `### Changed` bullet for
+     `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and the links, as 0.4.0's
+     entry put README changes under "Changed". `release-notes.sh
+     Unreleased` exits 0 and prints it; `0.5.0`'s notes are unchanged.
+   - **The master spec's §1.9 note:** §9's text with its first sentence
+     reworded, "`docs/stability.md` sets these rules out in full"
+     becoming "`docs/stability.md` and ADR 0064 make these rules precise,
+     in force from `1.0.0`", and two sentences added: that `edition =
+     "2026"` is the only edition and how a new one comes, and the two
+     exceptions; and a second dated note under Phase 6's list, after
+     6.1's, as 6.0's and 6.1's set the pattern: item 2's freeze has its
+     rules.
+   - **The plan's note** names no CI run (item 15 (a)): §9's "CI's run"
+     is left out.
+   - **Each record's day** is the day of the commit that writes it (§9):
+     the plan's `redate.sh` sets README's note in the documents' task and
+     the ADR's Status and the three notes in the records' task, every
+     history date as written.
+10. **The user's part, as it stands** (§13): the conduct contact is
+    given before execution (the user's word of 2026-11-29,
+    "ให้ทีหลัง ก่อน execute (แนะนำ)"): the main session asks for it once,
+    before the plan's first task, in the same message as the question of
+    how to execute the plan, and writes it to a file the plan names; the
+    documents' task fills `<CONDUCT_CONTACT>` from it (item 15 (b));
+    private vulnerability reporting is the user's to switch
+    on, and the main session asks before the merge whether it is (item 15
+    (c)). The records name neither the address nor a state of the switch.
+11. **Checked, unchanged:** 1.78's `cargo check --locked --workspace`
+    with `-D warnings` clean (54 s in the prototype, 26, 27 and 46 s in
+    the replays), `outline.rs` among it; `cargo fmt` and both of CI's clippy
+    commands clean, on Rust 1.97 and 1.100.0; no `Cargo.toml`,
+    `Cargo.lock` or workflow changed; every link in the documents resolves
+    (19 relative, 8 on the repository's `blob/main`).
+12. **A line's trailing spaces, and the empty page** (§4.2, "insta
+    compares with `\r\n` read as `\n` and trailing whitespace dropped";
+    §4.3). insta 1.48.0 trims only the end of a snapshot when it compares
+    (its `normalize`), not each line's: clap's blank line of ten spaces
+    among `nova check --help`'s possible values stayed inside
+    `help_check`'s snapshot, and insta ends the empty page's snapshot,
+    `std::fmt`'s, with a blank line. `git apply` reports both, and the
+    plan applies each commit as a patch, so the split fixed them:
+    `normalise` drops each line's trailing spaces as well (test 3 checks
+    it), so that line is empty in the snapshot; and
+    `stability__std_fmt.snap` ends with its header, which insta reads as
+    the same empty snapshot (it joins the lines after the header) and
+    rewrites only when forced to (`INSTA_UPDATE=force`, insta's documented
+    form; `INSTA_FORCE_UPDATE=1` is its deprecated one). §4.2's
+    `normalise` gains that one rule.
+13. **The pages' order was untested** (§5 test 1, "the titles sorted").
+    The plan's mutants left `Site::outline`'s pages unsorted and no test
+    failed: std's site and the sample site hold their pages in title order
+    already, and the stability test asserts each page by its name. The
+    first unit test now also reverses the sample site's packages and finds
+    the same titles.
+14. **The cut** (§8). The plan makes one commit a task, test first: 1,
+    `Site::outline` (§8's 3; its tests patch is the unit tests alone,
+    failing to build); 2, the snapshot tests (§8's 4; `stability.rs` alone
+    fails under `CI=1` before the snapshots, test 3 passing at once, its
+    failure shown by mutants); 3, the documents (§8's 5; a script that
+    checks them against this spec fails before and passes after, and the
+    43 promise checks run); 4, the records (§8's 7). The review's fixes
+    (§8's 6) come after the records, so that the review reads them with
+    the code, and the records' checks run again after any fix.
+15. **The main session's rulings** on the prototype's open items, each
+    carried out in the prototype and the plan:
+    - **(a) No CI run in the records:** they state the local figures and
+      name no CI run of their own pull request, as 6.0's named none of
+      theirs; CI's run is in the pull request's body and the plan's
+      ledger. The prototype's placeholder and its sentence are gone from
+      ADR 0064's §13 and the plan's note, and the plan's records check
+      fails on one.
+    - **(b) The conduct contact:** the user gives it before execution,
+      asked once by the main session before the plan's first task, with
+      the question of how to execute the plan; the main session writes it
+      to the plan's file, the documents' task
+      fills the placeholder from it (stopping if the file is missing or
+      empty) and checks that no placeholder is left outside the spec and
+      the plan, which name it by design; the records say the contact is
+      given, by the user, before the documents' commit.
+    - **(c) Private vulnerability reporting:** the records say the user
+      switches it on and that `SECURITY.md`'s channel works once it is on,
+      not that it is on; before the merge the main session asks the user
+      whether it is on and records the answer in the ledger.
+16. **The replay** of the plan's tasks, on one Linux machine (Rust 1.97,
+    1.100.0 and 1.78, Node 22.23.4), as the plan writes each step: the
+    base `2853 1 10` and `selfhost.rs` 71; Task 1's tests failing to build
+    (eleven errors, E0425 and E0599), then `2857 1 10`; Task 2's two tests
+    failing under `CI=1`, naming 22 and 21 pages and writing nothing, then
+    `2860 1 10`; Task 3's check failing (14) before and passing after,
+    with a stand-in contact, and 43 promise checks; Task 4's checks
+    (`cites` 72, the records' rule, each day); at the last commit the
+    suite with `RUST_BACKTRACE=1`, `selfhost.rs`, Rust 1.78 and the lock.
+    Tasks 3 and 4 and the last commit were replayed again after the
+    first fact-check's fixes, and Task 4 after the second's, which
+    changed only the records. The suite's third run makes about 2.4 GB of
+    the tests' fixed directories: in the first replay the disk read 6,047
+    and then 6,110 MiB right after it, under the plan's floor of 6,451
+    MiB, the second though the directories had been removed before the
+    suite. So the plan removes them before each run, needs 8,900 MiB free
+    before the third, and reads the disk again right after each run; in
+    the replay after the first fact-check's fixes, the last to run the
+    suite, the lowest reading was 6,992 MiB.
+17. **The plan's mutants** (§5): 38 at the last commit, 35 caught, each
+    by exactly the tests or checks expected, and 3 passing as they must (a
+    std doc comment changed, a declaration reformatted, and the
+    prototype's two std items reordered, §4.3's "items reordered"); none
+    accepted. Each of the prototype's 22 is among them. Beyond §5's and the
+    prototype's: the outline's sort of members, impls,
+    builtins, primitive types and pages, a comma before a closing bracket
+    kept, and a record's private fields not noted; `normalise` keeping a
+    line's trailing spaces; the command list read as empty; and seven of
+    the plan's own documents and records checks.
+18. **One more word corrected: the user's ruling P2 of 2026-11-30,**
+    "แก้เป็น "checks" (แนะนำ)" ("change it to 'checks'", recommended)
+    (§3.1's "How the promise is held", this spec's `:317`). The sentence
+    item 1 corrects said "and CI's MSRV job builds with Rust 1.78"; the
+    MSRV job runs `cargo check --locked --workspace` (`ci.yml:525`), not
+    a build. Its last words now read "and CI's MSRV job checks the
+    workspace with Rust 1.78 (`cargo check`)." No workflow changes; §3.1's
+    "The minimum Rust version" already says the job checks every pull
+    request with Rust 1.78.
