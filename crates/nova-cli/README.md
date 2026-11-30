@@ -80,6 +80,8 @@ say in their READMEs how to run each.
 
 - [The repository](https://github.com/Sakeerin/nova): the language's
   documentation, the changelog and the releases.
+- [What each release keeps working](https://github.com/Sakeerin/nova/blob/main/docs/stability.md),
+  from `1.0.0`, and [how to report a vulnerability](https://github.com/Sakeerin/nova/blob/main/SECURITY.md).
 - The VS Code extension is **Nova Language Tools** by `sakeerin`, on the
   Marketplace and Open VSX
   (`code --install-extension sakeerin.vscode-nova`), and each release

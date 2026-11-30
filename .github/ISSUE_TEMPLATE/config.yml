@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Sakeerin/nova/security/advisories/new
+    about: Please report it privately, as SECURITY.md says, never in a public issue.
+  - name: Propose a change to Nova's stability promise (an RFC)
+    url: https://github.com/Sakeerin/nova/blob/main/docs/rfcs/README.md
+    about: From 1.0.0, language changes, new std modules, commands and manifest keys start as an RFC.
