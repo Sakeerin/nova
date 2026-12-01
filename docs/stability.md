@@ -107,10 +107,11 @@ versioning](https://semver.org/spec/v2.0.0.html).
 a 1.x release accepted is refused by a later one, or means something
 else. For std: removing or renaming an item, field, variant, method or
 impl; changing a signature; adding a private field to a record whose
-fields were all public; adding a required method to a public trait;
-changing documented behaviour. For the `nova` command: removing or
-renaming a command or flag, or changing a default or an exit code's
-meaning. **Not breaking:** fixing a bug so that Nova does what its
+fields were all public; adding a variant to a public sum type, or a field
+to a record whose fields are all public; adding a required method to a
+public trait; changing documented behaviour. For the `nova` command:
+removing or renaming a command or flag, or changing a default or an exit
+code's meaning. **Not breaking:** fixing a bug so that Nova does what its
 documentation says; a new warning, since a warning never stops a build; a
 new name in std's prelude, since a program's own item of that name hides
 it. An addition that can, rarely, change what a name or method call

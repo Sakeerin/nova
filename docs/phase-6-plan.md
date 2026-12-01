@@ -517,13 +517,14 @@ command's `--help`: 43 snapshots, 22 of std's pages and 21 of help,
 1,106 lines; the plan's 38 mutants behaved as expected (35 caught, 3
 passing as they must), a changed signature or flag failing and a
 docs-only change passing. By the user's rulings P1 of 2026-11-29 and P2
-of 2026-11-30, two approved sentences were corrected to match CI and
-insta. The user gave the conduct contact before the documents' commit;
-the user switches on private vulnerability reporting, before `1.0.0`,
-and `SECURITY.md`'s channel works once it is on. About 545 lines of
-documents, 519 of code and tests (354 of them tests) and 1,106 of
-generated snapshots, against this entry's 600 to 1,000 of prose and 200
-to 400 of tests. This plan's `path:line`s stay `4fe11d55`'s.
+and P3 of 2026-11-30, two approved sentences were corrected to match CI
+and insta, and the list of what breaks std gained two cases. The user
+gave the conduct contact before the documents' commit; the user switches
+on private vulnerability reporting, before `1.0.0`, and `SECURITY.md`'s
+channel works once it is on. About 545 lines of documents, 519 of code
+and tests (354 of them tests) and 1,106 of generated snapshots, against
+this entry's 600 to 1,000 of prose and 200 to 400 of tests. This plan's
+`path:line`s stay `4fe11d55`'s.
 
 ### 6.3 — Before the freeze: `@deprecated`, the two kept bugs and issue #3
 - **Goal:** a way to deprecate, and fixes to what 1.0 would promise.
