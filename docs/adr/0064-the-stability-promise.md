@@ -12,10 +12,10 @@ pull request, by the spec's own recommendation; the figures here are
 local (§13), and name no CI run of this pull request, as 6.0's records
 named none of theirs. It names `main`'s commits only.
 
-The user's decisions, each of 2026-11-29 but P2, of 2026-11-30, quoted
-in the spec's §12, and P1 and P2 in its amendment; each option's name
-ends "(แนะนำ)", "recommended", and the words after it say what was
-chosen:
+The user's decisions, each of 2026-11-29 but P2, P3, R1 and R5, of
+2026-11-30, quoted in the spec's §12, and P1 to P3, R1 and R5 in its
+amendment; each option's name ends "(แนะนำ)", "recommended", and the
+words after it say what was chosen:
 - **S1** "ผมร่างใน spec คุณอนุมัติ (แนะนำ)": the documents' words
   drafted in the spec, approved with it. **S2** "ความหมายคงเดิม ไม่ reuse
   (แนะนำ)": a released error code keeps its meaning, never reused (§2).
@@ -50,12 +50,24 @@ chosen:
   recommended): the first of them said CI's MSRV job builds with Rust
   1.78, and the job runs `cargo check`, so it says the job checks the
   workspace with Rust 1.78 (§14).
+- **P3,** "เพิ่ม 2 กรณีในรายการ (แนะนำ)" ("add two cases to the list",
+  recommended): std's list of what breaks, which the plan's review found
+  leaving out two cases that break programs, names adding a variant to a
+  public sum type, or a field to a record whose fields are all public
+  (§3, §14).
+- **After the review,** R1, "บันทึกใน ADR, ปิดใน 6.3 (แนะนำ)" ("record
+  it in the ADR, close it in 6.3", recommended): the outline's two blind
+  spots the review found, recorded (§12) and left to 6.3; and R5,
+  "เพิ่ม 1 ประโยคใน ADR §13 (แนะนำ)" ("add one sentence to ADR §13",
+  recommended): part 1's two slips (§13).
 
 Part 1 of the prototype wrote the documents from the spec's text, byte
 for byte, `Site::outline` and the snapshot tests, checked the promises
 against the built `nova` and ran the mutants (§13); part 2 made P1's two
 edits and wrote these records. The plan's split fixed and measured the
 prototype again on 2026-11-30, and P2's edit came that day (§13, §14).
+P3's edit came after the plan's review, with the review's other fixes to
+these records (§12 to §15).
 
 ## Context
 
@@ -140,7 +152,7 @@ the spec or ADR that adds it; new codes come by pull request.
 ### 3. Semantic versioning, "breaking" and the two exceptions
 
 From `1.0.0` every release follows semantic versioning 2.0.0, as ADR
-0062 decision 4 has it (`docs/stability.md:91-129`): a
+0062 decision 4 has it (`docs/stability.md:91-130`): a
 patch release fixes bugs, security flaws and documentation, adds
 nothing to the promise and never raises the minimum Rust version; a
 minor may add language features that break no program, std items,
@@ -155,17 +167,18 @@ a program, manifest, lock, index or command line a 1.x release accepted
 being refused by a later one, or meaning something else; for std,
 removing or renaming an item, field, variant, method or impl, changing a
 signature, adding a private field to a record whose fields were all
-public, adding a required method to a public trait, changing documented
-behaviour; for the command, removing or renaming a command or flag, or
-changing a default or an exit code's meaning. Not breaking: a fix that
-makes Nova do what its documentation says; a new warning; a new name in
-std's prelude, which a program's own item hides. An addition that can,
-rarely, change what a name or method call reaches counts as an addition,
-and the CHANGELOG names it. A new std module that programs `import`
-reserves its name, so it needs an RFC; a new keyword comes only with a
-new edition.
+public, adding a variant to a public sum type or a field to a record
+whose fields are all public (P3, §14), adding a required method to a
+public trait, changing documented behaviour; for the command, removing
+or renaming a command or flag, or changing a default or an exit code's
+meaning. Not breaking: a fix that makes Nova do what its documentation
+says; a new warning; a new name in std's prelude, which a program's own
+item hides. An addition that can, rarely, change what a name or method
+call reaches counts as an addition, and the CHANGELOG names it. A new
+std module that programs `import` reserves its name, so it needs an RFC;
+a new keyword comes only with a new edition.
 
-**The exceptions** (`:125-129`): a soundness fix, when Nova accepted a
+**The exceptions** (`:126-130`): a soundness fix, when Nova accepted a
 program its rules refuse, and a security fix, when keeping the old
 behaviour would leave users exposed, may break a program in a minor or
 patch release; each is recorded in the CHANGELOG, with what to change,
@@ -176,7 +189,7 @@ and in an ADR.
 `edition = "2026"` is the only edition; every `nova.toml` names its
 edition, and a release refuses one it does not know with M0003; a file
 compiled outside a project, a loose `main.nova` or the playground, is
-edition 2026 (`docs/stability.md:131-147`). A change that would break
+edition 2026 (`docs/stability.md:132-148`). A change that would break
 programs comes only in a new edition, which a project takes up by
 changing its `edition`: proposed by an RFC, arriving in a minor
 release, it may add keywords and reserved names, change defaults and
@@ -190,7 +203,7 @@ decision 2, `docs/adr/0062-phase-6-scope.md:111-113`).
 ### 5. Deprecation (S7)
 
 A public item, command, flag or `nova.toml` key that is to go is first
-deprecated (`docs/stability.md:149-162`): a std item is marked
+deprecated (`docs/stability.md:150-163`): a std item is marked
 `@deprecated` with a note saying what to use instead, each use outside
 its own module warns on every target, and std's documentation and the
 language server show it; a deprecated command, flag or key warns when
@@ -206,7 +219,7 @@ under §1.9 says so. A deprecation lands by pull request, with no RFC.
 
 ### 6. Support (S3)
 
-Only the latest release is supported (`docs/stability.md:164-172`,
+Only the latest release is supported (`docs/stability.md:165-173`,
 `SECURITY.md:3-15`): fixes, security fixes included, are made on `main`
 and ship in the next release, a patch or a minor one; there are no
 release branches and no backports; from `1.0.0`, 0.x releases get no
@@ -217,7 +230,7 @@ either reaches a program when it is rebuilt with the fixed `nova`.
 
 Building `nova` from source needs Rust 1.78 (`Cargo.toml:13`); the
 release archives, the install scripts and programs written in Nova need
-no Rust (`docs/stability.md:174-188`). The minimum is raised only on the
+no Rust (`docs/stability.md:175-189`). The minimum is raised only on the
 maintainer's decision, the user's, recorded in an ADR, and only in a
 minor release, never a patch; the CHANGELOG names the new minimum and,
 when the raise can be planned, the release before says it is coming. A
@@ -390,7 +403,13 @@ changed, a hidden flag shown, a command added or removed. **What
 passes:** std's docs changed, its items or methods reordered, a
 declaration reformatted. **What the outline does not hold:** which
 target has a module, `std/dom` until 6.7a documents it, and behaviour,
-which the suites hold.
+which the suites hold; and two blind spots the plan's review found: a
+trait impl's body, its associated types (such as `type Item = T`) and
+its methods, of which only the impl's header is in the outline; and
+whether a trait method has a default body, since one with a default
+prints as a required one, so removing a default passes the test though
+it is breaking. Closing these two, in the outline and the snapshots, is
+left to 6.3.
 
 ### 13. The figures
 
@@ -399,11 +418,12 @@ its paragraph below the table. **In part 1** of the prototype, on
 2026-11-29, on one Linux machine: Rust 1.97 and 1.78, Node 22.23.4,
 `insta` 1.48.0 and clap 4.5.61 as `Cargo.lock` holds them. **After
 P1:** the documents with P1's two edits, made in part 2 that day; P2's
-edit, on 2026-11-30, changed none of their counts. **After the split:**
-the plan's split fixed the prototype (§14) and replayed it on
-2026-11-30, on the same machine, with Rust 1.100.0 too. The two
-paragraphs that name no time, the outline against std's sources and the
-promise checks, are part 1's.
+edit, on 2026-11-30, changed none of their counts; P3's, after the
+plan's review, adds one line to `docs/stability.md` (212) and so to the
+documents' lines added (546). **After the split:** the plan's split
+fixed the prototype (§14) and replayed it on 2026-11-30, on the same
+machine, with Rust 1.100.0 too. The two paragraphs that name no time,
+the outline against std's sources and the promise checks, are part 1's.
 
 | Measure | Figure |
 |---|---|
@@ -414,7 +434,7 @@ promise checks, are part 1's.
 | The snapshots, after the split | 43 files, 1,106 lines, 35,101 bytes, with the split's fix: std's 22, 785 lines with their four-line headers; help's 21, 321 lines (237 of help) |
 | Help lines past 100 columns, in part 1, the same after the split | 18, the longest 337 (`nova build --help`) |
 | The tests' times, in part 1 | the target 0.27 to 0.28 s (about 0.5 s of wall time); alone, test 1 0.35 s, test 2 0.13 s, test 3 under 0.01 s; the outline's four unit tests 1.24 s |
-| The promise checks, in part 1 and again after the split | 43 of 43 |
+| The promise checks, in part 1 and again after the split | 43 of 43, the unknown edition and the five hidden dumps not among them (below) |
 | The mutants, in part 1 and after the split | part 1's 22: 19 caught, 3 passing as they must; after the split, the plan's 38: 35 caught, 3 passing as they must |
 
 **The outline against std's sources:** on each module's page the lines
@@ -424,7 +444,7 @@ sources hold 425 `pub` lines and the outline 425; std's two signatures
 over several lines, `std::crypto`'s `pbkdf2_sha256_verify` and
 `std::http`'s `Server::route`, each read as one line.
 
-**The promise checks,** against the built `nova`, in a directory of
+**The 43 promise checks,** against the built `nova`, in a directory of
 their own: exit 0 from `check`, `run`, `fmt`, `fmt --check` on a
 formatted file and `--version`; exit 1 from errors in the program under
 `check`, `run`, `build`, `build --target wasm` and `parse --check`, a
@@ -441,9 +461,11 @@ moved `NOVA_HOME`, and a missing one failing with 1; `dist/` holding
 `app.js`, `app.wasm`, `assets/`, `index.html`, `manifest.json` and
 `package.json`; `init({ wasm, print })` running with `app.wasm` moved
 away and handing `print` each write with its descriptor. A failing
-server under `build --ssg` passing its code is an existing test's. An
-unknown edition, `"2027"`, gives M0003 and exit 1; the five hidden
-dumps work and no `--help` shows them.
+server under `build --ssg` passing its code is an existing test's.
+Beside the 43, checked by hand: an unknown edition, `"2027"`, gives
+M0003 and exit 1; the five hidden dumps work and no `--help` shows them;
+the plan's review checked both again, before its fixes, with the same
+results.
 
 **Part 1's mutants,** each run with `CI=1`, so that insta wrote nothing, and
 the tree restored after each: a std parameter's type changed (`std/test`'s
@@ -485,6 +507,11 @@ the 7 new tests; `selfhost.rs` 71 passed, 3 ignored; 1.78's
 `cargo check --locked --workspace` with `-D warnings` clean in 54 s; no
 `Cargo.toml` or `Cargo.lock` changed.
 
+**Part 1's two slips:** one test run was built with `-p nova-cli`, where
+the rule is `--workspace` only; and one run of the promise checks
+included `nova login`, which tried to reach GitHub's API and failed at
+the TLS handshake with no request sent, and that case was then removed.
+
 ### 14. Departures from the spec, and decisions it does not settle
 
 **From the spec,** each recorded in its dated amendment:
@@ -494,7 +521,7 @@ the 7 new tests; `selfhost.rs` 71 passed, 3 ignored; 1.78's
   only in the Browser and Playground jobs, on Ubuntu
   (`.github/workflows/ci.yml:281-286`, `:375-377`), so it now says the
   WebAssembly suite runs on the three systems and the browser suites on
-  Linux (`docs/stability.md:206-209`). `CONTRIBUTING.md` said the next
+  Linux (`docs/stability.md:207-210`). `CONTRIBUTING.md` said the next
   passing run removes the `.snap.new` files; an `INSTA_UPDATE=always`
   run passes and leaves an earlier one, which only a later plain passing
   run removes, so it now says to delete any before committing,
@@ -504,6 +531,14 @@ the 7 new tests; `selfhost.rs` 71 passed, 3 ignored; 1.78's
   job runs `cargo check --locked --workspace` (§7), so the paragraph's
   last line now says the job checks the workspace with Rust 1.78
   (`cargo check`). No workflow changed.
+- **P3's two cases,** by the user's ruling of the same day, after the
+  plan's review: `docs/stability.md`'s list of what breaks std left out
+  adding a variant to a public sum type, which breaks an exhaustive
+  `match`, and adding a field to a record whose fields are all public,
+  which breaks a record literal without it; the general definition
+  covered both, but beside a minor release's "std items" the list read
+  as if both were allowed. It now names them, after the private field;
+  the snapshots catch both.
 - **clap does not wrap help at all** (the spec's §2 had it wrap at 100
   columns): without its `wrap_help` feature, clap 4.5.61's wrapping
   does nothing, so 18 snapshot lines pass 100 columns, the longest 337.
@@ -515,11 +550,12 @@ the 7 new tests; `selfhost.rs` 71 passed, 3 ignored; 1.78's
   (`crates/nova-cli/src/main.rs:151-158`,
   `crates/nova-cli/src/cmd/run.rs:148-153`). The promise is unchanged:
   the program's own exit code is `nova`'s, as §13's checks showed.
-- **The figures against the estimates:** documents 545 lines (550 to
-  650); code and tests 519 (250 to 300), `outline.rs`'s code and docs
-  163 lines ("about 60") and its tests 135; `stability.rs` 219 (150 to
-  200); snapshots 1,106 lines (1,000 to 1,350), std's 785 (700 to 1,000)
-  and help's 321 (250 to 350), each with the split's fix (below).
+- **The figures against the estimates:** documents 545 lines, 546 with
+  P3's (550 to 650); code and tests 519 (250 to 300), `outline.rs`'s
+  code and docs 163 lines ("about 60") and its tests 135; `stability.rs`
+  219 (150 to 200); snapshots 1,106 lines (1,000 to 1,350), std's 785
+  (700 to 1,000) and help's 321 (250 to 350), each with the split's fix
+  (below).
 - **Two mutants as built:** the spec's parameter type changed in
   `std_strings` became a type changed in `std/test` and a parameter
   renamed in `std/strings`, each caught; test 3 passed when first run,
@@ -565,8 +601,8 @@ the 7 new tests; `selfhost.rs` 71 passed, 3 ignored; 1.78's
   "Reporting" (`CODE_OF_CONDUCT.md:11-12`), and in no record.
 - **Private vulnerability reporting:** the user switches it on, before
   `1.0.0`, in the repository's **Settings**, the sidebar's **Security**
-  section, **Private vulnerability reporting**, **Enable**;
-  `SECURITY.md`'s channel, its form, works once it is on.
+  section, its code-security page, **Private vulnerability reporting**,
+  **Enable**; `SECURITY.md`'s channel, its form, works once it is on.
 
 ## Consequences
 

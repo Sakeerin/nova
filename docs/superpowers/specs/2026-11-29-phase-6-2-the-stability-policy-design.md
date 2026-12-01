@@ -1203,9 +1203,10 @@ commits only.
    a moved `NOVA_HOME`, and a missing one failing with 1; `dist/`'s six
    entries; `init({ wasm, print })` with `app.wasm` moved away, `print`
    given each write with its descriptor. `build --ssg` passing a failed
-   server's code is an existing test's. An unknown edition, `"2027"`, is
-   M0003 and exit 1; the five hidden dumps work and no `--help` shows
-   them.
+   server's code is an existing test's. Beside the 43, checked by hand:
+   an unknown edition, `"2027"`, is M0003 and exit 1; the five hidden
+   dumps work and no `--help` shows them; the plan's review checked both
+   again, with the same results.
 7. **The mutants as built** (§5): 22, all as expected, 19 caught and 3
    passing as they must, each with `CI=1` so that insta wrote nothing.
    §5's "a std function's parameter type changed (`std_strings`)" became
@@ -1374,3 +1375,44 @@ commits only.
     workspace with Rust 1.78 (`cargo check`)." No workflow changes; §3.1's
     "The minimum Rust version" already says the job checks every pull
     request with Rust 1.78.
+19. **The plan's review, its findings R1 to R6, and the rulings of
+    2026-11-30 on them** (the user's on R1, R2 and R5, the main
+    session's on the rest), carried out in the review's fixes on
+    2026-12-01, after the records (item 14):
+    - **P3 (R2), two cases added to std's list of what breaks:**
+      "เพิ่ม 2 กรณีในรายการ (แนะนำ)" ("add two cases to the list",
+      recommended) (§3.1's "Semantic versioning", this spec's
+      `:217-222`). The list named adding a private field to a record
+      whose fields were all public, but not adding a variant to a public
+      sum type, which breaks an exhaustive `match`, nor adding a field
+      to a record whose fields are all public, which breaks a record
+      literal without it; the general definition covers both, but beside
+      "A minor release may also add ... std items" the list read as if
+      both were allowed. Its middle now reads "adding a private field to
+      a record whose fields were all public; adding a variant to a
+      public sum type, or a field to a record whose fields are all
+      public; adding a required method to a public trait". The snapshots
+      already catch both. The edit adds one line: `docs/stability.md`
+      has 212, and the documents 546 lines added (item 4's 211 and 545
+      are after P1).
+    - **R1, the outline's two blind spots, recorded:**
+      "บันทึกใน ADR, ปิดใน 6.3 (แนะนำ)" ("record it in the ADR, close it
+      in 6.3", recommended) (§10's risk 4). A trait impl's body, its
+      associated types (such as `type Item = T`) and its methods, is not
+      in the outline, only the impl's header; and a trait method with a
+      default body prints as a required one, so removing a default
+      passes the snapshot test though it is breaking. ADR 0064's §12
+      names both; closing them, in the outline and the snapshots, is
+      left to 6.3.
+    - **R5, part 1's two slips, in one sentence:**
+      "เพิ่ม 1 ประโยคใน ADR §13 (แนะนำ)" ("add one sentence to ADR §13",
+      recommended): one test run built with `-p nova-cli`, where the
+      rule is `--workspace` only, and one run of the promise checks that
+      included `nova login`, which tried to reach GitHub's API and
+      failed at the TLS handshake with no request sent; the case was
+      then removed. ADR 0064's §13 says so.
+    - **R3, R4 and R6:** item 6 now says that the unknown edition and
+      the hidden dumps were checked beside the 43, not among them (R3);
+      ADR 0064's §15 names the code-security page in the path to private
+      vulnerability reporting, as §3.4 does (R4); this section's date
+      and its reason stand (R6).
