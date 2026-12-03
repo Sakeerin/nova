@@ -204,3 +204,30 @@ fn an_unknown_attribute_on_a_function_offers_the_nearest_known_one() {
     assert_eq(closest("abcde", ["axxde"]).unwrap_or("-"), "-")
     assert_eq(distance("cuont", "count"), 1)
 }
+
+@test
+fn deprecated_misuse_is_e0107_by_the_first_rule_that_applies() {
+    // E0107's rules in order, one at most for each `@deprecated`, a
+    // member's after its item's, labelled at the attribute's name, its
+    // identifier or its string (6.3; S0's
+    // `deprecated_misuse_follows_the_rules_in_order`).
+    let source = "@deprecated(\"a\")\n@deprecated\nfn f() {}\npub record R {}\n@deprecated(\"x\")\nimpl R {\n    @deprecated(soon)\n    pub fn m(self) {}\n    @test\n    const C: Int = 1\n}\ntrait T {\n    @deprecated(\"t\")\n    fn t(self)\n}\n@deprecated(\" \")\npub const K: Int = 1\nfn main() {}\n"
+    let r = resolve_sources([("main", source)])
+    let mut got: Vec<String> = Vec::new()
+    for d in r.diagnostics.iter() {
+        let l = d.labels.at(0)
+        got.push(
+            "${d.code} ${d.message} ${l.span.start}..${l.span.end} ${l.message} ${d.notes.len()}",
+        )
+    }
+    let expected = [
+        "E0107 `@deprecated` needs a public item, and `f` is not `pub` 1..11 not public 0",
+        "E0107 `f` is marked `@deprecated` twice 18..28 a second `@deprecated` 0",
+        "E0107 `@deprecated` cannot be applied to an impl block 56..66 cannot be deprecated 1",
+        "E0107 `@deprecated` takes one argument, a string 97..101 not a string 0",
+        "E0083 `@test` can only be applied to a function, not an associated const 130..134 not a function 0",
+        "E0107 `@deprecated` needs a public item, and the trait `T` is not `pub` 173..183 not public 0",
+        "E0107 `@deprecated`'s note is empty 218..221 say what to use instead 0",
+    ]
+    assert_eq("\n".join(got.to_array()), "\n".join(expected))
+}

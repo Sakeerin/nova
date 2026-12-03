@@ -1,0 +1,25 @@
+// `@deprecated` needs a public item: E0107, rule 3, on a function, an
+// inherent method and the methods of a trait that is not `pub` (6.3).
+@deprecated("use `g`")
+fn f() {}
+
+pub record R {}
+
+impl R {
+    @deprecated("use `n`")
+    fn m(self) {}
+}
+
+trait Shape {
+    @deprecated("use `size`")
+    fn area(self) -> Int
+    @deprecated
+    fn label(self) -> String { "s" }
+}
+
+impl [Int] {
+    @deprecated("use `sum`")
+    fn total(self) -> Int { 0 }
+}
+
+fn main() {}

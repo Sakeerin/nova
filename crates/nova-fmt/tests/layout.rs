@@ -243,6 +243,32 @@ fn doc_comments_print_before_attributes_and_on_fields_and_variants() {
     );
 }
 
+/// An attribute's string argument prints as written, escapes and a raw
+/// string included, before an item and before a member, one a line
+/// (6.3); a second run changes nothing.
+#[test]
+fn an_attributes_string_comes_back_as_written() {
+    assert_stable("@deprecated(\"use \\\"g\\\" instead\\n\")\npub fn f() {}\n");
+    assert_stable("@deprecated(r#\"use \"g\"\"#)\npub fn f() {}\n");
+    assert_formats(
+        "impl R { @deprecated(\"use b\") @x(a, \"s\") pub fn m(self) {} @deprecated( \"c\" ) const C: Int = 1 }\ntrait T { /// Req.\n@deprecated(r\"r\") fn req(self) -> Int\n @deprecated(\"p\") fn prov(self) -> Int { 1 } }\n",
+        "impl R {\n    @deprecated(\"use b\")\n    @x(a, \"s\")\n    pub fn m(self) {}\n    @deprecated(\"c\")\n    const C: Int = 1\n}\n\ntrait T {\n    /// Req.\n    @deprecated(r\"r\")\n    fn req(self) -> Int\n    @deprecated(\"p\")\n    fn prov(self) -> Int { 1 }\n}\n",
+    );
+}
+
+/// A comment between a member's attribute and its `fn` keeps its place,
+/// and one before the attribute stays before it: a member starts at its
+/// first doc or attribute (6.3).
+#[test]
+fn a_comment_beside_a_members_attribute_keeps_its_place() {
+    assert_stable(
+        "impl R {\n    pub fn a(self) {}\n\n    // Before.\n    @deprecated(\"use a\")\n    // Between.\n    pub fn b(self) {}\n}\n",
+    );
+    assert_stable(
+        "trait T {\n    fn a(self) -> Int\n\n    // Before.\n    @deprecated(\"use a\")\n    // Between.\n    fn b(self) -> Int\n}\n",
+    );
+}
+
 #[test]
 fn a_blank_line_keeps_two_groups_of_imports_each_sorted() {
     // Spec 3.4b §6.6: as gofmt does.

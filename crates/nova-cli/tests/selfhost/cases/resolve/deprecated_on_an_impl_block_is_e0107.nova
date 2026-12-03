@@ -1,0 +1,9 @@
+// `@deprecated` cannot go on an impl block: E0107, rule 1 (6.3).
+pub record R {}
+
+@deprecated("use another")
+impl R {
+    pub fn get(self) -> Int { 1 }
+}
+
+fn main() {}

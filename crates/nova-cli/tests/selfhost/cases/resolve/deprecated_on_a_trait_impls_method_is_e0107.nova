@@ -1,0 +1,14 @@
+// `@deprecated` cannot go on a trait impl's method: E0107, rule 1, with a
+// second note (6.3).
+pub record R {}
+
+pub trait Shape {
+    fn area(self) -> Int
+}
+
+impl Shape for R {
+    @deprecated("use another")
+    fn area(self) -> Int { 1 }
+}
+
+fn main() {}

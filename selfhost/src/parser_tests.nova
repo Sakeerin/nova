@@ -180,3 +180,81 @@ fn one_hundred_and_twenty_eight_parentheses_parse_and_129_are_p0002() {
     )
     assert_eq(dump_ast(parenthesised(129)), expected)
 }
+
+@test
+fn attributes_take_strings_and_go_before_members() {
+    // An attribute's argument is an identifier or a string, plain or raw,
+    // escapes read; attributes go before an impl's methods and consts and
+    // a trait's methods; before an associated type, and a string that
+    // interpolates, are P0001 (6.3, grammar.rs's `parse_attr_arg`).
+    let hole = "$" + "{s}"
+    let source = "@deprecated(\"use \\\"g\\\"\") @x(a, r\"b\")\npub fn f() {}\nimpl R {\n    @deprecated(\"m\")\n    pub fn m(self) {}\n    @y const C: Int = 1\n}\ntrait T {\n    @deprecated(\"r\") fn r(self)\n    @z type Item\n    @deprecated(\""
+        + hole
+        + "\") fn p(self) {}\n}\n"
+    let expected = ast_lines(
+        [
+            "(File",
+            "  (Item.Function 0..50",
+            "    (Function vis=Pub is_async=false is_component=false name=\"f\"@44..45",
+            "      (Attr 0..1 \"deprecated\"@1..11 Str:\"use \\x22g\\x22\"@12..23)",
+            "      (Attr 25..26 \"x\"@26..27 \"a\"@28..29 Str:\"b\"@31..35)",
+            "      (Block 48..50)))",
+            "  (Item.Impl 51..128",
+            "    (ImplBlock",
+            "      (Type.Path 56..57 path=\"R\"@56..57)",
+            "      (Function vis=Pub is_async=false is_component=false name=\"m\"@92..93",
+            "        (Attr 64..65 \"deprecated\"@65..75 Str:\"m\"@76..79)",
+            "        (Param is_mut=false name=\"self\"@94..98",
+            "          (Type.Infer 94..98))",
+            "        (Block 100..102))",
+            "      (ConstDecl vis=Private name=\"C\"@116..117",
+            "        (Attr 107..108 \"y\"@108..109)",
+            "        (Type.Path 119..122 path=\"Int\"@119..122)",
+            "        (Expr.Lit 125..126 Int:1))))",
+            "  (Item.Trait 129..227",
+            "    (TraitDecl vis=Private name=\"T\"@135..136",
+            "      (TraitItem.Required",
+            "        (FunctionSig is_async=false name=\"r\"@163..164",
+            "          (Attr 143..144 \"deprecated\"@144..154 Str:\"r\"@155..158)",
+            "          (Param is_mut=false name=\"self\"@165..169",
+            "            (Type.Infer 165..169))))",
+            "      (TraitItem.AssocType name=\"Item\"@183..187)",
+            "      (TraitItem.Provided",
+            "        (Function vis=Private is_async=false is_component=false name=\"p\"@215..216",
+            "          (Attr 192..193 \"deprecated\"@193..203)",
+            "          (Param is_mut=false name=\"self\"@217..221",
+            "            (Type.Infer 217..221))",
+            "          (Block 223..225))))))",
+            "PARSE 175 176 an attribute cannot go on an associated type",
+            "PARSE 205 207 an attribute's string cannot interpolate; write the note as plain text",
+        ],
+    )
+    assert_eq(dump_ast(source), expected)
+}
+
+@test
+fn an_attributes_missing_name_and_missing_paren_say_in_once() {
+    // An attribute with no name, and arguments with no `)`: P0001 in words
+    // that say "in" once, as every other context's do (6.3).
+    let expected = ast_lines(
+        [
+            "(File",
+            "  (Item.Function 0..15",
+            "    (Function vis=Private is_async=false is_component=false name=\"main\"@5..9",
+            "      (Block 12..15))))",
+            "PARSE 2 4 expected identifier (in attribute name), found `fn`",
+        ],
+    )
+    assert_eq(dump_ast("@\nfn main() { }\n"), expected)
+    let expected = ast_lines(
+        [
+            "(File",
+            "  (Item.Function 0..18",
+            "    (Function vis=Private is_async=false is_component=false name=\"main\"@8..12",
+            "      (Attr 0..1 \"x\"@1..2 \"a\"@3..4)",
+            "      (Block 15..18))))",
+            "PARSE 5 7 expected `)` (in attribute arguments), found `fn`",
+        ],
+    )
+    assert_eq(dump_ast("@x(a\nfn main() { }\n"), expected)
+}

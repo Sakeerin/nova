@@ -10,6 +10,16 @@ import parse_type
 import parser
 import token
 
+/// P0001 at the first `${` of an attribute's string argument (6.3).
+const ATTR_STRING_INTERPOLATES: String = "an attribute's string cannot interpolate; write the note as plain text"
+
+/// P0001 at the first `@` of attributes before an associated type (6.3).
+const ATTR_ON_ASSOC_TYPE: String = "an attribute cannot go on an associated type"
+
+/// What `parse_attr_arg` found: an argument, a string that interpolates
+/// (reported and skipped), or none (reported; the list ends).
+pub type AttrArgParse = | ArgParsed(AttrArg) | ArgInterpolated | ArgMissing
+
 // ---------------------------------------------------------------------------
 // File
 // ---------------------------------------------------------------------------
@@ -54,27 +64,101 @@ impl Parser {
         while self.check(At) {
             let start = self.peek_span()
             let _ = self.advance()
-            let name = match self.parse_ident("in attribute name") {
+            let name = match self.parse_ident("attribute name") {
                 Some(n) => n
                 None => break
             }
-            let mut args: Vec<Spanned<String>> = Vec::new()
+            let mut args: Vec<AttrArg> = Vec::new()
             if self.check(LParen) {
                 let _ = self.advance()
                 while !self.check(RParen) && !self.is_at_end() {
-                    let arg = match self.parse_ident("in attribute arguments") {
-                        Some(a) => a
-                        None => break
+                    match self.parse_attr_arg() {
+                        ArgParsed(arg) => args.push(arg)
+                        ArgInterpolated => ()
+                        ArgMissing => break
                     }
-                    args.push(arg)
                     if self.check(Comma) { let _ = self.advance() } else { break }
                 }
-                let _ = self.expect(RParen, "in attribute arguments")
+                let _ = self.expect(RParen, "attribute arguments")
             }
             let span = start
             attrs.push(Attribute { name: name, args: args, span: span })
         }
         attrs
+    }
+
+    /// One attribute argument: an identifier, or a plain or raw string
+    /// with no interpolation (`parse_attr_arg`, 6.3).
+    pub fn parse_attr_arg(mut self) -> AttrArgParse {
+        let start = self.peek_span()
+        match self.peek() {
+            Ident(_) | SelfLower | SelfUpper => {
+                match self.parse_ident("attribute arguments") {
+                    Some(name) => ArgParsed(AttrIdent(name))
+                    None => ArgMissing
+                }
+            }
+            RawStr(text) => {
+                let _ = self.advance()
+                ArgParsed(AttrStr(Spanned::new(text, start)))
+            }
+            StrStart => {
+                let _ = self.advance()
+                let mut text = ""
+                let mut interpolated = false
+                // Strings nest inside an interpolation: the string ends at
+                // the `StrEnd` that closes its own `StrStart`.
+                let mut depth = 1
+                while true {
+                    let span = self.peek_span()
+                    match self.peek() {
+                        StrEnd => {
+                            let _ = self.advance()
+                            depth -= 1
+                            if depth == 0 { break }
+                        }
+                        StrStart => {
+                            let _ = self.advance()
+                            depth += 1
+                        }
+                        StrPart(part) => {
+                            let _ = self.advance()
+                            if depth == 1 { text = text + part }
+                        }
+                        InterpOpen => {
+                            if !interpolated {
+                                self.errors.push(Custom(ATTR_STRING_INTERPOLATES, span))
+                                interpolated = true
+                            }
+                            let _ = self.advance()
+                        }
+                        Eof => {
+                            self.errors.push(UnexpectedEof(span))
+                            break
+                        }
+                        _ => { let _ = self.advance() }
+                    }
+                }
+                if interpolated { return ArgInterpolated }
+                ArgParsed(AttrStr(Spanned::new(text, start.merge(self.prev_span_or(start)))))
+            }
+            _ => {
+                self.errors.push(
+                    Expected(
+                        "identifier or string (in attribute arguments)",
+                        self.peek().description(),
+                        start,
+                    ),
+                )
+                ArgMissing
+            }
+        }
+    }
+
+    /// P0001 at the first `@` of `attrs`, before an associated type
+    /// (`attrs_on_assoc_type`, 6.3); the member is then parsed as usual.
+    pub fn attrs_on_assoc_type(mut self, attrs: Vec<Attribute>) {
+        if !attrs.is_empty() { self.errors.push(Custom(ATTR_ON_ASSOC_TYPE, attrs.at(0).span)) }
     }
 
     pub fn try_parse_item(mut self) -> Option<Spanned<Item>> {
@@ -287,6 +371,7 @@ impl Parser {
         Some(
             FunctionSig {
                 docs: Vec::new(),
+                attrs: Vec::new(),
                 is_async: is_async,
                 name: name,
                 generics: generics,
@@ -489,15 +574,22 @@ impl Parser {
         let _ = self.expect(LBrace, "trait body")?
         let mut items: Vec<TraitItem> = Vec::new()
         while !self.check(RBrace) && !self.is_at_end() {
-            let docs = self.take_docs()
+            // Docs and attributes, interleaved, as before an item (6.3).
+            let (docs, attrs) = self.parse_item_prefix()
             if self.check(RBrace) || self.is_at_end() {
-                if !docs.is_empty() { self.misplaced_doc(docs.at(0).span) }
+                if !docs.is_empty() {
+                    self.misplaced_doc(docs.at(0).span)
+                } else if !attrs.is_empty() {
+                    // Attributes with no member after them: never dropped.
+                    let _ = self.expect(Fn, "function signature")
+                }
                 continue
             }
             // An associated type declaration (`type Item` or `type Item:
             // Display`) must be handled before the speculative
             // `parse_function_sig()` below.
             if self.eat(Type).is_some() {
+                self.attrs_on_assoc_type(attrs)
                 match self.parse_ident("associated type name") {
                     Some(name) => {
                         let bounds = if self.eat(Colon).is_some() {
@@ -528,6 +620,7 @@ impl Parser {
                             Some(func) => {
                                 let mut func = func
                                 func.docs = docs
+                                func.attrs = attrs
                                 items.push(TraitItemProvided(func))
                             }
                             None => ()
@@ -536,6 +629,7 @@ impl Parser {
                         // Required method: expect semicolon.
                         let _ = self.eat(Semicolon)
                         sig.docs = docs
+                        sig.attrs = attrs
                         items.push(TraitItemRequired(sig))
                     }
                 }
@@ -581,9 +675,19 @@ impl Parser {
         // Loop invariant: every arm below advances `self.pos` by at least
         // one token, so this terminates.
         while !self.check(RBrace) && !self.is_at_end() {
-            let docs = self.take_docs()
+            // Docs and attributes, interleaved, as before an item (6.3).
+            let (docs, attrs) = self.parse_item_prefix()
             if self.check(RBrace) || self.is_at_end() {
-                if !docs.is_empty() { self.misplaced_doc(docs.at(0).span) }
+                if !docs.is_empty() {
+                    self.misplaced_doc(docs.at(0).span)
+                } else if !attrs.is_empty() {
+                    // Attributes with no member after them: the fallthrough
+                    // arm's error, without consuming the impl's `}`.
+                    let span = self.peek_span()
+                    self.errors.push(
+                        Expected("fn or const inside impl", self.peek().description(), span),
+                    )
+                }
                 continue
             }
             // Captured before `parse_visibility` consumes it, so the `pub`
@@ -596,6 +700,7 @@ impl Parser {
                         Some(f) => {
                             let mut f = f
                             f.docs = docs
+                            f.attrs = attrs
                             functions.push(f)
                         }
                         None => self.sync_to_item_boundary()
@@ -604,6 +709,7 @@ impl Parser {
                 // An associated-type binding: `type Item = Int`.
                 Type => {
                     let _ = self.advance()
+                    self.attrs_on_assoc_type(attrs)
                     match vis {
                         VisibilityPrivate => ()
                         _ => self.errors.push(
@@ -638,6 +744,7 @@ impl Parser {
                         Some(c) => {
                             let mut c = c
                             c.docs = docs
+                            c.attrs = attrs
                             consts.push(c)
                         }
                         None => self.sync_to_stmt_boundary()

@@ -1,0 +1,6 @@
+// An attribute's string cannot interpolate: one P0001 at its first `${`,
+// the string skipped to its end, a string in the hole included (6.3).
+@deprecated("use ${"g"} or ${h} instead", soon)
+pub fn f() {}
+
+pub fn g() {}

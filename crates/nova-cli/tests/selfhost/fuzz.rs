@@ -705,14 +705,18 @@ const NAME_IMPORTS: [&str; 18] = [
 /// The attributes a mutation puts on an item: unknown ones (E0082, with a
 /// fix on a function when the name is close to `test`), `@test` (E0083 on
 /// anything but a function; a function with one is stripped under
-/// `check`), and malformed `@test`s.
-const NAME_ATTRIBUTES: [&str; 6] = [
+/// `check`), malformed `@test`s, and two `@deprecated`s (6.3): one with an
+/// identifier, E0107 wherever it lands (where it cannot go, on an item
+/// that is not public, or as not a string), and one well formed, E0107
+/// only where it cannot go or on an item that is not public.
+const NAME_ATTRIBUTES: [&str; 7] = [
     "@tset",
     "@inline",
     "@test",
     "@test(bogus)",
     "@test(should_panic, nope)",
     "@deprecated(soon)",
+    "@deprecated(\"use another\")",
 ];
 
 /// The items a mutation adds at the end of a file: a type alias (E0900), a

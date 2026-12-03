@@ -1,0 +1,17 @@
+// A second and a third `@deprecated` on one item: E0107, rule 2, each,
+// even a malformed one (6.3).
+@deprecated("use `g`")
+@deprecated("use `h`")
+@deprecated(soon)
+pub fn f() {}
+
+pub record R {}
+
+impl R {
+    @deprecated("a")
+    @test
+    @deprecated("b")
+    pub fn m(self) {}
+}
+
+fn main() {}

@@ -1,0 +1,17 @@
+// `@deprecated` takes one string: E0107, rule 5, at the first identifier,
+// else at the second argument (6.3).
+@deprecated(soon)
+pub fn f() {}
+
+@deprecated("use `h`", later)
+pub fn g() {}
+
+@deprecated("use `i`", r"or `j`")
+pub type Shade = | Red | Blue
+
+pub trait T {
+    @deprecated(a, b)
+    fn m(self) -> Int
+}
+
+fn main() {}

@@ -517,7 +517,8 @@ impl Parser {
         item || (at_pub && pub_item)
     }
 
-    /// A top-level item's docs and `@attributes`, which may be interleaved.
+    /// An item's or a member's docs and `@attributes`, which may be
+    /// interleaved.
     pub fn parse_item_prefix(mut self) -> (Vec<Spanned<String>>, Vec<Attribute>) {
         let mut docs: Vec<Spanned<String>> = Vec::new()
         let mut attrs: Vec<Attribute> = Vec::new()

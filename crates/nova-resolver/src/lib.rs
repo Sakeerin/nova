@@ -12,7 +12,7 @@
 //! of the pipeline.
 
 use indexmap::IndexMap;
-use nova_ast::item::{Attribute, ExternItem, Import, ImportKind, TypeDef};
+use nova_ast::item::{AttrArg, Attribute, ExternItem, Import, ImportKind, TypeDef};
 use nova_ast::{File, Function, Item, Type};
 use nova_diagnostics::{suggest, Diagnostic, Edit, FileId, Fix, Span};
 use rustc_hash::FxHashMap;
@@ -3057,10 +3057,12 @@ fn collect_item(
                 Res::Def(id),
                 is_pub(f.vis),
             );
-            validate_test_function(f, id, diagnostics, tests);
+            let marked = Marked::item(&f.name.value, f.vis);
+            validate_test_function(f, id, &marked, diagnostics, tests);
         }
         Item::Type(t) => {
-            validate_attrs_reject_test(&t.attrs, "a type declaration", diagnostics);
+            let marked = Marked::item(&t.name.value, t.vis);
+            validate_attrs_reject_test(&t.attrs, "a type declaration", &marked, diagnostics);
             match &t.def {
                 TypeDef::Sum(variants) => {
                     let name = t.name.value.clone();
@@ -3113,7 +3115,8 @@ fn collect_item(
             }
         }
         Item::Const(c) => {
-            validate_attrs_reject_test(&c.attrs, "a const", diagnostics);
+            let marked = Marked::item(&c.name.value, c.vis);
+            validate_attrs_reject_test(&c.attrs, "a const", &marked, diagnostics);
             let name = c.name.value.clone();
             let span = c.name.span;
             let id = push_def(
@@ -3136,7 +3139,8 @@ fn collect_item(
             );
         }
         Item::Record(r) => {
-            validate_attrs_reject_test(&r.attrs, "a record", diagnostics);
+            let marked = Marked::item(&r.name.value, r.vis);
+            validate_attrs_reject_test(&r.attrs, "a record", &marked, diagnostics);
             let name = r.name.value.clone();
             let span = r.name.span;
             if reject_reserved_type_name(diagnostics, &name, span) {
@@ -3162,7 +3166,9 @@ fn collect_item(
             );
         }
         Item::Trait(t) => {
-            validate_attrs_reject_test(&t.attrs, "a trait", diagnostics);
+            let marked = Marked::item(&t.name.value, t.vis);
+            validate_attrs_reject_test(&t.attrs, "a trait", &marked, diagnostics);
+            validate_trait_members(t, diagnostics);
             let name = t.name.value.clone();
             let span = t.name.span;
             let pubv = is_pub(t.vis);
@@ -3225,7 +3231,9 @@ fn collect_item(
             }
         }
         Item::Impl(i) => {
-            validate_attrs_reject_test(&i.attrs, "an impl block", diagnostics);
+            let marked = Marked::never("an impl block");
+            validate_attrs_reject_test(&i.attrs, "an impl block", &marked, diagnostics);
+            validate_impl_members(i, diagnostics);
             // Impls are globally coherent — collected program-wide, resolved by
             // type rather than by name, so they are not bound into any scope.
             let self_name = type_full_name(&i.ty.value);
@@ -3249,7 +3257,8 @@ fn collect_item(
             }
         }
         Item::Extern(block) => {
-            validate_attrs_reject_test(&block.attrs, "an extern block", diagnostics);
+            let marked = Marked::never("an extern block");
+            validate_attrs_reject_test(&block.attrs, "an extern block", &marked, diagnostics);
             // Each declaration binds as a callable value under its (unmangled)
             // C symbol name. ABI / signature validity is checked in typeck.
             // Extern fns are module-private (the grammar has no `pub` on them).
@@ -3281,11 +3290,13 @@ fn collect_item(
             }
         }
         Item::Import(imp) => {
-            validate_attrs_reject_test(&imp.attrs, "an import", diagnostics);
+            let marked = Marked::never("an import");
+            validate_attrs_reject_test(&imp.attrs, "an import", &marked, diagnostics);
             // Otherwise handled in pass 2.
         }
         Item::Module(m) => {
-            validate_attrs_reject_test(&m.attrs, "a module declaration", diagnostics);
+            let marked = Marked::never("a module declaration");
+            validate_attrs_reject_test(&m.attrs, "a module declaration", &marked, diagnostics);
             // Carries no items of its own to collect.
         }
     }
@@ -3333,7 +3344,7 @@ fn reject_reserved_type_name(diagnostics: &mut Vec<Diagnostic>, name: &str, span
 /// nothing about its name is exactly the failure mode `@test` must not be
 /// allowed: a misspelled `@tset` that compiled would define a function that
 /// looks like a test and never runs as one.
-const KNOWN_ATTRIBUTES: &[&str] = &["test"];
+const KNOWN_ATTRIBUTES: &[&str] = &["test", "deprecated"];
 
 /// Arguments `@test(...)` accepts. Anything else is `E0085`.
 const KNOWN_TEST_ARGS: &[&str] = &["should_panic"];
@@ -3382,7 +3393,16 @@ fn unknown_attribute(attr: &Attribute) -> Diagnostic {
 /// these is `E0083`, since only a function can ever run as a test. `kind`
 /// names the item for the message and already carries its article (e.g.
 /// `"a record"`, `"an impl block"`).
-fn validate_attrs_reject_test(attrs: &[Attribute], kind: &str, diagnostics: &mut Vec<Diagnostic>) {
+///
+/// Each `@deprecated` gets at most one E0107 for what `marked` is
+/// ([`deprecated_misuse`], 6.3).
+fn validate_attrs_reject_test(
+    attrs: &[Attribute],
+    kind: &str,
+    marked: &Marked,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let mut deprecated = false;
     for attr in attrs {
         if attr.name.value == "test" {
             diagnostics.push(
@@ -3392,9 +3412,183 @@ fn validate_attrs_reject_test(attrs: &[Attribute], kind: &str, diagnostics: &mut
                 )
                 .with_primary_label(attr.name.span, "not a function"),
             );
+        } else if attr.name.value == "deprecated" {
+            diagnostics.extend(deprecated_misuse(attr, marked, deprecated));
+            deprecated = true;
         } else if !KNOWN_ATTRIBUTES.contains(&attr.name.value.as_str()) {
             diagnostics.push(unknown_attribute(attr));
         }
+    }
+}
+
+/// E0107's note on an `@deprecated` that cannot go where it is (6.3).
+const DEPRECATED_GOES_ON: &str = "`@deprecated` goes on a public function, record, sum type, \
+     trait or const, an inherent method, or a trait's method";
+
+/// What an `@deprecated` is on, for E0107 ([`deprecated_misuse`], 6.3).
+enum Marked {
+    /// Something it cannot go on: `kind` as E0083 words it, and whether
+    /// it is a trait impl's method.
+    Never {
+        kind: &'static str,
+        trait_impl_method: bool,
+    },
+    /// An item or a method it goes on: its name, a method's as E0106
+    /// gives it (`Type::name`, `Trait::name`), whether it is public, and
+    /// for a trait's method, whose publicity is its trait's, the trait.
+    Item {
+        name: String,
+        public: bool,
+        trait_name: Option<String>,
+    },
+}
+
+impl Marked {
+    /// A top-level item, or an inherent method under its E0106 name.
+    fn item(name: &str, vis: nova_ast::Visibility) -> Marked {
+        Marked::Item {
+            name: name.to_string(),
+            public: is_pub(vis),
+            trait_name: None,
+        }
+    }
+
+    /// Something `@deprecated` cannot go on, `kind`.
+    fn never(kind: &'static str) -> Marked {
+        Marked::Never {
+            kind,
+            trait_impl_method: false,
+        }
+    }
+}
+
+/// E0107 for an `@deprecated` on `marked`, `earlier` when one came before
+/// it there: the first of the six rules that applies (6.3, spec §3.1.4),
+/// each labelled at the attribute's name, or its argument, or its string.
+fn deprecated_misuse(attr: &Attribute, marked: &Marked, earlier: bool) -> Option<Diagnostic> {
+    let error = |message: String| Diagnostic::error("E0107", message);
+    let (name, public, trait_name) = match marked {
+        Marked::Never {
+            kind,
+            trait_impl_method,
+        } => {
+            let mut d = error(format!("`@deprecated` cannot be applied to {kind}"))
+                .with_primary_label(attr.name.span, "cannot be deprecated")
+                .with_note(DEPRECATED_GOES_ON);
+            if *trait_impl_method {
+                d = d.with_note("deprecate the trait's method instead");
+            }
+            return Some(d);
+        }
+        Marked::Item {
+            name,
+            public,
+            trait_name,
+        } => (name, *public, trait_name),
+    };
+    if earlier {
+        return Some(
+            error(format!("`{name}` is marked `@deprecated` twice"))
+                .with_primary_label(attr.name.span, "a second `@deprecated`"),
+        );
+    }
+    if !public {
+        let whom = match trait_name {
+            Some(t) => format!("the trait `{t}`"),
+            None => format!("`{name}`"),
+        };
+        return Some(
+            error(format!(
+                "`@deprecated` needs a public item, and {whom} is not `pub`"
+            ))
+            .with_primary_label(attr.name.span, "not public"),
+        );
+    }
+    let one_string = || error("`@deprecated` takes one argument, a string".to_string());
+    match attr.args.as_slice() {
+        [] => Some(
+            error("`@deprecated` needs a note saying what to use instead".to_string())
+                .with_primary_label(attr.name.span, "no note")
+                .with_note("write `@deprecated(\"...\")`"),
+        ),
+        args => {
+            if let Some(ident) = args.iter().find(|a| matches!(a, AttrArg::Ident(_))) {
+                Some(one_string().with_primary_label(ident.span(), "not a string"))
+            } else if let Some(second) = args.get(1) {
+                Some(one_string().with_primary_label(second.span(), "a second argument"))
+            } else {
+                match args {
+                    [AttrArg::Str(note)] if note.value.chars().all(trimmed_by_nova) => Some(
+                        error("`@deprecated`'s note is empty".to_string())
+                            .with_primary_label(note.span, "say what to use instead"),
+                    ),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
+/// Whether std's `String.trim` trims `c` (`std/strings/lib.nova`'s
+/// `char_is_whitespace`): a space, a tab, `\n`, `\r`, and U+00A0, U+2002,
+/// U+2003 and U+3000. E0107 calls a note of these alone empty, as N's
+/// resolver, which trims with std, does (6.3).
+fn trimmed_by_nova(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x20 | 0x09 | 0x0A | 0x0D | 0xA0 | 0x2002 | 0x2003 | 0x3000
+    )
+}
+
+/// The attributes of a trait's methods, required and provided, in source
+/// order, after the trait's own (6.3): E0083 for `@test` ("a trait
+/// method"), E0082 for an unknown one, with no fix, and E0107; a trait's
+/// method is as public as its trait.
+fn validate_trait_members(t: &nova_ast::TraitDecl, diagnostics: &mut Vec<Diagnostic>) {
+    for item in &t.items {
+        let (attrs, name) = match item {
+            nova_ast::TraitItem::Required(sig) => (&sig.attrs, &sig.name.value),
+            nova_ast::TraitItem::Provided(f) => (&f.attrs, &f.name.value),
+            nova_ast::TraitItem::AssocType { .. } => continue,
+        };
+        let marked = Marked::Item {
+            name: format!("{}::{name}", t.name.value),
+            public: is_pub(t.vis),
+            trait_name: Some(t.name.value.clone()),
+        };
+        validate_attrs_reject_test(attrs, "a trait method", &marked, diagnostics);
+    }
+}
+
+/// The attributes of an impl's methods and consts, in source order, after
+/// the impl's own (6.3): E0083 for `@test` ("a method", "an associated
+/// const"), E0082 for an unknown one, with no fix, and E0107; an inherent
+/// method is named `Type::name` ([`nova_ast::impl_type_name`]).
+fn validate_impl_members(i: &nova_ast::ImplBlock, diagnostics: &mut Vec<Diagnostic>) {
+    let mut members: Vec<(u32, &[Attribute], &'static str, Marked)> = Vec::new();
+    for f in &i.functions {
+        let marked = if i.trait_.is_some() {
+            Marked::Never {
+                kind: "a method of a trait impl",
+                trait_impl_method: true,
+            }
+        } else {
+            let name = format!(
+                "{}::{}",
+                nova_ast::impl_type_name(&i.ty.value),
+                f.name.value
+            );
+            Marked::item(&name, f.vis)
+        };
+        members.push((f.name.span.start, &f.attrs, "a method", marked));
+    }
+    for c in &i.consts {
+        let marked = Marked::never("an associated const");
+        members.push((c.name.span.start, &c.attrs, "an associated const", marked));
+    }
+    members.sort_by_key(|m| m.0);
+    for (_, attrs, kind, marked) in &members {
+        validate_attrs_reject_test(attrs, kind, marked, diagnostics);
     }
 }
 
@@ -3424,11 +3618,18 @@ fn validate_attrs_reject_test(attrs: &[Attribute], kind: &str, diagnostics: &mut
 fn validate_test_function(
     f: &Function,
     def_id: DefId,
+    marked: &Marked,
     diagnostics: &mut Vec<Diagnostic>,
     tests: &mut Vec<TestFn>,
 ) {
     let mut collected = false;
+    let mut deprecated = false;
     for attr in &f.attrs {
+        if attr.name.value == "deprecated" {
+            diagnostics.extend(deprecated_misuse(attr, marked, deprecated));
+            deprecated = true;
+            continue;
+        }
         if attr.name.value != "test" {
             // Spec 3.4b §4.3: on a function only, since `@test` on anything
             // else is E0083 (decision 38).
@@ -3442,24 +3643,31 @@ fn validate_test_function(
         let mut well_formed = true;
         let mut should_panic = false;
         for arg in &attr.args {
-            if arg.value == "should_panic" {
-                should_panic = true;
-            } else {
-                let mut d = Diagnostic::error(
-                    "E0085",
-                    format!(
-                        "unknown `@test` argument `{}`; the accepted arguments are: {}",
-                        arg.value,
-                        KNOWN_TEST_ARGS.join(", "),
-                    ),
-                )
-                .with_primary_label(arg.span, "unknown argument");
-                if let Some(fix) = suggest::change_to(arg, KNOWN_TEST_ARGS.iter().copied()) {
-                    d = d.with_fix(fix);
+            // A string argument is shown in its quotes, with no fix (6.3).
+            let (shown, fix) = match arg {
+                AttrArg::Ident(name) if name.value == "should_panic" => {
+                    should_panic = true;
+                    continue;
                 }
-                diagnostics.push(d);
-                well_formed = false;
+                AttrArg::Ident(name) => (
+                    name.value.clone(),
+                    suggest::change_to(name, KNOWN_TEST_ARGS.iter().copied()),
+                ),
+                AttrArg::Str(text) => (format!("\"{}\"", text.value), None),
+            };
+            let mut d = Diagnostic::error(
+                "E0085",
+                format!(
+                    "unknown `@test` argument `{shown}`; the accepted arguments are: {}",
+                    KNOWN_TEST_ARGS.join(", "),
+                ),
+            )
+            .with_primary_label(arg.span(), "unknown argument");
+            if let Some(fix) = fix {
+                d = d.with_fix(fix);
             }
+            diagnostics.push(d);
+            well_formed = false;
         }
         let violations = test_shape_violations(f);
         if !violations.is_empty() {
@@ -3995,6 +4203,165 @@ mod tests {
 
     fn error_codes(diags: &[Diagnostic]) -> Vec<&str> {
         diags.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    // === Phase 6.3: `@deprecated` (spec
+    // docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md §3.1.4) ===
+
+    /// `src`'s attribute diagnostics, E0082, E0083, E0085 and E0107, each
+    /// as its code, words, labels with the text they cover, notes and
+    /// fixes' titles.
+    fn attribute_diagnostics(src: &str) -> Vec<String> {
+        let (tokens, _) = lex(src, FileId::DUMMY);
+        let (ast, errs) = parse(&tokens, FileId::DUMMY);
+        assert!(errs.is_empty(), "parse errors: {errs:?}");
+        let r = resolve(&ast.expect("no AST"));
+        r.diagnostics
+            .iter()
+            .filter(|d| ["E0082", "E0083", "E0085", "E0107"].contains(&d.code.as_str()))
+            .map(|d| {
+                let labels: Vec<String> = d
+                    .labels
+                    .iter()
+                    .map(|l| {
+                        let at = &src[l.span.start as usize..l.span.end as usize];
+                        format!("{} at {at}", l.message)
+                    })
+                    .collect();
+                let fixes: Vec<&str> = d.fixes.iter().map(|f| f.title.as_str()).collect();
+                format!(
+                    "{} {} {labels:?} {:?} {fixes:?}",
+                    d.code, d.message, d.notes
+                )
+            })
+            .collect()
+    }
+
+    const GOES_ON: &str = "`@deprecated` goes on a public function, record, sum type, trait or const, an inherent method, or a trait's method";
+
+    /// E0107's first rule: `@deprecated` where it cannot go, in each kind,
+    /// labelled at the attribute's name, with the note, and on a trait
+    /// impl's method a second note.
+    #[test]
+    fn deprecated_cannot_go_on_these() {
+        for (src, kind) in [
+            (
+                "@deprecated(\"x\")\nimpl R {}\nrecord R {}\n",
+                "an impl block",
+            ),
+            ("@deprecated(\"x\")\nimport io\n", "an import"),
+            ("@deprecated(\"x\")\nmodule m\n", "a module declaration"),
+            (
+                "@deprecated(\"x\")\nextern \"C\" { fn abs(x: Int) -> Int }\n",
+                "an extern block",
+            ),
+            (
+                "record R {}\nimpl R {\n    @deprecated(\"x\")\n    pub const C: Int = 1\n}\n",
+                "an associated const",
+            ),
+        ] {
+            assert_eq!(
+                attribute_diagnostics(src),
+                [format!("E0107 `@deprecated` cannot be applied to {kind} [\"cannot be deprecated at deprecated\"] [{GOES_ON:?}] []")],
+                "{src}"
+            );
+        }
+        assert_eq!(
+            attribute_diagnostics(
+                "record R {}\ntrait T { fn m(self) }\nimpl T for R {\n    @deprecated(\"x\")\n    fn m(self) {}\n}\n"
+            ),
+            [format!("E0107 `@deprecated` cannot be applied to a method of a trait impl [\"cannot be deprecated at deprecated\"] [{GOES_ON:?}, \"deprecate the trait's method instead\"] []")]
+        );
+    }
+
+    /// E0107's rules 2 to 6, in their order, each `@deprecated` getting at
+    /// most one: twice, not public (a trait's method by its trait), no
+    /// note, not one string, an empty note.
+    #[test]
+    fn deprecated_misuse_follows_the_rules_in_order() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "@deprecated(\"a\")\n@deprecated(\"b\")\n@deprecated(soon)\npub fn f() {}\n",
+                "E0107 `f` is marked `@deprecated` twice [\"a second `@deprecated` at deprecated\"] [] []\n\
+                 E0107 `f` is marked `@deprecated` twice [\"a second `@deprecated` at deprecated\"] [] []",
+            ),
+            (
+                "@deprecated\nfn f() {}\n",
+                "E0107 `@deprecated` needs a public item, and `f` is not `pub` [\"not public at deprecated\"] [] []",
+            ),
+            (
+                "record R {}\nimpl R {\n    @deprecated(\"a\")\n    fn m(self) {}\n}\n",
+                "E0107 `@deprecated` needs a public item, and `R::m` is not `pub` [\"not public at deprecated\"] [] []",
+            ),
+            (
+                "trait T {\n    @deprecated(\"a\")\n    fn m(self)\n    @deprecated()\n    fn n(self) {}\n}\n",
+                "E0107 `@deprecated` needs a public item, and the trait `T` is not `pub` [\"not public at deprecated\"] [] []\n\
+                 E0107 `@deprecated` needs a public item, and the trait `T` is not `pub` [\"not public at deprecated\"] [] []",
+            ),
+            (
+                "@deprecated\npub record R {}\n@deprecated()\npub const C: Int = 1\n",
+                "E0107 `@deprecated` needs a note saying what to use instead [\"no note at deprecated\"] [\"write `@deprecated(\\\"...\\\")`\"] []\n\
+                 E0107 `@deprecated` needs a note saying what to use instead [\"no note at deprecated\"] [\"write `@deprecated(\\\"...\\\")`\"] []",
+            ),
+            (
+                "@deprecated(soon)\npub fn f() {}\n@deprecated(\"a\", later)\npub fn g() {}\n@deprecated(\"a\", r\"b\")\npub fn h() {}\n",
+                "E0107 `@deprecated` takes one argument, a string [\"not a string at soon\"] [] []\n\
+                 E0107 `@deprecated` takes one argument, a string [\"not a string at later\"] [] []\n\
+                 E0107 `@deprecated` takes one argument, a string [\"a second argument at r\\\"b\\\"\"] [] []",
+            ),
+            (
+                "@deprecated(\" \\t\")\npub trait T {}\n@deprecated(\"\")\npub type S = | A | B\n",
+                "E0107 `@deprecated`'s note is empty [\"say what to use instead at \\\" \\\\t\\\"\"] [] []\n\
+                 E0107 `@deprecated`'s note is empty [\"say what to use instead at \\\"\\\"\"] [] []",
+            ),
+        ];
+        for (src, want) in cases {
+            assert_eq!(attribute_diagnostics(src).join("\n"), *want, "{src}");
+        }
+        // Whitespace is what std's `trim` trims: a form feed is a note.
+        assert!(trimmed_by_nova(char::from_u32(0x3000).expect("a char")));
+        assert!(!trimmed_by_nova(char::from_u32(0x0C).expect("a char")));
+    }
+
+    /// A well-formed `@deprecated` on each target it goes on gives
+    /// nothing: a function, a component, a record, a sum, a trait, a
+    /// const, an inherent method or associated function, and a public
+    /// trait's required and provided methods (an `[T]` impl's too).
+    #[test]
+    fn deprecated_goes_on_these() {
+        let src = "@deprecated(\"use g\")\npub fn f() {}\n\
+                   @deprecated(\"use H\")\npub component C() { view { text(\"c\") } }\n\
+                   @deprecated(r\"use S\")\npub record R {}\n\
+                   @deprecated(\"use T\")\npub type Shade = | Red | Blue\n\
+                   @deprecated(\"use U\")\npub trait Tr {\n    @deprecated(\"use b\")\n    fn a(self) -> Int\n    @deprecated(\"use d\")\n    fn c(self) -> Int { 1 }\n}\n\
+                   @deprecated(\"use K\")\npub const K: Int = 1\n\
+                   impl R {\n    @deprecated(\"use new\")\n    pub fn old() -> R { R {} }\n    @deprecated(\"use b\")\n    pub fn a(self) {}\n}\n\
+                   impl [Int] {\n    @deprecated(\"use sum\")\n    pub fn total(self) -> Int { 0 }\n}\n";
+        assert_eq!(attribute_diagnostics(src), Vec::<String>::new());
+    }
+
+    /// Members' attributes, after the item's own, in source order: E0083
+    /// for `@test` in each member kind, E0082 with no fix; a function's
+    /// `@test("x")` is E0085, the argument in quotes, with no fix; E0082's
+    /// list names both attributes, its fix the nearer.
+    #[test]
+    fn members_attributes_are_validated_in_source_order() {
+        let src = "record R {}\n@bogus\nimpl R {\n    @tset\n    pub fn a(self) {}\n    @test\n    const C: Int = 1\n    @test\n    pub fn b(self) {}\n}\n\
+                   trait T {\n    @test\n    fn m(self)\n}\n\
+                   @test(\"x\")\nfn t() {}\n\
+                   @deprecate\npub fn d() {}\n";
+        assert_eq!(
+            attribute_diagnostics(src),
+            [
+                "E0082 unknown attribute `@bogus`; known attributes are: test, deprecated [\"unknown attribute at bogus\"] [] []",
+                "E0082 unknown attribute `@tset`; known attributes are: test, deprecated [\"unknown attribute at tset\"] [] []",
+                "E0083 `@test` can only be applied to a function, not an associated const [\"not a function at test\"] [] []",
+                "E0083 `@test` can only be applied to a function, not a method [\"not a function at test\"] [] []",
+                "E0083 `@test` can only be applied to a function, not a trait method [\"not a function at test\"] [] []",
+                "E0085 unknown `@test` argument `\"x\"`; the accepted arguments are: should_panic [\"unknown argument at \\\"x\\\"\"] [] []",
+                "E0082 unknown attribute `@deprecate`; known attributes are: test, deprecated [\"unknown attribute at deprecate\"] [] [\"change `deprecate` to `deprecated`\"]",
+            ]
+        );
     }
 
     // === Phase 3.3a: import tables (spec

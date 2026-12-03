@@ -1,0 +1,13 @@
+// An attribute's argument is an identifier or a string, plain or raw,
+// its escapes read (6.3).
+@deprecated("use `add` instead")
+pub fn old_add(a: Int, b: Int) -> Int { a + b }
+
+@deprecated(r#"say "hi" instead"#)
+@x(a, "b\t\"c\"", r"d")
+pub fn old_greet() {}
+
+@deprecated("")
+@deprecated()
+@deprecated
+pub record R { n: Int }

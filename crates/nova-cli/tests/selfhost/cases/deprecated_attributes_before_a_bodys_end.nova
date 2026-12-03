@@ -1,0 +1,18 @@
+// Attributes with no member after them are a parse error, never dropped,
+// in an impl and in a trait; before a field, an attribute stays one (6.3).
+pub record R { n: Int }
+
+impl R {
+    pub fn get(self) -> Int { self.n }
+    @deprecated("gone")
+}
+
+pub trait T {
+    fn get(self) -> Int
+    @deprecated("gone")
+}
+
+pub record F {
+    @deprecated("use `m`")
+    n: Int,
+}
