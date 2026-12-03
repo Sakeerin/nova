@@ -407,3 +407,40 @@ fn std_bodies_see_stds_impls_alone() {
     let own = check_full_against_zz("impl Zr {\n    fn zm(self) -> String { 1 }\n}\nfn main() {}\n")
     assert(messages(own).starts_with("E0010 "), messages(own))
 }
+
+@test
+fn an_items_use_of_a_deprecated_item_warns_outside_its_module_once() {
+    // E0106 from the item passes: a provided method's parameter, which two
+    // passes meet, once; an impl's header; a bound; a signature's types;
+    // and none in the items' own module (6.3; S0's
+    // `each_kind_of_use_outside_the_module_warns_once_at_the_use`).
+    let c = check_sources(
+        [
+            (
+                "main",
+                "import old::{Point, Old}\nrecord Mine { n: Int }\nimpl Old for Mine { fn o(self) -> Int { self.n } }\nfn f<T: Old>(x: T, p: Point) -> Point { p }\ntrait Tr { fn d(self, p: Point) -> Int { p.x } }\nfn main() {}\n",
+            ),
+            (
+                "old",
+                "@deprecated(\"use Pair\")\npub record Point { pub x: Int }\n@deprecated(\"use Measure\")\npub trait Old { fn o(self) -> Int }\nfn g(p: Point) -> Point { p }\n",
+            ),
+        ],
+    )
+    let mut got: Vec<String> = Vec::new()
+    for d in c.diagnostics.iter() {
+        let l = d.labels.at(0)
+        got.push("${d.code} ${d.message} ${l.file}:${l.span.start}..${l.span.end} ${l.message}")
+    }
+    assert_eq(
+        lines(got.to_array()),
+        lines(
+            [
+                "E0106 `Point` is deprecated: use Pair main:168..173 deprecated",
+                "E0106 `Old` is deprecated: use Measure main:53..56 deprecated",
+                "E0106 `Old` is deprecated: use Measure main:107..110 deprecated",
+                "E0106 `Point` is deprecated: use Pair main:121..126 deprecated",
+                "E0106 `Point` is deprecated: use Pair main:131..136 deprecated",
+            ],
+        ),
+    )
+}

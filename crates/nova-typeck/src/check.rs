@@ -19,6 +19,8 @@ use crate::{
     ProbeResult,
 };
 
+#[cfg(test)]
+mod deprecated_tests;
 mod fixes;
 mod items;
 #[cfg(test)]
@@ -127,6 +129,15 @@ pub(crate) struct ImplSelf {
     /// The trait this impl implements, or `None` for an inherent impl — which
     /// implements no trait and so has no associated type to project onto.
     trait_id: Option<DefId>,
+}
+
+/// A deprecated definition, as E0106 names it (6.3, spec §3.1.5): its
+/// name (`Type::name` for an inherent method, `Trait::name` for a trait's
+/// method) and its `@deprecated` note.
+#[derive(Debug, Clone)]
+pub(crate) struct Deprecation {
+    pub(crate) name: String,
+    pub(crate) note: String,
 }
 
 /// The AST location and flavor of a method to compile.
@@ -272,6 +283,14 @@ struct Checker<'a> {
     /// been well typed, so E0103 is not reported there (the user's 5.0b
     /// ruling of 2026-10-27), by the split's span.
     quiet_splits: FxHashSet<Span>,
+    /// The deprecated definitions, by `DefId` (a function, const, record,
+    /// sum, trait, inherent method or associated function), and a trait's
+    /// deprecated methods, by the trait and the method's index in
+    /// `hir::TraitDef::methods`; and the spans E0106 was given at, one a
+    /// use, whichever pass meets it first (6.3, spec §3.1.5).
+    deprecated: FxHashMap<DefId, Deprecation>,
+    deprecated_trait_methods: FxHashMap<(DefId, u32), Deprecation>,
+    deprecated_warned: FxHashSet<Span>,
     /// Each impl's self type's span, whether its module is std's, and its
     /// methods' names' spans, by the index of `impls`: what the impl checks
     /// read, kept for the HIR dump and std's shared tables (5.3a).
@@ -972,6 +991,20 @@ impl<'a> Checker<'a> {
                 self.note_decl(name.span, Target::TraitMethod(def_id, methods.len() as u32));
                 if !is_default {
                     self.note_params(params);
+                }
+                let attrs = match item {
+                    TraitItem::Required(sig) => &sig.attrs,
+                    TraitItem::Provided(f) => &f.attrs,
+                    TraitItem::AssocType { .. } => &[][..],
+                };
+                if let Some(note) = ast::deprecation(attrs) {
+                    self.deprecated_trait_methods.insert(
+                        (def_id, methods.len() as u32),
+                        Deprecation {
+                            name: format!("{}::{}", decl.name.value, name.value),
+                            note: note.to_string(),
+                        },
+                    );
                 }
                 methods.push(hir::TraitMethod {
                     name: name.value.clone(),
@@ -4151,6 +4184,8 @@ impl<'a> Checker<'a> {
             },
             Some(Res::Variant(sum_id, vi)) => {
                 self.note_use(path.segments[0].span, Target::Variant(sum_id, vi as u32));
+                // A bare variant names its sum (6.3).
+                self.note_deprecated_use(Target::Def(sum_id), path.segments[0].span);
                 self.make_variant(fcx, sum_id, vi, Vec::new(), span)
             }
             Some(Res::Builtin(_)) => {
@@ -4205,6 +4240,7 @@ impl<'a> Checker<'a> {
                                 path.segments[0].span,
                                 Target::Variant(sum_id, vi as u32),
                             );
+                            self.note_deprecated_use(Target::Def(sum_id), path.segments[0].span);
                             let checked: Vec<hir::Expr> =
                                 args.iter().map(|a| self.check_expr(fcx, a)).collect();
                             return self.make_variant(fcx, sum_id, vi, checked, span);
@@ -8044,6 +8080,7 @@ impl<'a> Checker<'a> {
                 {
                     if self.variant_matches_scrutinee(fcx, sum_id, scrut_ty) {
                         self.note_use(name.span, Target::Variant(sum_id, vi as u32));
+                        self.note_deprecated_use(Target::Def(sum_id), name.span);
                         return self.variant_pattern(fcx, sum_id, vi, &[], scrut_ty, pattern.span);
                     }
                     // The name is a known constructor, but of a different type:
@@ -8075,6 +8112,7 @@ impl<'a> Checker<'a> {
                 {
                     if self.variant_matches_scrutinee(fcx, sum_id, scrut_ty) {
                         self.note_use(path.segments[0].span, Target::Variant(sum_id, vi as u32));
+                        self.note_deprecated_use(Target::Def(sum_id), path.segments[0].span);
                         return self.variant_pattern(fcx, sum_id, vi, &[], scrut_ty, pattern.span);
                     }
                 }
@@ -8205,6 +8243,9 @@ impl<'a> Checker<'a> {
                 }
                 if let Some(last) = path.segments.last() {
                     self.note_use(last.span, Target::Variant(sum_id, vi as u32));
+                    if path.segments.len() == 1 {
+                        self.note_deprecated_use(Target::Def(sum_id), last.span);
+                    }
                 }
                 self.variant_pattern(fcx, sum_id, vi, fields, scrut_ty, pattern.span)
             }
@@ -8309,8 +8350,53 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A written name at `span` that resolved to `target`: the language
+    /// server's use, and E0106 when it names a deprecated definition
+    /// ([`Checker::note_deprecated_use`], 6.3).
     fn note_use(&mut self, span: Span, target: Target) {
         self.note(span, Role::Use, target);
+        self.note_deprecated_use(target, span);
+    }
+
+    /// E0106 at `span`, a use of `target` (6.3, spec §3.1.5): a definition
+    /// or a trait's method in the deprecated tables, used outside its own
+    /// module and outside std's, once a span. One label, at the use: a
+    /// label at the item would be in another package's or std's file,
+    /// which would keep the driver from hiding a registry dependency's
+    /// warning.
+    fn note_deprecated_use(&mut self, target: Target, span: Span) {
+        let (owner, found) = match target {
+            Target::Def(id) => (id, self.deprecated.get(&id)),
+            Target::TraitMethod(t, i) => (t, self.deprecated_trait_methods.get(&(t, i))),
+            _ => return,
+        };
+        let Some(found) = found.cloned() else {
+            return;
+        };
+        if self.defs.is_std_module(self.cur_module) {
+            return;
+        }
+        let item_index = match &self.defs.def(owner).kind {
+            DefKind::Fn { item_index }
+            | DefKind::Sum { item_index, .. }
+            | DefKind::Record { item_index }
+            | DefKind::Const { item_index }
+            | DefKind::Trait { item_index }
+            | DefKind::Method { item_index, .. } => *item_index,
+            DefKind::ExternFn { .. } | DefKind::AssocType { .. } => return,
+        };
+        if self.defs.module_of(item_index) == self.cur_module
+            || !self.deprecated_warned.insert(span)
+        {
+            return;
+        }
+        self.diagnostics.push(
+            Diagnostic::warning(
+                "E0106",
+                format!("`{}` is deprecated: {}", found.name, found.note),
+            )
+            .with_primary_label(span, "deprecated"),
+        );
     }
 
     fn note_decl(&mut self, span: Span, target: Target) {
@@ -14925,6 +15011,9 @@ mod tests {
             qualified_callee: None,
             pats: PatState::default(),
             quiet_splits: FxHashSet::default(),
+            deprecated: FxHashMap::default(),
+            deprecated_trait_methods: FxHashMap::default(),
+            deprecated_warned: FxHashSet::default(),
             impl_spans: Vec::new(),
             impl_in_std: Vec::new(),
             impl_method_spans: Vec::new(),
@@ -15010,6 +15099,9 @@ mod tests {
             qualified_callee: None,
             pats: PatState::default(),
             quiet_splits: FxHashSet::default(),
+            deprecated: FxHashMap::default(),
+            deprecated_trait_methods: FxHashMap::default(),
+            deprecated_warned: FxHashSet::default(),
             impl_spans: Vec::new(),
             impl_in_std: Vec::new(),
             impl_method_spans: Vec::new(),

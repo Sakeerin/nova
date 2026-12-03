@@ -1,0 +1,58 @@
+// A module that deprecates a function, a const, a record, a sum, a trait's
+// method and an inherent method, and uses each itself: a use in an item's
+// own module never warns (6.3).
+
+@deprecated("use `add` instead")
+pub fn old_add(a: Int, b: Int) -> Int { a + b }
+
+pub fn add(a: Int, b: Int) -> Int { a + b }
+
+@deprecated("use `LIMIT` instead")
+pub const MAX: Int = 10
+
+pub const LIMIT: Int = 10
+
+@deprecated("use `Pair` instead")
+pub record Point { pub x: Int, pub y: Int }
+
+@deprecated("use `Hue` instead")
+pub type Shade = | Light | Dark
+
+pub trait Shape {
+    @deprecated("use `size` instead")
+    fn area(self) -> Int
+    fn size(self) -> Int
+}
+
+/// A shade's name.
+pub fn shade_name(s: Shade) -> String {
+    match s {
+        Light => "light"
+        Dark => "dark"
+    }
+}
+
+pub record Counter { pub n: Int }
+
+impl Counter {
+    @deprecated("use `bump` instead")
+    pub fn incr(self) -> Counter { Counter { n: self.n + 1 } }
+    pub fn bump(self) -> Counter { Counter { n: self.n + 1 } }
+}
+
+impl Shape for Counter {
+    fn area(self) -> Int { self.n * 2 }
+    fn size(self) -> Int { self.n * 2 }
+}
+
+/// Every deprecated item, used inside its own module.
+pub fn inside() -> Int {
+    let p = Point { x: old_add(1, MAX), y: 0 }
+    let s = Light
+    let k = match s {
+        Light => 1
+        Dark => 2
+    }
+    let c = Counter { n: p.x }.incr()
+    c.area() + k
+}

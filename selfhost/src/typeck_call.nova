@@ -57,9 +57,13 @@ impl Checker {
                                     DefKindExternFn(_, _) => true
                                     _ => false
                                 }
-                                if direct { return self.check_direct_call(fcx, def_id, args, span) }
+                                if direct {
+                                    self.note_deprecated_use(def_id, -1, segs.at(0).span)
+                                    return self.check_direct_call(fcx, def_id, args, span)
+                                }
                             }
                             Some(ResVariant(sum_id, vi)) => {
+                                self.note_deprecated_use(sum_id, -1, segs.at(0).span)
                                 let checked = self.check_args(fcx, args)
                                 return self.make_variant(fcx, sum_id, vi, checked, span)
                             }
@@ -94,7 +98,7 @@ impl Checker {
                             fcx,
                             k,
                             ty_name,
-                            name,
+                            segs.at(1),
                             callee.span,
                             args,
                             span,
@@ -106,6 +110,7 @@ impl Checker {
                     if def_id >= 0 {
                         let vi = self.variant_index(def_id, name)
                         if vi >= 0 {
+                            self.note_deprecated_use(def_id, -1, segs.at(0).span)
                             let checked = self.check_args(fcx, args)
                             return self.make_variant(fcx, def_id, vi, checked, span)
                         }
@@ -117,8 +122,8 @@ impl Checker {
                             match self.check_qualified_assoc_call(
                                 fcx,
                                 self_ty,
-                                ty_name,
-                                name,
+                                segs.at(0),
+                                segs.at(1),
                                 callee.span,
                                 args,
                                 span,
@@ -191,11 +196,12 @@ impl Checker {
         mut fcx: FnCtx,
         k: Int,
         ty_name: String,
-        name: String,
+        written: Spanned<String>,
         callee_span: Span,
         args: Vec<Spanned<Expr>>,
         span: Span,
     ) -> HirExpr {
+        let name = written.value
         let mut matches: Vec<(Int, Int)> = Vec::new()
         if k < fcx.param_bounds.len() {
             for tid in fcx.param_bounds.at(k).iter() {
@@ -206,6 +212,7 @@ impl Checker {
         let checked = self.check_args(fcx, args)
         if matches.len() == 1 {
             let (tid, idx) = matches.at(0)
+            self.note_deprecated_use(tid, idx, written.span)
             return self.emit_trait_call(
                 fcx,
                 tid,
@@ -254,17 +261,21 @@ impl Checker {
         mut self,
         mut fcx: FnCtx,
         self_ty: Ty,
-        ty_name: String,
-        name: String,
+        qualifier: Spanned<String>,
+        written: Spanned<String>,
         callee_span: Span,
         args: Vec<Spanned<Expr>>,
         span: Span,
     ) -> Option<HirExpr> {
+        let ty_name = qualifier.value
+        let name = written.value
         let inherent = match head(self_ty) {
             Some(h) => self.find_assoc_fns(h, name)
             None => Vec::new()
         }
         if inherent.len() == 1 {
+            self.note_qualifier(qualifier)
+            self.note_deprecated_use(inherent.at(0), -1, written.span)
             let checked = self.check_args(fcx, args)
             return Some(self.emit_assoc_call(fcx, inherent.at(0), checked, span))
         }
@@ -280,6 +291,8 @@ impl Checker {
         let matches = self.find_trait_assoc_fns(self_ty, name)
         if matches.len() == 1 {
             let (tid, idx) = matches.at(0)
+            self.note_qualifier(qualifier)
+            self.note_deprecated_use(tid, idx, written.span)
             let checked = self.check_args(fcx, args)
             return Some(
                 self.emit_trait_call(fcx, tid, idx, TraitCallSelfQualifier(self_ty), checked, span),

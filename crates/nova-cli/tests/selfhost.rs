@@ -1264,6 +1264,59 @@ fn a_trait_a_shared_std_module_exports_keeps_its_id_in_each_program() {
     assert_eq!(n.replace(&line, ""), String::from_utf8_lossy(&s0.stdout));
 }
 
+/// std never warns of its own deprecated items, in N (6.3, spec §3.1.5): a
+/// copy of std whose `bytes` deprecates `bytes_from_ints`, which `io` and
+/// `crypto` call, gives no diagnostic alone, so N still shares it; a root's
+/// call of it gives one E0106, labelled at the root's use, and none in
+/// std; N's dump is otherwise S0's, whose std is built in and deprecates
+/// nothing (nova-typeck's own test pins S0's side).
+#[test]
+fn n_warns_at_a_roots_use_of_a_std_copys_deprecated_function_and_nowhere_in_std() {
+    let std = std_copy("deprecated-std");
+    let bytes = std.join("bytes").join("lib.nova");
+    let text = std::fs::read_to_string(&bytes).expect("read bytes");
+    let marked = text.replacen(
+        "pub fn bytes_from_ints(",
+        "@deprecated(\"use from_ints\")\npub fn bytes_from_ints(",
+        1,
+    );
+    assert_ne!(marked, text, "no bytes_from_ints in std's bytes");
+    std::fs::write(&bytes, marked).expect("alter bytes");
+    let std = std.display().to_string();
+    let part = run(
+        selfhost(),
+        &["hir", "--std", &std, "--std-part"],
+        &root(),
+        &[],
+    )
+    .expect("run N's std part");
+    let part = String::from_utf8_lossy(&part.stdout).into_owned();
+    assert!(
+        part.contains("(Diagnostics)"),
+        "std gave a diagnostic: {part}"
+    );
+    let dir = fresh_dir("deprecated-root");
+    let roots = ["a.nova".to_string()];
+    let source = "fn main() {\n    let b = bytes_from_ints([1])\n    println(\"${b.len()}\")\n}\n";
+    std::fs::write(dir.join(&roots[0]), source).expect("write a.nova");
+    let s0 = run(&nova(), HIR_S0, &dir, &roots).expect("run S0");
+    let n = run(selfhost(), &["hir", "--std", &std], &dir, &roots).expect("run N");
+    assert_eq!((s0.code, n.code), (Some(0), Some(0)), "{}", n.stderr);
+    let at = source.find("bytes_from_ints").expect("the use");
+    let warning = format!(
+        "(Diagnostics\n  (Warning \"E0106\" \"`bytes_from_ints` is deprecated: use from_ints\"\n    \
+         (Primary \"a\":{at}..{} \"deprecated\")))",
+        at + "bytes_from_ints".len()
+    );
+    let n = String::from_utf8_lossy(&n.stdout);
+    assert_eq!(n.matches("E0106").count(), 1, "{n}");
+    assert!(n.contains(&warning), "{n}");
+    assert_eq!(
+        n.replace(&warning, "(Diagnostics)"),
+        String::from_utf8_lossy(&s0.stdout)
+    );
+}
+
 /// N shares std resolved once only when std alone gives no diagnostic and
 /// holds no `@test` function, either of which the shared path would drop
 /// (ADR 0054 §9): with a std whose `core` defines a name twice, or whose
@@ -4010,19 +4063,20 @@ const HIR_N: &[&str] = &["hir"];
 
 /// The item codes of 5.3a (spec 5.3 §3.2): each occurs among the HIR
 /// dumps of the cases, the corpus and the fuzzer's inputs. E0092 is the
-/// WASM target's.
-const ITEM_CODES: [&str; 16] = [
+/// WASM target's. E0106 (6.3) comes from the item passes, a signature's or
+/// a bound's use, and from the bodies.
+const ITEM_CODES: [&str; 17] = [
     "E0001", "E0010", "E0012", "E0015", "E0070", "E0071", "E0072", "E0073", "E0074", "E0076",
-    "E0077", "E0078", "E0092", "E0105", "E0403", "E0900",
+    "E0077", "E0078", "E0092", "E0105", "E0106", "E0403", "E0900",
 ];
 
 /// The type checker's body codes (spec 5.3 §4.4), beside the item codes
-/// ([`ITEM_CODES`]): each of the 38 occurs among the HIR dumps of the
+/// ([`ITEM_CODES`]): each of the 39 occurs among the HIR dumps of the
 /// cases and the corpus.
-const BODY_CODES: [&str; 22] = [
+const BODY_CODES: [&str; 23] = [
     "E0011", "E0013", "E0014", "E0016", "E0020", "E0021", "E0022", "E0060", "E0080", "E0081",
     "E0086", "E0087", "E0094", "E0095", "E0096", "E0097", "E0098", "E0099", "E0100", "E0101",
-    "E0103", "E0104",
+    "E0103", "E0104", "E0106",
 ];
 
 /// The type checker's cases under `mode` (5.3a): `cases/check/` under
@@ -7413,6 +7467,24 @@ const PROBE_INPUTS: &[(&str, &str)] = &[
         "frem.nova",
         "fn main() {\n    let a = 5.5\n    let b = 2.0\n    println(\"${a % b}\")\n}\n",
     ),
+    // A package whose `main` uses `old`'s deprecated items: E0106, a
+    // warning, each at its use, and `ok:` (6.3).
+    (
+        "depr/nova.toml",
+        "[package]\nname = \"depr\"\nversion = \"0.1.0\"\nedition = \"2026\"\n",
+    ),
+    (
+        "depr/src/main.nova",
+        "import old::{old_add, Counter}\n\nfn main() {\n    let c = Counter { n: 1 }\n    \
+         println(\"${old_add(1, 2)} ${c.incr().n}\")\n}\n",
+    ),
+    (
+        "depr/src/old.nova",
+        "@deprecated(\"use `add` instead\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n\n\
+         pub record Counter { pub n: Int }\n\nimpl Counter {\n    \
+         @deprecated(\"use `bump` instead\")\n    pub fn incr(self) -> Counter { Counter { n: \
+         self.n + 1 } }\n}\n",
+    ),
     // A package whose manifest has a key N's manifest reader does not read.
     (
         "pkg/nova.toml",
@@ -7664,6 +7736,7 @@ const PROBES: &[Probe] = {
         check("check a parse error", &["check", "parse.nova"]),
         check("check a clean program", &["check", "clean.nova"]),
         check("check float %", &["check", "frem.nova"]),
+        check("check a package's E0106", &["check", "depr/src/main.nova"]),
         check("check a missing FILE", &["check", "nope.nova"]),
         check("check a directory as FILE", &["check", "dir.nova"]),
         build(

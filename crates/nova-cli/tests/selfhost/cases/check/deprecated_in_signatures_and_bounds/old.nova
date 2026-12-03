@@ -1,0 +1,8 @@
+@deprecated("use `Pair` instead")
+pub record Point { pub x: Int, pub y: Int }
+
+@deprecated("use `Measure` instead")
+pub trait Old { fn o(self) -> Int }
+
+@deprecated("use `Hue` instead")
+pub type Shade = | Light | Dark

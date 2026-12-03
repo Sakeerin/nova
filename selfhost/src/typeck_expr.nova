@@ -267,6 +267,7 @@ impl Checker {
             let v_name = segs.at(1).value
             let def_id = self.resolve_type_in(self.cur_module, ty_name)
             if def_id >= 0 {
+                self.note_deprecated_use(def_id, -1, segs.at(0).span)
                 let vi = self.variant_index(def_id, v_name)
                 if vi >= 0 { return self.make_variant(fcx, def_id, vi, Vec::new(), span) }
                 self.error("E0001", "no variant `${v_name}` on type `${ty_name}`", span)
@@ -295,6 +296,7 @@ impl Checker {
             Some(ResDef(def_id)) => {
                 match self.kind_of(def_id) {
                     DefKindFn(_) => {
+                        self.note_deprecated_use(def_id, -1, segs.at(0).span)
                         let sig = match self.sigs.at(def_id) {
                             Some(s) => s
                             None => return error_expr(span)
@@ -309,6 +311,7 @@ impl Checker {
                         self.make_fn_wrapper(fcx, def_id, type_args, param_types, ret, span)
                     }
                     DefKindConst(_) => {
+                        self.note_deprecated_use(def_id, -1, segs.at(0).span)
                         // A constant is a call of its function of no
                         // argument.
                         let ret = match self.sigs.at(def_id) {
@@ -327,7 +330,11 @@ impl Checker {
                     }
                 }
             }
-            Some(ResVariant(sum_id, vi)) => self.make_variant(fcx, sum_id, vi, Vec::new(), span)
+            Some(ResVariant(sum_id, vi)) => {
+                // A bare variant names its sum (6.3).
+                self.note_deprecated_use(sum_id, -1, segs.at(0).span)
+                self.make_variant(fcx, sum_id, vi, Vec::new(), span)
+            }
             Some(ResBuiltin(_)) => {
                 self.unsupported(span, "using builtins as values")
                 error_expr(span)

@@ -1,0 +1,7 @@
+// A test's use warns, as any other (6.3).
+import old::{old_add}
+
+@test
+fn adds() { assert_eq(old_add(1, 2), 3) }
+
+fn main() {}

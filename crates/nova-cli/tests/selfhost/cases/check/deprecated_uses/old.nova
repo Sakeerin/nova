@@ -1,0 +1,77 @@
+// Every kind of deprecated item, each used here too, in its own module,
+// where nothing warns (6.3).
+@deprecated("use `add` instead")
+pub fn old_add(a: Int, b: Int) -> Int { a + b }
+
+@deprecated("use `LIMIT` instead")
+pub const MAX: Int = 10
+
+@deprecated("use `Pair` instead")
+pub record Point { pub x: Int, pub y: Int }
+
+@deprecated("use `Hue` instead")
+pub type Shade = | Light | Dark(Int)
+
+@deprecated("use `Measure` instead")
+pub trait Old { fn o(self) -> Int }
+
+pub trait Shape {
+    @deprecated("use `size` instead")
+    fn area(self) -> Int
+    fn size(self) -> Int
+    @deprecated("use `fresh` instead")
+    fn make() -> Self
+    @deprecated("use `name` instead")
+    fn label(self) -> String { "shape" }
+}
+
+pub record Counter { pub n: Int }
+
+impl Counter {
+    @deprecated("use `bump` instead")
+    pub fn incr(self) -> Counter { Counter { n: self.n + 1 } }
+    @deprecated("use `zero` instead")
+    pub fn start() -> Counter { Counter { n: 0 } }
+}
+
+impl Shape for Counter {
+    fn area(self) -> Int { self.n }
+    fn size(self) -> Int { self.n }
+    fn make() -> Counter { Counter { n: 1 } }
+}
+
+impl Old for Counter { fn o(self) -> Int { self.n } }
+
+pub record Box<T> { pub v: T }
+
+impl<T> Box<T> {
+    @deprecated("use `unwrap` instead")
+    pub fn get(self) -> T { self.v }
+}
+
+impl [Int] {
+    @deprecated("use `sum` instead")
+    pub fn total(self) -> Int { 0 }
+}
+
+fn sig(p: Point) -> Point { p }
+fn bound<T: Old>(x: T) -> Int { x.o() }
+fn wh<T>(x: T) -> Int where T: Old { x.o() }
+fn via<T: Shape>(x: T) -> Int { x.area() + T::make().size() }
+
+pub fn inside(s: Shade) -> Int {
+    let f = old_add
+    let q: Option<Point> = None
+    let p = sig(Point { x: f(1, MAX), y: 2 })
+    let t = Dark(3)
+    let n = match s {
+        Light => 0
+        Shade::Dark(k) => k
+    }
+    let c = Counter::start()
+    let m = Counter::make()
+    let b = Box { v: 1 }
+    let arr = [1, 2]
+    let _ = (q, t, bound(c), wh(c), via(c))
+    p.x + n + c.incr().n + c.area() + m.n + c.label().len() + b.get() + arr.total()
+}
