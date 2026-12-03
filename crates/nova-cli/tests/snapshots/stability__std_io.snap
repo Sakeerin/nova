@@ -16,16 +16,21 @@ pub type IoErrorKind
   Other
 pub trait Read
   fn read(self, max: Int) -> Future<Result<Bytes, IoError>>
-  fn read_to_end(self) -> Future<Result<Bytes, IoError>>
+  fn read_to_end(self) -> Future<Result<Bytes, IoError>> { ... }
   impl Read for File
   impl Read for Stdin
   impl Read for TcpStream
 pub record Stderr
   impl Write for Stderr
+    fn flush(self) -> Future<Result<(), IoError>>
+    fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>
 pub record Stdin
   impl Read for Stdin
+    fn read(self, max: Int) -> Future<Result<Bytes, IoError>>
 pub record Stdout
   impl Write for Stdout
+    fn flush(self) -> Future<Result<(), IoError>>
+    fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>
 pub trait Write
   fn flush(self) -> Future<Result<(), IoError>>
   fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>

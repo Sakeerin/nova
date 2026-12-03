@@ -11,9 +11,12 @@ pub record TcpListener
 pub record TcpStream
   (private fields)
   impl Read for TcpStream
+    fn read(self, max: Int) -> Future<Result<Bytes, IoError>>
   impl TcpStream
     pub async fn close(self) -> Result<(), IoError>
     pub async fn read_timeout(self, max: Int, ms: Int) -> Result<Bytes, IoError>
   impl Write for TcpStream
+    fn flush(self) -> Future<Result<(), IoError>>
+    fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>
 pub fn bind(addr: String) -> Result<TcpListener, IoError>
 pub async fn connect(addr: String) -> Result<TcpStream, IoError>

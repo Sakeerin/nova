@@ -167,6 +167,9 @@ pub(crate) struct Member {
     pub anchor: String,
     pub signature: String,
     pub docs: Docs,
+    /// Whether it is a trait's method with a default body, which only the
+    /// outline reads (6.3): its line ends ` { ... }`.
+    pub provided: bool,
 }
 
 /// An impl: its header, its docs and its documented methods (spec §5.2).
@@ -176,6 +179,13 @@ pub(crate) struct Impl {
     pub methods: Vec<Member>,
     /// The type's name, for the search index's paths.
     pub on: String,
+    /// A trait impl's associated-type bindings, `type Item = T`, on its
+    /// type-side copy, which only the outline reads (6.3): no page shows
+    /// them.
+    pub bindings: Vec<Member>,
+    /// A trait impl's methods, whatever their `vis`, on its type-side
+    /// copy, which only the outline reads (6.3): no page shows them.
+    pub trait_methods: Vec<Member>,
 }
 
 /// A primitive type's page (spec §7.4).
@@ -830,6 +840,7 @@ impl<'a> Ctx<'a> {
                 anchor: format!("{anchor}.field.{}", f.name.value),
                 signature: self.sig(ft, page, start, f.ty.span.end as usize, Some(f.name.span)),
                 docs: docs_of(&f.docs, 4),
+                provided: false,
             });
         }
         Item {
@@ -872,6 +883,7 @@ impl<'a> Ctx<'a> {
                             Some(v.name.span),
                         ),
                         docs: docs_of(&v.docs, 4),
+                        provided: false,
                     }
                 })
                 .collect(),
@@ -908,6 +920,7 @@ impl<'a> Ctx<'a> {
                         anchor: format!("{anchor}.type.{}", name.value),
                         signature: self.sig(ft, page, start, end, Some(name.span)),
                         docs: docs_of(docs, 4),
+                        provided: false,
                     });
                 }
                 TraitItem::Required(s) => methods.push(self.method(
@@ -919,15 +932,18 @@ impl<'a> Ctx<'a> {
                     s.return_ty.as_ref(),
                     &s.where_clause,
                 )),
-                TraitItem::Provided(f) => methods.push(self.method(
-                    ft,
-                    page,
-                    &format!("{anchor}.method"),
-                    &f.name,
-                    &f.docs,
-                    f.return_ty.as_ref(),
-                    &f.where_clause,
-                )),
+                TraitItem::Provided(f) => methods.push(Member {
+                    provided: true,
+                    ..self.method(
+                        ft,
+                        page,
+                        &format!("{anchor}.method"),
+                        &f.name,
+                        &f.docs,
+                        f.return_ty.as_ref(),
+                        &f.where_clause,
+                    )
+                }),
             }
         }
         types.extend(methods);
@@ -963,6 +979,7 @@ impl<'a> Ctx<'a> {
             anchor: format!("{prefix}.{}", name.value),
             signature: self.sig(ft, page, start, end, Some(name.span)),
             docs: docs_of(docs, 4),
+            provided: false,
         }
     }
 
@@ -1076,11 +1093,49 @@ impl<'a> Ctx<'a> {
                     methods.push(m);
                 }
             }
+            // A trait impl's bindings and methods, for the outline alone
+            // (6.3, spec §3.2): no page shows them, and their anchors, which
+            // nothing links to, take no place among the page's.
+            let mut bindings = Vec::new();
+            let mut trait_methods = Vec::new();
+            if block.trait_.is_some() {
+                let prefix = format!("impl.{on_name}.trait");
+                for b in &block.assoc_types {
+                    let start = signature::decl_start(ft.text, b.name.span.start as usize);
+                    bindings.push(Member {
+                        kind: MemberKind::AssocType,
+                        name: b.name.value.clone(),
+                        anchor: format!("{prefix}.type.{}", b.name.value),
+                        signature: self.sig(
+                            ft,
+                            &page,
+                            start,
+                            b.ty.span.end as usize,
+                            Some(b.name.span),
+                        ),
+                        docs: docs_of(&b.docs, 4),
+                        provided: false,
+                    });
+                }
+                for f in &block.functions {
+                    trait_methods.push(self.method(
+                        ft,
+                        &page,
+                        &format!("{prefix}.method"),
+                        &f.name,
+                        &f.docs,
+                        f.return_ty.as_ref(),
+                        &f.where_clause,
+                    ));
+                }
+            }
             let built = Impl {
                 header,
                 docs: docs_of(&block.docs, 4),
                 methods,
                 on: on_name.clone(),
+                bindings,
+                trait_methods,
             };
             match &dest {
                 Dest::Item(page, anchor) => {
@@ -1118,6 +1173,8 @@ impl<'a> Ctx<'a> {
                                     docs: Docs::default(),
                                     methods: Vec::new(),
                                     on: on_name,
+                                    bindings: Vec::new(),
+                                    trait_methods: Vec::new(),
                                 });
                             }
                         }
@@ -1261,6 +1318,7 @@ pub(crate) fn sample_site() -> Site {
                         <a href=\"../std/primitive.Int.html\">Int</a>"
                 .to_string(),
             docs: docs("Across \"x\"."),
+            provided: false,
         }],
         hidden_fields: true,
         impls: Vec::new(),

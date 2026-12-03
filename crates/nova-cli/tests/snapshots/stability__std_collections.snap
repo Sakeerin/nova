@@ -5,6 +5,8 @@ description: "std::collections"
 pub record ArrayIter<T>
   (private fields)
   impl<T> Iterator for ArrayIter<T>
+    type Item = T
+    fn next(mut self) -> Option<T>
 pub record Map<K, V>
   (private fields)
   impl<K: Hash + Eq, V> Map<K, V>
@@ -33,6 +35,8 @@ pub record OrderedMap<K, V>
 pub record OrderedMapIter<K, V>
   (private fields)
   impl<K, V> Iterator for OrderedMapIter<K, V>
+    type Item = (K, V)
+    fn next(mut self) -> Option<(K, V)>
 pub record Set<T>
   (private fields)
   impl<T: Hash + Eq> Set<T>
@@ -61,6 +65,8 @@ pub record Vec<T>
 pub record VecIter<T>
   (private fields)
   impl<T> Iterator for VecIter<T>
+    type Item = T
+    fn next(mut self) -> Option<T>
 impl<T> [T]
   pub fn iter(self) -> ArrayIter<T>
   pub fn slice(self, start: Int, end: Int) -> [T]

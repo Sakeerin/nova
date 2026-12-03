@@ -32,6 +32,7 @@ pub record Limits
   pub max_header_count: Int
   pub max_body_bytes: Int
   impl Default for Limits
+    fn default() -> Limits
 pub type Method
   Get
   Post

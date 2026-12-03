@@ -35,7 +35,7 @@ pub trait Display
   impl Display for StringBuilder
 pub trait Eq
   fn eq(self, other: Self) -> Bool
-  fn ne(self, other: Self) -> Bool
+  fn ne(self, other: Self) -> Bool { ... }
   impl Eq for Bool
   impl Eq for Bytes
   impl Eq for Char
@@ -45,6 +45,8 @@ pub trait Eq
 pub record FilterIter<I: Iterator>
   (private fields)
   impl<I: Iterator> Iterator for FilterIter<I>
+    type Item = I::Item
+    fn next(mut self) -> Option<I::Item>
 pub trait Hash
   fn hash(self) -> Int
   impl Hash for Bool
@@ -53,12 +55,12 @@ pub trait Hash
   impl Hash for String
 pub trait Iterator
   type Item
-  fn any(self, p: fn(Self::Item) -> Bool) -> Bool
-  fn collect(self) -> Vec<Self::Item>
-  fn count(self) -> Int
-  fn filter(self, keep: fn(Self::Item) -> Bool) -> FilterIter<Self>
-  fn fold<A>(self, init: A, f: fn(A, Self::Item) -> A) -> A
-  fn map<U>(self, f: fn(Self::Item) -> U) -> MapIter<Self, U>
+  fn any(self, p: fn(Self::Item) -> Bool) -> Bool { ... }
+  fn collect(self) -> Vec<Self::Item> { ... }
+  fn count(self) -> Int { ... }
+  fn filter(self, keep: fn(Self::Item) -> Bool) -> FilterIter<Self> { ... }
+  fn fold<A>(self, init: A, f: fn(A, Self::Item) -> A) -> A { ... }
+  fn map<U>(self, f: fn(Self::Item) -> U) -> MapIter<Self, U> { ... }
   fn next(mut self) -> Option<Self::Item>
   impl<I: Iterator, U> Iterator for MapIter<I, U>
   impl<I: Iterator> Iterator for FilterIter<I>
@@ -68,6 +70,8 @@ pub trait Iterator
 pub record MapIter<I: Iterator, U>
   (private fields)
   impl<I: Iterator, U> Iterator for MapIter<I, U>
+    type Item = U
+    fn next(mut self) -> Option<U>
 pub type Option<T>
   Some(T)
   None

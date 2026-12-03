@@ -90,26 +90,41 @@ fn module(m: &Module) -> String {
     out
 }
 
-/// `members`' signatures, sorted by name, then signature.
+/// `members`' signatures, sorted by name, then signature; a provided
+/// method's ends ` { ... }`, read as Nova with its body left out (6.3).
 fn sorted<'m>(members: impl Iterator<Item = &'m Member>) -> Vec<String> {
     let mut named: Vec<(&str, String)> = members
-        .map(|m| (m.name.as_str(), plain(&m.signature)))
+        .map(|m| {
+            let signature = plain(&m.signature);
+            let line = if m.provided {
+                format!("{signature} {{ ... }}")
+            } else {
+                signature
+            };
+            (m.name.as_str(), line)
+        })
         .collect();
     named.sort();
     named.into_iter().map(|(_, signature)| signature).collect()
 }
 
-/// `impls`, sorted by header, then methods: each header `depth` spaces
-/// in, its methods, sorted, two more.
+/// `impls`, sorted by header, then members: each header `depth` spaces
+/// in, then, two more, a trait impl's bindings, sorted, then its methods,
+/// sorted: an inherent impl's `methods`, a trait impl's `trait_methods`
+/// (6.3), as a trait lists its associated types, then its methods.
 fn impls(out: &mut String, depth: usize, impls: &[Impl]) {
     let mut blocks: Vec<(String, Vec<String>)> = impls
         .iter()
-        .map(|i| (plain(&i.header), sorted(i.methods.iter())))
+        .map(|i| {
+            let mut members = sorted(i.bindings.iter());
+            members.extend(sorted(i.methods.iter().chain(&i.trait_methods)));
+            (plain(&i.header), members)
+        })
         .collect();
     blocks.sort();
-    for (header, methods) in blocks {
+    for (header, members) in blocks {
         line(out, depth, &header);
-        for m in methods {
+        for m in members {
             line(out, depth + 2, &m);
         }
     }
@@ -176,9 +191,9 @@ mod tests {
         dir
     }
 
-    /// The outline of the library `lib` in a package written to `dir`, by
-    /// its pages' titles.
-    fn outline_of(dir: &Path, lib: &str) -> Vec<Outline> {
+    /// The site of the library `lib` in a package `shapes` written to
+    /// `dir`.
+    fn site_of(dir: &Path, lib: &str) -> Site {
         std::fs::write(
             dir.join("nova.toml"),
             "[package]\nname = \"shapes\"\nversion = \"0.1.0\"\nedition = \"2026\"\n",
@@ -186,13 +201,19 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("src/lib.nova"), lib).unwrap();
         match document_package(dir) {
-            Ok(d) => d.site.outline(),
+            Ok(d) => d.site,
             Err(Failure::Diagnostics { db, diagnostics }) => panic!(
                 "{}",
                 nova_diagnostics::render::render_to_string(&db, &diagnostics)
             ),
             Err(Failure::Other(why)) => panic!("{why}"),
         }
+    }
+
+    /// The outline of the library `lib` in a package written to `dir`, by
+    /// its pages' titles.
+    fn outline_of(dir: &Path, lib: &str) -> Vec<Outline> {
+        site_of(dir, lib).outline()
     }
 
     fn page<'o>(outline: &'o [Outline], title: &str) -> &'o str {
@@ -258,16 +279,19 @@ mod tests {
 
     const SHAPES: &str = "/// A rectangle.\npub record Rect {\n    pub w: Int,\n    pub h: Int,\n}\n\nimpl Rect {\n    /// Its area.\n    pub fn area(self) -> Int { self.w * self.h }\n\n    /// A square.\n    pub fn square(\n        side: Int,\n    ) -> Rect {\n        Rect { w: 1, h: 1 }\n    }\n}\n\n/// What can be measured.\npub trait Measure {\n    /// The size.\n    fn size(self) -> Int\n\n    /// Twice the size.\n    fn double(self) -> Int { self.size() * 2 }\n}\n\nimpl Measure for Rect {\n    fn size(self) -> Int { self.area() }\n}\n\nimpl Rect {\n    /// Its width.\n    pub fn width(self) -> Int { self.w }\n}\n\n/// A shape.\npub type Shape =\n    | Square(Int)\n    | Circle(Float)\n\nimpl Int {\n    /// Twice it.\n    pub fn doubled(self) -> Int { self * 2 }\n}\n";
 
+    /// Items, members and impls in their order; a provided method's line
+    /// ends ` { ... }`, and a trait impl's methods are under its type-side
+    /// header, its trait-side one a header alone (6.3, spec §3.2).
     #[test]
     fn a_page_sorts_its_items_methods_and_impls() {
         let dir = fresh("sorted");
         let outline = outline_of(&dir, SHAPES);
         assert_eq!(
             page(&outline, "shapes"),
-            "pub trait Measure\n  fn double(self) -> Int\n  fn size(self) -> Int\n  \
+            "pub trait Measure\n  fn double(self) -> Int { ... }\n  fn size(self) -> Int\n  \
              impl Measure for Rect\n\
              pub record Rect\n  pub w: Int\n  pub h: Int\n  \
-             impl Measure for Rect\n  \
+             impl Measure for Rect\n    fn size(self) -> Int\n  \
              impl Rect\n    pub fn area(self) -> Int\n    pub fn square(side: Int) -> Rect\n  \
              impl Rect\n    pub fn width(self) -> Int\n\
              pub type Shape\n  Square(Int)\n  Circle(Float)\n\
@@ -279,6 +303,47 @@ mod tests {
         let front = page(&outline, "std");
         assert!(front.contains("\nprimitive Int\n"), "{front}");
         assert!(front.contains("\n  impl Int\n    pub fn "), "{front}");
+    }
+
+    /// A trait impl's binding prints from `type` to its type, then its
+    /// methods, each sorted, under the impl's type-side header (6.3, spec
+    /// §3.2); neither is in any HTML page, which shows the impl's header
+    /// alone, nor under the trait's copy of the header.
+    #[test]
+    fn a_trait_impls_binding_and_methods_are_in_the_outline_alone() {
+        let dir = fresh("binding");
+        let site = site_of(
+            &dir,
+            "/// Yields numbers.\npub trait Source {\n    type Item\n    \
+             fn take(self, by: Int) -> Int\n    fn peek(self) -> Int { 0 }\n}\n\n\
+             /// Counts.\npub record Counter { pub n: Int }\n\n\
+             impl Source for Counter {\n    type Item = [Int]\n    \
+             fn take(self, step: Int) -> Int { self.n + step }\n    \
+             fn peek(self) -> Int { self.n }\n}\n",
+        );
+        assert_eq!(
+            page(&site.outline(), "shapes"),
+            "pub record Counter\n  pub n: Int\n  impl Source for Counter\n    \
+             type Item = [Int]\n    fn peek(self) -> Int\n    \
+             fn take(self, step: Int) -> Int\n\
+             pub trait Source\n  type Item\n  fn peek(self) -> Int { ... }\n  \
+             fn take(self, by: Int) -> Int\n  impl Source for Counter\n"
+        );
+        let html: String = crate::render::pages(&site)
+            .into_iter()
+            .filter(|(path, _)| path.starts_with("shapes/"))
+            .map(|(_, html)| html)
+            .collect();
+        assert!(html.contains("impl"), "{html}");
+        assert!(
+            !html.contains("step"),
+            "a trait impl's method in a page: {html}"
+        );
+        assert!(
+            !html.contains("{ ... }"),
+            "a default body in a page: {html}"
+        );
+        assert!(!html.contains("[Int]"), "a binding in a page: {html}");
     }
 
     #[test]
