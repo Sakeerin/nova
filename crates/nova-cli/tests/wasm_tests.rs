@@ -2958,6 +2958,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("crypto_pbkdf2_refused", "std/crypto, std/process"),
     ("crypto_random", "std/crypto"),
     ("extern_ffi", "E0090 (an extern block)"),
+    ("extern_libm", "E0090 (an extern block)"),
     ("file_errors", "std/fs, std/io"),
     ("file_lifetime", "std/fs, std/io"),
     ("file_open_dir", "std/fs, std/io"),

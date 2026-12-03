@@ -252,8 +252,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // after 5.0c added `array_helpers`; 167 after `hidden_trait_methods`;
     // 168 after `char_and_bytes`; 170 after `string_builder` and
     // `string_builder_million`; 172 after `parse_numbers` and `float_bits`;
-    // 173 after `ordered_map`; 175 after `process_run` and `process_env`.
-    assert_eq!(programs.len(), 185, "{programs:#?}");
+    // 173 after `ordered_map`; 175 after `process_run` and `process_env`;
+    // 186 after 6.3 added `extern_libm`.
+    assert_eq!(programs.len(), 186, "{programs:#?}");
     let mut files = 0;
     let mut failures: Vec<String> = Vec::new();
     for (k, path) in programs.iter().enumerate() {
@@ -283,8 +284,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // 9 + 175 + 3 files of user code, 05-geometry's library's 2, the 8
     // modules 07-fullstack-blog's client reaches from its `main.nova` (not
     // the server's 4, which only `server.nova` and `lib.nova` reach), and
-    // native std's 22, `std/ui/ssr` among them.
-    assert_eq!(files, 219);
+    // native std's 22, `std/ui/ssr` among them; 220 after 6.3 added
+    // `extern_libm`.
+    assert_eq!(files, 220);
     failures.sort();
     failures.dedup();
     assert!(

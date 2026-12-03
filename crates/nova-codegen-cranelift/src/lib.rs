@@ -82,6 +82,13 @@ pub fn compile_jit(mir: &MirModule) -> Result<CompiledProgram> {
     for (name, ptr) in nova_runtime::symbols() {
         builder.symbol(name, ptr);
     }
+    // cranelift-jit tries its lookup functions last added first, its own
+    // `dlsym(RTLD_DEFAULT, name)` last. On Linux the process does not load
+    // `libm.so.6`, so this one searches the process as that default does,
+    // then libm: an `extern "C"` `sqrt` resolves under `nova run` as `nova
+    // build`'s link resolves it (issue #3).
+    #[cfg(target_os = "linux")]
+    builder.symbol_lookup_fn(Box::new(nova_runtime::jit::lookup));
     let mut module = JITModule::new(builder);
 
     let functions = {
@@ -256,7 +263,8 @@ impl<'m, M: ClModule> Codegen<'m, M> {
 
     /// Declare each `extern` (FFI) symbol as an imported function, registered
     /// by its raw name so a `Stmt::Call` to that name resolves. The symbol is
-    /// satisfied at run time by the JIT's dlsym fallback (`nova run`) or by the
+    /// satisfied at run time by the JIT's dlsym fallback (`nova run`; on Linux
+    /// also by `libm.so.6`, through `nova_runtime::jit::lookup`) or by the
     /// system linker against the C runtime (`nova build`).
     fn declare_externs(&mut self, mir: &MirModule) -> Result<()> {
         for ext in &mir.externs {

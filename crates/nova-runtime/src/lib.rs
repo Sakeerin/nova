@@ -59,6 +59,12 @@ mod http;
 /// module beside `fs` and `bytes`, reusing `fs`'s per-task slot table rather
 /// than owning a second one.
 pub mod io;
+/// How `nova run`'s JIT finds the C math library's functions on Linux,
+/// where the process does not load `libm.so.6` (issue #3). `pub` because
+/// `nova-codegen-cranelift`'s `compile_jit` hands [`jit::lookup`] to
+/// cranelift-jit; Linux's alone, since macOS and Windows find them already.
+#[cfg(target_os = "linux")]
+pub mod jit;
 /// The logger's configuration cell for `std/log`. Private, like [`file`],
 /// [`net`], [`poll`] and [`time`]: nothing outside this crate names `log::`
 /// directly -- the three `nova_rt_log_*` symbols reach the JIT and linked
