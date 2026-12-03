@@ -2118,6 +2118,9 @@ mod gate {
         parse_numbers,
         float_bits,
         ordered_map,
+        // Float `%` (6.3): the `env.float_rem` import, JS's `%`, which is
+        // C's `fmod`.
+        float_remainder,
     );
 
     /// The programs a test of their own in this module checks, by its name.

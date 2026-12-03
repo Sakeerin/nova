@@ -182,7 +182,6 @@ fn each_error_of_the_emitter_is_in_s0s_words() {
             awaits,
             "an `.await` marker reached codegen: `nova-mir`'s async state-machine transform must split every `async fn` body at its await points before a module is emitted",
         ),
-        (float_bin(OpRem), "float remainder (%) is not supported by the LLVM backend"),
         (float_bin(OpBitAnd), "bitwise operators are not defined for Float"),
         (float_bin(OpShl), "bitwise operators are not defined for Float"),
         (module_of("helper", [MIR_UNIT], [], []), "no `main` function in MIR module"),
@@ -197,4 +196,7 @@ fn each_error_of_the_emitter_is_in_s0s_words() {
     let text = ir_of(float_bin(OpAdd))
     assert(text.contains("\n  store double 0x3FF8000000000000, ptr %t0.slot\n"), text)
     assert(text.contains("\n  %r2 = fadd double %r0, %r1\n"), text)
+    // A float `%` is `frem` since 6.3, as S0's.
+    let rem = ir_of(float_bin(OpRem))
+    assert(rem.contains("\n  %r2 = frem double %r0, %r1\n"), rem)
 }

@@ -691,9 +691,9 @@ impl<'a> FnEmit<'a> {
             (OperandClass::Float, Sub) => "fsub",
             (OperandClass::Float, Mul) => "fmul",
             (OperandClass::Float, Div) => "fdiv",
-            (OperandClass::Float, Rem) => {
-                bail!("float remainder (%) is not supported by the LLVM backend")
-            }
+            // C's `fmod`, which LLVM lowers it to a call of (6.3): the link
+            // provides it, `-lm` on Unix and the C runtime on Windows.
+            (OperandClass::Float, Rem) => "frem",
             (OperandClass::Float, _) => bail!("bitwise operators are not defined for Float"),
             (_, Add) => "add",
             (_, Sub) => "sub",

@@ -62,14 +62,18 @@ impl std::error::Error for Limit {}
 /// or loop, so a long function needs more than a default thread's.
 const STACK: usize = 256 << 20;
 
+/// The shim's host function a float `%` calls (6.3): `(f64, f64) -> f64`,
+/// JS's `%`.
+const FLOAT_REM: &str = "float_rem";
+
 /// What [`compile_module`] makes.
 #[derive(Debug)]
 pub struct Output {
     /// The module's bytes.
     pub wasm: Vec<u8>,
     /// The shim's functions it imports from `env`, by field name, in the
-    /// order of the module's imports: the runtime's, then std's
-    /// `extern "js"` functions, then `abort`.
+    /// order of the module's imports: the runtime's, then `float_rem` for a
+    /// float `%`, then std's `extern "js"` functions, then `abort`.
     pub imports: Vec<String>,
 }
 
@@ -141,6 +145,9 @@ struct Layout {
     yield_future: Option<u32>,
     /// The shim's `abort`, when the module imports it.
     abort: Option<u32>,
+    /// The shim's `float_rem`, when the module holds a float `%` (6.3):
+    /// apart from `hosts`, which `RtFunc` keys, since it is none.
+    float_rem: Option<u32>,
 }
 
 /// A poll function's type on WASM: `(state, ctx) -> status` (ADR 0039).
@@ -227,18 +234,28 @@ fn compile(mir: &Module) -> Result<Output> {
         indirect: HashMap::new(),
         yield_future: None,
         abort: None,
+        float_rem: None,
     };
     let (data, literals) = literal_data(mir);
     layout.heap_base = i64::from(DATA_BASE) + data.len() as i64;
     layout.literals = literals;
 
     // The host functions the program calls, in first-use order; whether it
-    // builds a yield future, polls one, or aborts.
+    // builds a yield future, polls one, aborts, or takes a float `%`.
     let mut host_order: Vec<RtFunc> = Vec::new();
     let (mut yields, mut polls, mut aborts, mut calls) = (false, false, false, false);
+    let mut rems = false;
     for f in &mir.functions {
         for b in &f.blocks {
             for s in &b.stmts {
+                rems |= matches!(
+                    s,
+                    Stmt::Bin {
+                        op: BinOp::Rem,
+                        class: OperandClass::Float,
+                        ..
+                    }
+                );
                 if let Stmt::Mem { op, .. } = s {
                     polls |= *op == MemOp::Poll;
                     aborts |= *op == MemOp::Abort;
@@ -275,6 +292,16 @@ fn compile(mir: &Module) -> Result<Output> {
         imports.import("env", name, EntityType::Function(ty));
         layout.hosts.insert(*func, i as u32);
         import_names.push(name.to_string());
+    }
+    // A float `%` calls the shim's `float_rem`, JS's `%`, which is C's
+    // `fmod`: WebAssembly has no `f64` remainder (6.3). After the runtime's
+    // host functions, before std's `extern "js"` ones; only when needed, so
+    // a program without one gets the same `app.wasm` and `app.js`.
+    if rems {
+        let ty = types.of(vec![ValType::F64, ValType::F64], vec![ValType::F64]);
+        imports.import("env", FLOAT_REM, EntityType::Function(ty));
+        layout.float_rem = Some(import_names.len() as u32);
+        import_names.push(FLOAT_REM.to_string());
     }
     // std's `extern "js"` functions, which MIR calls by their symbols
     // (spec 4.2 §3.1). A C function cannot reach here: the resolver refuses
@@ -852,7 +879,14 @@ impl<'a> FnLower<'a> {
             } => {
                 self.get(*lhs);
                 self.get(*rhs);
-                self.out.push(bin(*op, *class)?);
+                if matches!((class, op), (OperandClass::Float, BinOp::Rem)) {
+                    let rem = self.layout.float_rem.ok_or_else(|| {
+                        anyhow!("a float `%`, but the module does not import `float_rem`")
+                    })?;
+                    self.out.push(I::Call(rem));
+                } else {
+                    self.out.push(bin(*op, *class)?);
+                }
                 self.set(*dst);
             }
             Stmt::Neg { dst, class, src } => {
@@ -1280,9 +1314,7 @@ fn bin(op: BinOp, class: OperandClass) -> Result<I<'static>> {
         (OperandClass::Float, Sub) => I::F64Sub,
         (OperandClass::Float, Mul) => I::F64Mul,
         (OperandClass::Float, Div) => I::F64Div,
-        (OperandClass::Float, Rem) => {
-            bail!("float remainder (%) is not supported yet by the WASM backend")
-        }
+        (OperandClass::Float, Rem) => bail!("a float `%` calls `float_rem`, not an instruction"),
         (OperandClass::Float, Eq) => I::F64Eq,
         (OperandClass::Float, Ne) => I::F64Ne,
         (OperandClass::Float, Lt) => I::F64Lt,
@@ -2067,30 +2099,59 @@ mod tests {
         func(name, 0, vec![], MirTy::Unit, blocks)
     }
 
-    /// `%` on `Float`s is refused, as the native backends refuse it.
+    /// `%` on `Float`s calls the shim's `float_rem`, JS's `%`, which
+    /// WebAssembly has no instruction for (6.3): imported from `env` once,
+    /// after the runtime's host functions and before std's `extern "js"`
+    /// ones, and only by a module that holds one.
     #[test]
-    fn float_remainder_is_refused() {
-        let f = func(
-            "main",
-            0,
-            vec![MirTy::F64],
-            MirTy::Unit,
-            vec![block(
-                vec![
-                    Stmt::ConstFloat(Temp(0), 1.0),
-                    Stmt::Bin {
-                        dst: Temp(0),
-                        op: BinOp::Rem,
-                        class: OperandClass::Float,
-                        lhs: Temp(0),
-                        rhs: Temp(0),
-                    },
-                ],
-                ret_unit(),
-            )],
-        );
-        let e = compile_module(&module(vec![f])).expect_err("refused");
-        assert!(e.to_string().contains("float remainder (%)"), "{e}");
+    fn a_float_remainder_imports_the_shims_float_rem() {
+        let rem = |dst| Stmt::Bin {
+            dst: Temp(dst),
+            op: BinOp::Rem,
+            class: OperandClass::Float,
+            lhs: Temp(0),
+            rhs: Temp(0),
+        };
+        let main = |stmts: Vec<Stmt>| {
+            func(
+                "main",
+                0,
+                vec![MirTy::F64, MirTy::F64, MirTy::Ptr, MirTy::I64],
+                MirTy::Unit,
+                vec![block(stmts, ret_unit())],
+            )
+        };
+        let calls = || {
+            vec![
+                Stmt::CallRuntime {
+                    dst: None,
+                    func: RtFunc::Println,
+                    args: vec![Temp(2)],
+                },
+                Stmt::Call {
+                    dst: Some(Temp(3)),
+                    callee: "dom_create_text".to_string(),
+                    args: vec![Temp(2)],
+                },
+            ]
+        };
+        let with_js = |mut m: Module| {
+            m.externs.push(nova_mir::ExternDecl {
+                symbol: "dom_create_text".to_string(),
+                abi: ExternAbi::Js,
+                params: vec![MirTy::Ptr],
+                ret: MirTy::I64,
+            });
+            m
+        };
+        let mut stmts = vec![Stmt::ConstFloat(Temp(0), 5.5), rem(1), rem(0)];
+        stmts.extend(calls());
+        let out = valid(&with_js(module(vec![main(stmts)])));
+        assert_eq!(out.imports, ["println", "float_rem", "dom_create_text"]);
+        let mut stmts = vec![Stmt::ConstFloat(Temp(0), 5.5)];
+        stmts.extend(calls());
+        let out = valid(&with_js(module(vec![main(stmts)])));
+        assert_eq!(out.imports, ["println", "dom_create_text"]);
     }
 
     /// A bump allocator over the heap, as `std/rt`'s `rt_alloc` would be:

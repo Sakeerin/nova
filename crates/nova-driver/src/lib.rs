@@ -2308,8 +2308,8 @@ mod ll_dumps {
     /// A root's `.ll` part (5.5a, spec §4): `(Ll ok)` and the emitter's
     /// text, byte for byte, ending in its line break; or one line `(Ll
     /// error "…")` with the emitter's own words, quoted, for each module
-    /// it refuses: an `Await` the transform left, a float `%`, a float
-    /// bitwise operator and no `main`.
+    /// it refuses: an `Await` the transform left, a float bitwise operator
+    /// and no `main`. A float `%` is `frem` since 6.3.
     #[test]
     fn the_ll_part_is_the_emitters_text_or_its_words_quoted() {
         let small = module_of("main", vec![MirTy::Unit], Vec::new());
@@ -2340,10 +2340,6 @@ mod ll_dumps {
                  module is emitted",
             ),
             (
-                float_bin(hir::BinOp::Rem),
-                "float remainder (%) is not supported by the LLVM backend",
-            ),
-            (
                 float_bin(hir::BinOp::BitAnd),
                 "bitwise operators are not defined for Float",
             ),
@@ -2356,6 +2352,11 @@ mod ll_dumps {
             assert_eq!(error.to_string(), words);
             assert_eq!(ll_part(&module), format!("(Ll error \"{words}\")\n"));
         }
+        // A float `%` is `frem double` (6.3), which it refused before.
+        let rem = float_bin(hir::BinOp::Rem);
+        let text = nova_codegen_llvm::compile_ir(&rem).expect("a float %");
+        assert!(text.contains("\n  %r2 = frem double %r0, %r1\n"), "{text}");
+        assert_eq!(ll_part(&rem), format!("(Ll ok)\n{text}"));
     }
 
     /// The `.ll` the MIR dump prints after a root's after form is what
@@ -2363,9 +2364,8 @@ mod ll_dumps {
     /// `--ll` is the dump without it, then `(Ll ok)` and
     /// `nova_codegen_llvm::compile_ir` of the module [`lower_to_mir`] makes
     /// of the root, `build_program_release`'s, from the full check, though
-    /// the dump splices std's shared functions in; for a float `%`, the
-    /// emitter's error both ways; a root that did not lower, or the before
-    /// form, has no `.ll`.
+    /// the dump splices std's shared functions in, a float `%` among them
+    /// (6.3); a root that did not lower, or the before form, has no `.ll`.
     #[test]
     fn the_ll_dump_is_the_module_build_release_emits() {
         let dir = std::env::temp_dir().join("nova-driver-ll-dump");
@@ -2420,13 +2420,9 @@ mod ll_dumps {
                 Outcome::Ok(module) => module,
                 Outcome::Failed { errors } => panic!("{name}: {errors} errors"),
             };
-            let expected = match nova_codegen_llvm::compile_ir(&module) {
-                Ok(ir) => format!("(Ll ok)\n{ir}"),
-                Err(e) => {
-                    assert_eq!(name, "frem.nova", "{e}");
-                    format!("(Ll error \"{e}\")\n")
-                }
-            };
+            let ir =
+                nova_codegen_llvm::compile_ir(&module).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let expected = format!("(Ll ok)\n{ir}");
             assert_eq!(part, expected, "{name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
