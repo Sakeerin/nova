@@ -1,0 +1,15 @@
+// `@deprecated` needs a note: E0107, rule 4, bare and with `()` (6.3).
+@deprecated
+pub record R {}
+
+@deprecated()
+pub const C: Int = 1
+
+pub record Box<T> { v: T }
+
+impl<T> Box<T> {
+    @deprecated
+    pub fn get(self) -> T { self.v }
+}
+
+fn main() {}

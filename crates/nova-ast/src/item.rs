@@ -7,16 +7,61 @@ use crate::{expr::Expr, ty::Type, Block, Path};
 /// Re-export from expr for convenience (AssignOp needed by callers of item).
 pub use crate::expr::AssignOp;
 
-/// An `@name` or `@name(arg, ...)` attribute on an item.
+/// An `@name` or `@name(arg, ...)` attribute on an item or a member.
 ///
-/// Arguments are bare identifiers, not expressions: the two forms the spec uses
-/// are `@test(should_panic)` and `@derive(Copy, Clone)`, both identifier lists.
-/// Widening this to expressions later is additive; narrowing it would not be.
+/// An argument is a bare identifier (`@test(should_panic)`) or a string
+/// (`@deprecated("use g instead")`), never an expression. Widening it
+/// later is additive; narrowing it would not be.
 #[derive(Debug, Clone)]
 pub struct Attribute {
     pub name: Spanned<String>,
-    pub args: Vec<Spanned<String>>,
+    pub args: Vec<AttrArg>,
     pub span: Span,
+}
+
+/// One argument of an [`Attribute`].
+#[derive(Debug, Clone)]
+pub enum AttrArg {
+    /// A bare identifier.
+    Ident(Spanned<String>),
+    /// A string literal: its text, escapes read, spanned over its
+    /// quotes (a raw string's `r"…"` or `r#"…"#` whole).
+    Str(Spanned<String>),
+}
+
+impl AttrArg {
+    /// The span the argument covers in the source.
+    pub fn span(&self) -> Span {
+        match self {
+            AttrArg::Ident(s) | AttrArg::Str(s) => s.span,
+        }
+    }
+}
+
+/// The note of the first `@deprecated` in `attrs` whose one argument is
+/// a string: what the type checker, `nova doc` and the language server
+/// read, once the resolver has accepted the attributes (6.3).
+pub fn deprecation(attrs: &[Attribute]) -> Option<&str> {
+    attrs.iter().find_map(|a| match a.args.as_slice() {
+        [AttrArg::Str(note)] if a.name.value == "deprecated" => Some(note.value.as_str()),
+        _ => None,
+    })
+}
+
+/// How E0106 and E0107 name an inherent impl's self type, before a
+/// method's `::name` (6.3): its last path segment without arguments
+/// (`Counter`, `Box` for `Box<T>`), `[T]` for an array, whatever its
+/// element, and `Self` for a type no impl can name.
+pub fn impl_type_name(ty: &Type) -> String {
+    match ty {
+        Type::Path { path, .. } => path
+            .segments
+            .last()
+            .map(|s| s.value.clone())
+            .unwrap_or_default(),
+        Type::Array(_) => "[T]".to_string(),
+        _ => "Self".to_string(),
+    }
 }
 
 /// Visibility of a declaration.
@@ -176,6 +221,9 @@ pub struct FunctionSig {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// A required trait method's attributes (6.3); an `extern` block's
+    /// functions, which share this node, keep it empty.
+    pub attrs: Vec<Attribute>,
     pub is_async: bool,
     pub name: Spanned<String>,
     pub generics: Vec<crate::ty::TypeParam>,

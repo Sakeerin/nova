@@ -1,0 +1,22 @@
+// Attributes before an impl's methods and consts and a trait's required
+// and provided methods, among their docs, before `pub` (6.3).
+pub record Counter { n: Int }
+
+impl Counter {
+    /// Bumps it.
+    @deprecated("use `bump` instead")
+    /// Twice.
+    pub fn incr(self) -> Counter { Counter { n: self.n + 1 } }
+    @x
+    pub async fn later(self) -> Int { self.n }
+    @deprecated("use `MAX` instead")
+    const BIG: Int = 1
+}
+
+pub trait Shape {
+    /// The area.
+    @deprecated("use `size` instead")
+    fn area(self) -> Float
+    @deprecated(r"use `name` instead") @y
+    fn label(self) -> String { "shape" }
+}

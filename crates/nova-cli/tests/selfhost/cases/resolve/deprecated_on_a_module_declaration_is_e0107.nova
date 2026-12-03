@@ -1,0 +1,5 @@
+// `@deprecated` cannot go on a module declaration: E0107, rule 1 (6.3).
+@deprecated("use another")
+module nowhere
+
+fn main() {}

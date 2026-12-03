@@ -3617,12 +3617,13 @@ const WASM_NAME_COUNT: usize = 20;
 const PACKAGE_NAME_SEEDS: [u64; 3] = [321, 322, 323];
 const PACKAGE_NAME_COUNT: usize = 30;
 
-/// The resolver's 11 codes (spec §2). `check` gives a loose native program
-/// 8 of them; E0084 and E0085 are a `@test` function's, which only test
-/// mode keeps, and E0090 is the WASM target's (decision 8).
-const RESOLVER_CODES: [&str; 11] = [
+/// The resolver's 12 codes (spec §2; E0107 from 6.3). `check` gives a
+/// loose native program 9 of them; E0084 and E0085 are a `@test`
+/// function's, which only test mode keeps, and E0090 is the WASM target's
+/// (decision 8).
+const RESOLVER_CODES: [&str; 12] = [
     "E0001", "E0002", "E0082", "E0083", "E0084", "E0085", "E0089", "E0090", "E0092", "E0102",
-    "E0900",
+    "E0107", "E0900",
 ];
 const TEST_MODE_CODES: [&str; 2] = ["E0084", "E0085"];
 const WASM_CODES: [&str; 1] = ["E0090"];
@@ -3836,7 +3837,7 @@ fn parts_of(dump: &str) -> Vec<&str> {
 /// target. A package's input reaches the resolver, or the loader stops it
 /// with E0004 or a noted E0001, and E0004 names its entry on more than one
 /// line of a manifest, as the forms place it. Among
-/// them every one of the resolver's 11 codes, E0004 and E0001's two notes
+/// them every one of the resolver's 12 codes, E0004 and E0001's two notes
 /// occur twice or more; E0084 and E0085 only under test mode, E0090 only
 /// for the WASM target. The loose inputs of every seed are written to
 /// `names/<seed>/` and the WASM ones to `wasm-names/<seed>/`, each set

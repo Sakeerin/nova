@@ -42,6 +42,7 @@ Some(
                             Required(
                                 FunctionSig {
                                     docs: [],
+                                    attrs: [],
                                     is_async: false,
                                     name: Spanned {
                                         value: "next",

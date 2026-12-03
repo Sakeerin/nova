@@ -9,9 +9,9 @@ use nova_ast::{
         AssignOp, BinOp, Expr, FieldInit, Literal, MatchArm, StringPart, UnOp, ViewArg, ViewNode,
     },
     item::{
-        AssocTypeBinding, Attribute, ConstDecl, ExternBlock, ExternItem, Function, FunctionSig,
-        ImplBlock, Import, ImportKind, Module, Param, Record, RecordField, TraitDecl, TraitItem,
-        TypeDecl, TypeDef, Variant, Visibility, WhereBound,
+        AssocTypeBinding, AttrArg, Attribute, ConstDecl, ExternBlock, ExternItem, Function,
+        FunctionSig, ImplBlock, Import, ImportKind, Module, Param, Record, RecordField, TraitDecl,
+        TraitItem, TypeDecl, TypeDef, Variant, Visibility, WhereBound,
     },
     pattern::{FieldPat, Pattern},
     ty::{Type, TypeParam},
@@ -26,6 +26,25 @@ use crate::{ParseError, MAX_DEPTH};
 /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
 const MISPLACED_DOC: &str =
     "a doc comment must come right before an item, a field or a variant; use `//` for a plain comment";
+
+/// P0001 at the first `${` of an attribute's string argument (6.3): an
+/// argument is a literal, and the AST holds no expression there.
+const ATTR_STRING_INTERPOLATES: &str =
+    "an attribute's string cannot interpolate; write the note as plain text";
+
+/// P0001 at the first `@` of attributes before an associated type, which
+/// no AST node lets hold one (6.3).
+const ATTR_ON_ASSOC_TYPE: &str = "an attribute cannot go on an associated type";
+
+/// What [`Parser::parse_attr_arg`] found.
+enum AttrArgParse {
+    /// An argument.
+    Arg(AttrArg),
+    /// A string that interpolates, reported and skipped.
+    Interpolated,
+    /// No argument: reported, and the list ends.
+    Missing,
+}
 
 // ---------------------------------------------------------------------------
 // Parser state
@@ -529,7 +548,8 @@ impl<'a> Parser<'a> {
             ))
     }
 
-    /// A top-level item's docs and `@attributes`, which may be interleaved.
+    /// An item's or a member's docs and `@attributes`, which may be
+    /// interleaved.
     fn parse_item_prefix(&mut self) -> (Vec<Spanned<String>>, Vec<Attribute>) {
         let mut docs = Vec::new();
         let mut attrs = Vec::new();
@@ -541,6 +561,19 @@ impl<'a> Parser<'a> {
             attrs.extend(self.parse_attributes());
         }
         (docs, attrs)
+    }
+
+    /// P0001 at the first `@` of `attrs`, which are before an associated
+    /// type, a trait's or an impl's: no AST node lets one hold them, and
+    /// an attribute is never dropped silently (ADR 0008). The member is
+    /// then parsed as usual.
+    fn attrs_on_assoc_type(&mut self, attrs: &[Attribute]) {
+        if let Some(first) = attrs.first() {
+            self.errors.push(ParseError::Custom {
+                message: ATTR_ON_ASSOC_TYPE.into(),
+                span: first.span,
+            });
+        }
     }
 }
 
@@ -659,30 +692,112 @@ impl<'a> Parser<'a> {
         while self.peek() == &Token::At {
             let start = self.peek_span();
             self.advance();
-            let Some(name) = self.parse_ident("in attribute name") else {
+            let Some(name) = self.parse_ident("attribute name") else {
                 break;
             };
             let mut args = Vec::new();
             if self.peek() == &Token::LParen {
                 self.advance();
                 while self.peek() != &Token::RParen && !self.is_at_end() {
-                    let Some(arg) = self.parse_ident("in attribute arguments") else {
-                        break;
-                    };
-                    args.push(arg);
+                    match self.parse_attr_arg() {
+                        AttrArgParse::Arg(arg) => args.push(arg),
+                        AttrArgParse::Interpolated => {}
+                        AttrArgParse::Missing => break,
+                    }
                     if self.peek() == &Token::Comma {
                         self.advance();
                     } else {
                         break;
                     }
                 }
-                self.expect(&Token::RParen, "in attribute arguments");
+                self.expect(&Token::RParen, "attribute arguments");
             }
             let span = start; // widen only if the file has a span-join helper;
                               // there is no `prev_span` in grammar.rs.
             attrs.push(Attribute { name, args, span });
         }
         attrs
+    }
+
+    /// One attribute argument: an identifier, or a plain or raw string
+    /// with no `${…}` (6.3). A string that interpolates is P0001 at its
+    /// first `${`, skipped to its end; anything else is P0001 too.
+    fn parse_attr_arg(&mut self) -> AttrArgParse {
+        let start = self.peek_span();
+        match self.peek().clone() {
+            Token::Ident(_) | Token::SelfLower | Token::SelfUpper => {
+                match self.parse_ident("attribute arguments") {
+                    Some(name) => AttrArgParse::Arg(AttrArg::Ident(name)),
+                    None => AttrArgParse::Missing,
+                }
+            }
+            Token::RawStr(text) => {
+                self.advance();
+                AttrArgParse::Arg(AttrArg::Str(Spanned::new(text, start)))
+            }
+            Token::StrStart => {
+                self.advance();
+                let mut text = String::new();
+                let mut interpolated = false;
+                // Strings nest inside an interpolation: the string ends at
+                // the `StrEnd` that closes its own `StrStart`.
+                let mut depth = 1usize;
+                loop {
+                    let span = self.peek_span();
+                    match self.peek().clone() {
+                        Token::StrEnd => {
+                            self.advance();
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        Token::StrStart => {
+                            self.advance();
+                            depth += 1;
+                        }
+                        Token::StrPart(part) => {
+                            self.advance();
+                            if depth == 1 {
+                                text.push_str(&part);
+                            }
+                        }
+                        Token::InterpOpen if !interpolated => {
+                            self.errors.push(ParseError::Custom {
+                                message: ATTR_STRING_INTERPOLATES.into(),
+                                span,
+                            });
+                            interpolated = true;
+                            self.advance();
+                        }
+                        Token::Eof => {
+                            self.errors.push(ParseError::UnexpectedEof { span });
+                            break;
+                        }
+                        _ => {
+                            self.advance();
+                        }
+                    }
+                }
+                if interpolated {
+                    return AttrArgParse::Interpolated;
+                }
+                let end = self
+                    .tokens
+                    .get(self.pos.saturating_sub(1))
+                    .map(|s| s.span)
+                    .unwrap_or(start);
+                AttrArgParse::Arg(AttrArg::Str(Spanned::new(text, start.merge(end))))
+            }
+            _ => {
+                self.errors.push(ParseError::Expected {
+                    expected: "identifier or string (in attribute arguments)".into(),
+                    found: self.peek().description().to_owned(),
+                    span: start,
+                });
+                AttrArgParse::Missing
+            }
+        }
     }
 
     fn try_parse_item(&mut self) -> Option<Spanned<Item>> {
@@ -878,6 +993,7 @@ impl<'a> Parser<'a> {
         let where_clause = self.parse_where_clause_opt();
         Some(FunctionSig {
             docs: Vec::new(),
+            attrs: Vec::new(),
             is_async,
             name,
             generics,
@@ -1112,10 +1228,15 @@ impl<'a> Parser<'a> {
         self.expect(&Token::LBrace, "trait body")?;
         let mut items = Vec::new();
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let docs = self.take_docs();
+            // Docs and attributes, interleaved, as before an item (6.3).
+            let (docs, attrs) = self.parse_item_prefix();
             if self.check(&Token::RBrace) || self.is_at_end() {
                 if let Some(first) = docs.first() {
                     self.misplaced_doc(first.span);
+                } else if !attrs.is_empty() {
+                    // Attributes with no member after them: the error a
+                    // member that is not one gets here, never a silent drop.
+                    let _ = self.expect(&Token::Fn, "function signature");
                 }
                 continue;
             }
@@ -1126,6 +1247,7 @@ impl<'a> Parser<'a> {
             // falls into `sync_to_stmt_boundary()`, producing a spurious
             // parse error even though this arm exists.
             if self.eat(&Token::Type).is_some() {
+                self.attrs_on_assoc_type(&attrs);
                 if let Some(name) = self.parse_ident("associated type name") {
                     let bounds = if self.eat(&Token::Colon).is_some() {
                         self.parse_trait_bounds()
@@ -1152,12 +1274,14 @@ impl<'a> Parser<'a> {
                     let func_vis = Visibility::Private;
                     if let Some(mut func) = self.parse_function(func_vis) {
                         func.docs = docs;
+                        func.attrs = attrs;
                         items.push(TraitItem::Provided(func));
                     }
                 } else {
                     // Required method — expect semicolon.
                     self.eat(&Token::Semicolon);
                     sig.docs = docs;
+                    sig.attrs = attrs;
                     items.push(TraitItem::Required(sig));
                 }
             } else {
@@ -1209,10 +1333,21 @@ impl<'a> Parser<'a> {
         // `sync_to_item_boundary` nor `sync_to_stmt_boundary` provides it —
         // both stop *at* their boundary token without consuming it.
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let docs = self.take_docs();
+            // Docs and attributes, interleaved, as before an item (6.3).
+            let (docs, attrs) = self.parse_item_prefix();
             if self.check(&Token::RBrace) || self.is_at_end() {
                 if let Some(first) = docs.first() {
                     self.misplaced_doc(first.span);
+                } else if !attrs.is_empty() {
+                    // Attributes with no member after them: the error the
+                    // fallthrough arm below gives, without consuming the
+                    // `}` that closes the impl.
+                    let span = self.peek_span();
+                    self.errors.push(ParseError::Expected {
+                        expected: "fn or const inside impl".into(),
+                        found: self.peek().description().to_owned(),
+                        span,
+                    });
                 }
                 continue;
             }
@@ -1224,6 +1359,7 @@ impl<'a> Parser<'a> {
                 Token::Fn | Token::Async => {
                     if let Some(mut f) = self.parse_function(vis) {
                         f.docs = docs;
+                        f.attrs = attrs;
                         functions.push(f);
                     } else {
                         self.sync_to_item_boundary();
@@ -1236,6 +1372,7 @@ impl<'a> Parser<'a> {
                 // irrelevant.
                 Token::Type => {
                     self.advance();
+                    self.attrs_on_assoc_type(&attrs);
                     if vis != Visibility::Private {
                         // `ast::AssocTypeBinding` has no `vis` field on
                         // purpose (see its doc comment), so a `pub` here would
@@ -1265,6 +1402,7 @@ impl<'a> Parser<'a> {
                     self.advance();
                     if let Some(mut c) = self.parse_const_decl(vis) {
                         c.docs = docs;
+                        c.attrs = attrs;
                         consts.push(c);
                     } else {
                         self.sync_to_stmt_boundary();

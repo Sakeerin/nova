@@ -1,0 +1,35 @@
+// A well-formed `@deprecated` on every target it goes on: no diagnostic
+// (6.3).
+@deprecated("use `new_add` instead")
+pub fn old_add(a: Int, b: Int) -> Int { a + b }
+
+@deprecated(r#"use "Pair" instead"#)
+pub record Point { x: Int, y: Int }
+
+@deprecated("use `Hue` instead")
+pub type Shade = | Red | Blue
+
+@deprecated("use `Measure` instead")
+pub trait Shape {
+    @deprecated("use `size` instead")
+    fn area(self) -> Int
+    @deprecated("use `name` instead")
+    fn label(self) -> String { "shape" }
+}
+
+@deprecated("use `LIMIT` instead")
+pub const MAX: Int = 10
+
+impl Point {
+    @deprecated("use `at` instead")
+    pub fn origin() -> Point { Point { x: 0, y: 0 } }
+    @deprecated("use `shifted` instead")
+    pub fn moved(self) -> Point { self }
+}
+
+impl [Int] {
+    @deprecated("use `sum` instead")
+    pub fn total(self) -> Int { 0 }
+}
+
+fn main() {}

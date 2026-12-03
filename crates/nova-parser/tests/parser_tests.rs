@@ -1,4 +1,4 @@
-use nova_ast::item::{ExternItem, TraitItem, TypeDef};
+use nova_ast::item::{AttrArg, Attribute, ExternItem, TraitItem, TypeDef};
 use nova_ast::{File, Item, Stmt, Visibility};
 use nova_diagnostics::FileDb;
 use nova_diagnostics::Spanned;
@@ -126,7 +126,7 @@ fn an_attribute_with_arguments_parses() {
         panic!("not a fn")
     };
     assert_eq!(f.attrs[0].args.len(), 1);
-    assert_eq!(f.attrs[0].args[0].value, "should_panic");
+    assert_eq!(ident(&f.attrs[0].args[0]), "should_panic");
 }
 
 #[test]
@@ -147,8 +147,8 @@ fn multiple_arguments_and_multiple_attributes_parse() {
     // argument onto the front instead of the back) would silently reverse
     // `@derive(Copy, Clone)` into `args = [Clone, Copy]` and nothing above
     // would catch it.
-    assert_eq!(f.attrs[0].args[0].value, "Copy");
-    assert_eq!(f.attrs[0].args[1].value, "Clone");
+    assert_eq!(ident(&f.attrs[0].args[0]), "Copy");
+    assert_eq!(ident(&f.attrs[0].args[1]), "Clone");
     assert_eq!(f.attrs[1].name.value, "test");
 }
 
@@ -183,6 +183,237 @@ fn a_bare_at_sign_is_a_parse_error_and_does_not_hang() {
     // broke it, so assert termination, not just the error.
     let (_file, errs) = parse_str("@\nfn main() { }\n");
     assert!(!errs.is_empty(), "expected a parse error for a bare `@`");
+}
+
+/// An identifier argument's name; panics on a string.
+fn ident(arg: &AttrArg) -> &str {
+    match arg {
+        AttrArg::Ident(name) => &name.value,
+        AttrArg::Str(_) => panic!("a string, not an identifier"),
+    }
+}
+
+/// A string argument's text and the source its span covers; panics on an
+/// identifier.
+fn string<'a>(arg: &'a AttrArg, source: &'a str) -> (&'a str, &'a str) {
+    match arg {
+        AttrArg::Str(text) => (
+            &text.value,
+            &source[text.span.start as usize..text.span.end as usize],
+        ),
+        AttrArg::Ident(_) => panic!("an identifier, not a string"),
+    }
+}
+
+/// The parse errors' words.
+fn words(errs: &[ParseError]) -> Vec<String> {
+    errs.iter().map(|e| e.to_string()).collect()
+}
+
+/// A string argument (6.3): its text with escapes read, its span over
+/// its quotes; a raw string whole; an identifier and a string together.
+#[test]
+fn an_attribute_takes_a_string_a_raw_string_and_an_identifier() {
+    let src = "@deprecated(\"use \\\"g\\\" instead\")\nfn f() { }\n";
+    let (file, errs) = parse_str(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let Item::Function(f) = &file.items[0].value else {
+        panic!("not a fn")
+    };
+    assert_eq!(f.attrs[0].name.value, "deprecated");
+    assert_eq!(
+        string(&f.attrs[0].args[0], src),
+        ("use \"g\" instead", "\"use \\\"g\\\" instead\"")
+    );
+
+    let src = "@deprecated(r#\"say \"h\"\"#)\nfn f() { }\n";
+    let (file, errs) = parse_str(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let Item::Function(f) = &file.items[0].value else {
+        panic!("not a fn")
+    };
+    assert_eq!(
+        string(&f.attrs[0].args[0], src),
+        ("say \"h\"", "r#\"say \"h\"\"#")
+    );
+
+    let src = "@x(a, \"b\", \"\")\nfn f() { }\n";
+    let (file, errs) = parse_str(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let Item::Function(f) = &file.items[0].value else {
+        panic!("not a fn")
+    };
+    let args = &f.attrs[0].args;
+    assert_eq!(args.len(), 3);
+    assert_eq!(ident(&args[0]), "a");
+    assert_eq!(string(&args[1], src), ("b", "\"b\""));
+    assert_eq!(string(&args[2], src), ("", "\"\""));
+}
+
+/// An attribute's string cannot interpolate: P0001 at its first `${`,
+/// the string skipped to its end, a string inside the hole included, and
+/// the rest parsed (6.3).
+#[test]
+fn an_attribute_string_that_interpolates_is_a_parse_error() {
+    let src = "@deprecated(\"use ${\"a\"} and ${b}\", x)\nfn f() { }\nfn g() { }\n";
+    let (file, errs) = parse_str(src);
+    assert_eq!(
+        words(&errs),
+        ["an attribute's string cannot interpolate; write the note as plain text"]
+    );
+    assert_eq!(errs[0].code(), "P0001");
+    assert_eq!(&src[errs[0].span().start as usize..][..2], "${");
+    assert_eq!(file.items.len(), 2);
+    let Item::Function(f) = &file.items[0].value else {
+        panic!("not a fn")
+    };
+    let args = &f.attrs[0].args;
+    assert_eq!(args.len(), 1, "the interpolated string is left out");
+    assert_eq!(ident(&args[0]), "x");
+}
+
+/// Any other token where an argument goes: P0001 in the new words, the
+/// doubled "in" gone.
+#[test]
+fn an_attribute_argument_that_is_neither_is_a_parse_error() {
+    let (_, errs) = parse_str("@deprecated(1)\nfn f() { }\n");
+    assert_eq!(
+        words(&errs)[0],
+        "expected identifier or string (in attribute arguments), found integer literal"
+    );
+    assert_eq!(errs[0].code(), "P0001");
+}
+
+/// An attribute with no name, and arguments with no `)`: P0001 in words
+/// that say "in" once, as every other context's do (6.3).
+#[test]
+fn an_attributes_missing_name_and_missing_paren_say_in_once() {
+    let (file, errs) = parse_str("@\nfn main() { }\n");
+    assert_eq!(
+        words(&errs),
+        ["expected identifier (in attribute name), found `fn`"]
+    );
+    assert_eq!(errs[0].code(), "P0001");
+    assert_eq!(file.items.len(), 1);
+    let (file, errs) = parse_str("@x(a\nfn main() { }\n");
+    assert_eq!(
+        words(&errs),
+        ["expected `)` (in attribute arguments), found `fn`"]
+    );
+    assert_eq!(errs[0].code(), "P0001");
+    let Item::Function(f) = &file.items[0].value else {
+        panic!("not a fn")
+    };
+    assert_eq!(ident(&f.attrs[0].args[0]), "a");
+}
+
+/// The attributes of a member's AST node, by the member's name.
+fn member_attrs<'f>(file: &'f File, name: &str) -> &'f [Attribute] {
+    for item in &file.items {
+        match &item.value {
+            Item::Impl(i) => {
+                if let Some(f) = i.functions.iter().find(|f| f.name.value == name) {
+                    return &f.attrs;
+                }
+                if let Some(c) = i.consts.iter().find(|c| c.name.value == name) {
+                    return &c.attrs;
+                }
+            }
+            Item::Trait(t) => {
+                for ti in &t.items {
+                    match ti {
+                        TraitItem::Required(s) if s.name.value == name => return &s.attrs,
+                        TraitItem::Provided(f) if f.name.value == name => return &f.attrs,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("no member `{name}`")
+}
+
+/// Attributes go before a method, an `async` method and an impl's const,
+/// and before a trait's required and provided method, interleaved with
+/// docs, before `pub` (6.3).
+#[test]
+fn attributes_go_before_an_impls_and_a_traits_members() {
+    let src = "impl R {\n    /// One.\n    @deprecated(\"a\")\n    /// Two.\n    pub fn m(self) { }\n    @x\n    pub async fn n(self) { }\n    @deprecated(\"c\")\n    const C: Int = 1\n}\ntrait T {\n    /// Req.\n    @deprecated(\"r\")\n    fn req(self) -> Int\n    @deprecated(\"p\") @y\n    fn prov(self) -> Int { 1 }\n}\n";
+    let (file, errs) = parse_str(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let Item::Impl(i) = &file.items[0].value else {
+        panic!("not an impl")
+    };
+    assert_eq!(i.functions[0].docs.len(), 2);
+    assert_eq!(i.functions[0].vis, Visibility::Pub);
+    assert!(i.functions[1].is_async);
+    for (member, names) in [
+        ("m", &["deprecated"][..]),
+        ("n", &["x"][..]),
+        ("C", &["deprecated"][..]),
+        ("req", &["deprecated"][..]),
+        ("prov", &["deprecated", "y"][..]),
+    ] {
+        let got: Vec<&str> = member_attrs(&file, member)
+            .iter()
+            .map(|a| a.name.value.as_str())
+            .collect();
+        assert_eq!(got, names, "{member}");
+    }
+    let Item::Trait(t) = &file.items[1].value else {
+        panic!("not a trait")
+    };
+    let TraitItem::Required(req) = &t.items[0] else {
+        panic!("not required")
+    };
+    assert_eq!(req.docs.len(), 1);
+    assert_eq!(nova_ast::deprecation(&req.attrs), Some("r"));
+}
+
+/// An attribute before an associated type, a trait's or an impl's, is
+/// P0001 at its first `@`, and the member parses as usual (6.3).
+#[test]
+fn an_attribute_before_an_associated_type_is_a_parse_error() {
+    let src = "trait T {\n    @deprecated(\"x\") @y\n    type Item\n}\nimpl T for R {\n    @z\n    type Item = Int\n}\n";
+    let (file, errs) = parse_str(src);
+    assert_eq!(
+        words(&errs),
+        [
+            "an attribute cannot go on an associated type",
+            "an attribute cannot go on an associated type"
+        ]
+    );
+    assert!(errs.iter().all(|e| e.code() == "P0001"));
+    assert_eq!(&src[errs[0].span().start as usize..][..12], "@deprecated(");
+    assert_eq!(&src[errs[1].span().start as usize..][..2], "@z");
+    let Item::Trait(t) = &file.items[0].value else {
+        panic!("not a trait")
+    };
+    assert!(matches!(&t.items[0], TraitItem::AssocType { name, .. } if name.value == "Item"));
+    let Item::Impl(i) = &file.items[1].value else {
+        panic!("not an impl")
+    };
+    assert_eq!(i.assoc_types[0].name.value, "Item");
+}
+
+/// An attribute before a field or a variant stays a parse error, and
+/// attributes with no member after them are never dropped silently.
+#[test]
+fn an_attribute_before_a_field_or_a_body_end_is_a_parse_error() {
+    let (_, errs) = parse_str("record R {\n    @deprecated(\"x\")\n    n: Int\n}\n");
+    assert!(!errs.is_empty());
+    assert!(errs.iter().all(|e| e.code() == "P0001"));
+    let (_, errs) = parse_str("impl R {\n    @deprecated(\"x\")\n}\nfn main() { }\n");
+    assert_eq!(
+        words(&errs),
+        ["expected fn or const inside impl, found `}`"]
+    );
+    let (_, errs) = parse_str("trait T {\n    @deprecated(\"x\")\n}\nfn main() { }\n");
+    assert_eq!(
+        words(&errs),
+        ["expected `fn` (in function signature), found `}`"]
+    );
 }
 
 #[test]

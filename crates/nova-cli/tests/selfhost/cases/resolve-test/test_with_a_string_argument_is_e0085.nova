@@ -1,0 +1,9 @@
+// `@test` with a string argument: E0085, the argument in its quotes, with
+// no fix (6.3).
+@test("should_panic")
+fn t() {}
+
+@test(should_panc, r"x")
+fn u() {}
+
+fn main() {}

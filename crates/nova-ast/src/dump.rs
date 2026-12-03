@@ -46,9 +46,9 @@ use nova_diagnostics::{Span, Spanned};
 
 use crate::expr::{Expr, FieldInit, Literal, MatchArm, StringPart, ViewArg, ViewNode};
 use crate::item::{
-    AssocTypeBinding, Attribute, ConstDecl, ExternBlock, ExternItem, Function, FunctionSig,
-    ImplBlock, Import, ImportKind, Module, Param, Record, RecordField, TraitDecl, TraitItem,
-    TypeDecl, TypeDef, Variant, WhereBound,
+    AssocTypeBinding, AttrArg, Attribute, ConstDecl, ExternBlock, ExternItem, Function,
+    FunctionSig, ImplBlock, Import, ImportKind, Module, Param, Record, RecordField, TraitDecl,
+    TraitItem, TypeDecl, TypeDef, Variant, WhereBound,
 };
 use crate::pattern::{FieldPat, Pattern};
 use crate::ty::{Type, TypeParam};
@@ -61,7 +61,8 @@ use crate::{Block, File, Item, Path, Stmt};
 /// `bool` field's two values and `children=`'s two, after their node's
 /// kind, as `(Kind key=value`. Every struct, enum variant and `bool` field
 /// of the tree is here: `every_declared_form_is_listed` reads them from
-/// this crate's sources and fails until a new one is listed.
+/// this crate's sources and fails until a new one is listed. An
+/// attribute's argument has no kind: a name, or `Str:` (6.3).
 pub const KINDS: &[&str] = &[
     // The 24 structs (`Attribute` is `Attr`, `NewlineSplit` is `Split`),
     // and the `///` lines.
@@ -404,7 +405,13 @@ impl Dump {
             self.name(&attr.name);
             for arg in &attr.args {
                 self.out.push(' ');
-                self.name(arg);
+                match arg {
+                    AttrArg::Ident(name) => self.name(name),
+                    AttrArg::Str(text) => {
+                        self.out.push_str("Str:");
+                        self.name(text);
+                    }
+                }
             }
             self.close();
         }
@@ -506,6 +513,7 @@ impl Dump {
         self.name_field("name", &f.name);
         let depth = depth + 1;
         self.docs(depth, &f.docs);
+        self.attrs(depth, &f.attrs);
         self.generics(depth, &f.generics);
         self.params(depth, &f.params);
         if let Some(t) = &f.return_ty {
@@ -1171,7 +1179,7 @@ mod tests {
             docs: vec![sp(" Adds.".to_string(), 0, 9)],
             attrs: vec![Attribute {
                 name: name("test", 11),
-                args: vec![name("should_panic", 16)],
+                args: vec![AttrArg::Ident(name("should_panic", 16))],
                 span: Span::new(10, 11, FileId::DUMMY),
             }],
             vis: Visibility::Pub,
@@ -1214,6 +1222,117 @@ mod tests {
 
     /// Every entry of [`KINDS`] is a kind, a field-less value, a literal's
     /// prefix or a kind and a value, and none is there twice.
+    /// An attribute's string argument prints as `Str:`, its quoted text
+    /// and its span, after the attribute's name; a `FunctionSig` prints its
+    /// attributes after its docs, as a `Function` does (6.3).
+    #[test]
+    fn a_string_argument_and_a_signatures_attributes() {
+        let attr = |args: Vec<AttrArg>| Attribute {
+            name: name("deprecated", 1),
+            args,
+            span: Span::new(0, 1, FileId::DUMMY),
+        };
+        let sig = FunctionSig {
+            docs: vec![sp(" Old.".to_string(), 30, 38)],
+            attrs: vec![
+                attr(vec![AttrArg::Str(sp("use \"g\"".into(), 12, 23))]),
+                attr(vec![
+                    AttrArg::Ident(name("soon", 12)),
+                    AttrArg::Str(sp(String::new(), 18, 20)),
+                ]),
+            ],
+            is_async: false,
+            name: name("f", 42),
+            generics: Vec::new(),
+            params: Vec::new(),
+            return_ty: None,
+            where_clause: Vec::new(),
+        };
+        let t = TraitDecl {
+            docs: Vec::new(),
+            attrs: Vec::new(),
+            vis: Visibility::Pub,
+            name: name("T", 50),
+            generics: Vec::new(),
+            supertraits: Vec::new(),
+            where_clause: Vec::new(),
+            items: vec![TraitItem::Required(sig)],
+        };
+        let file = File {
+            items: vec![sp(Item::Trait(t), 0, 60)],
+            newline_splits: Vec::new(),
+        };
+        assert_eq!(
+            dump_file(&file),
+            "(File\n\
+             \x20 (Item.Trait 0..60\n\
+             \x20   (TraitDecl vis=Pub name=\"T\"@50..51\n\
+             \x20     (TraitItem.Required\n\
+             \x20       (FunctionSig is_async=false name=\"f\"@42..43\n\
+             \x20         (Doc 30..38 \" Old.\")\n\
+             \x20         (Attr 0..1 \"deprecated\"@1..11 Str:\"use \\x22g\\x22\"@12..23)\n\
+             \x20         (Attr 0..1 \"deprecated\"@1..11 \"soon\"@12..16 Str:\"\"@18..20))))))\n"
+        );
+    }
+
+    /// The note of the first `@deprecated` whose one argument is a
+    /// string; none for another attribute, a bare one, an identifier or
+    /// two arguments (6.3).
+    #[test]
+    fn deprecation_reads_the_first_well_formed_note() {
+        let attr = |n: &str, args: Vec<AttrArg>| Attribute {
+            name: name(n, 1),
+            args,
+            span: Span::new(0, 1, FileId::DUMMY),
+        };
+        let s = |t: &str| AttrArg::Str(sp(t.to_string(), 0, 1));
+        let i = |t: &str| AttrArg::Ident(name(t, 0));
+        assert_eq!(crate::deprecation(&[]), None);
+        assert_eq!(
+            crate::deprecation(&[
+                attr("test", vec![s("no")]),
+                attr("deprecated", vec![]),
+                attr("deprecated", vec![i("soon")]),
+                attr("deprecated", vec![s("a"), s("b")]),
+                attr("deprecated", vec![s("use g")]),
+                attr("deprecated", vec![s("later")]),
+            ]),
+            Some("use g")
+        );
+        assert_eq!(
+            crate::deprecation(&[attr("deprecated", vec![s("")])]),
+            Some("")
+        );
+    }
+
+    /// An inherent impl's self type in E0106's and E0107's `Type::name`.
+    #[test]
+    fn an_impls_type_name_is_its_last_segment_or_an_arrays() {
+        let path = |segs: &[&str], args: Vec<Spanned<Type>>| Type::Path {
+            path: Path {
+                segments: segs.iter().map(|s| name(s, 0)).collect(),
+            },
+            args,
+        };
+        let int = sp(path(&["Int"], Vec::new()), 0, 3);
+        assert_eq!(
+            crate::impl_type_name(&path(&["Counter"], Vec::new())),
+            "Counter"
+        );
+        assert_eq!(
+            crate::impl_type_name(&path(&["a", "Box"], vec![int.clone()])),
+            "Box"
+        );
+        assert_eq!(
+            crate::impl_type_name(&Type::Array(Box::new(int.clone()))),
+            "[T]"
+        );
+        assert_eq!(
+            crate::impl_type_name(&Type::Tuple(vec![int.clone(), int])),
+            "Self"
+        );
+    }
+
     #[test]
     fn the_kinds_are_well_formed_and_distinct() {
         let mut seen = std::collections::HashSet::new();
@@ -1310,6 +1429,11 @@ mod tests {
                     };
                     forms.insert(format!("({kind}"));
                     field_forms(&mut forms, kind, fields);
+                }
+                // An attribute's argument prints as a name, or as `Str:`,
+                // its quoted text and its span (6.3): no kind of its own.
+                Decl::Enum(_) if name == "AttrArg" => {
+                    forms.insert("Str:".to_string());
                 }
                 Decl::Enum(variants) if name == "Literal" => {
                     for (v, _, _) in variants {

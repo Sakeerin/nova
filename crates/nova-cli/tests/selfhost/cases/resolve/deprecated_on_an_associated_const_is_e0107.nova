@@ -1,0 +1,9 @@
+// `@deprecated` cannot go on an impl's const: E0107, rule 1 (6.3).
+pub record R {}
+
+impl R {
+    @deprecated("use another")
+    pub const C: Int = 1
+}
+
+fn main() {}

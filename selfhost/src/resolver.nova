@@ -1020,10 +1020,12 @@ fn collect_item(
                 is_pub(f.vis),
                 file,
             )
-            validate_test_function(f, id, diagnostics, tests, file)
+            let marked = marked_item(f.name.value, f.vis)
+            validate_test_function(f, id, marked, diagnostics, tests, file)
         }
         ItemType(t) => {
-            validate_attrs_reject_test(t.attrs, "a type declaration", diagnostics, file)
+            let marked = marked_item(t.name.value, t.vis)
+            validate_attrs_reject_test(t.attrs, "a type declaration", marked, diagnostics, file)
             match t.def {
                 TypeDefSum(variants) => {
                     let name = t.name.value
@@ -1081,7 +1083,8 @@ fn collect_item(
             }
         }
         ItemConst(c) => {
-            validate_attrs_reject_test(c.attrs, "a const", diagnostics, file)
+            let marked = marked_item(c.name.value, c.vis)
+            validate_attrs_reject_test(c.attrs, "a const", marked, diagnostics, file)
             let name = c.name.value
             let span = c.name.span
             let id = push_def(
@@ -1101,7 +1104,8 @@ fn collect_item(
             )
         }
         ItemRecord(r) => {
-            validate_attrs_reject_test(r.attrs, "a record", diagnostics, file)
+            let marked = marked_item(r.name.value, r.vis)
+            validate_attrs_reject_test(r.attrs, "a record", marked, diagnostics, file)
             let name = r.name.value
             let span = r.name.span
             if reject_reserved_type_name(diagnostics, name, span, file) { return }
@@ -1112,7 +1116,9 @@ fn collect_item(
             insert_type(scope, exp, first_type, diagnostics, name, span, id, is_pub(r.vis), file)
         }
         ItemTrait(t) => {
-            validate_attrs_reject_test(t.attrs, "a trait", diagnostics, file)
+            let marked = marked_item(t.name.value, t.vis)
+            validate_attrs_reject_test(t.attrs, "a trait", marked, diagnostics, file)
+            validate_trait_members(t, diagnostics, file)
             let name = t.name.value
             let span = t.name.span
             let pubv = is_pub(t.vis)
@@ -1165,7 +1171,9 @@ fn collect_item(
             }
         }
         ItemImpl(i) => {
-            validate_attrs_reject_test(i.attrs, "an impl block", diagnostics, file)
+            let marked = MarkedNever("an impl block", false)
+            validate_attrs_reject_test(i.attrs, "an impl block", marked, diagnostics, file)
+            validate_impl_members(i, diagnostics, file)
             // Impls are bound into no scope.
             let self_name = type_full_name(i.ty.value)
             let mut method_index = 0
@@ -1187,7 +1195,8 @@ fn collect_item(
             }
         }
         ItemExtern(block) => {
-            validate_attrs_reject_test(block.attrs, "an extern block", diagnostics, file)
+            let marked = MarkedNever("an extern block", false)
+            validate_attrs_reject_test(block.attrs, "an extern block", marked, diagnostics, file)
             // Each declaration binds as a private value under its C name.
             let mut fn_index = 0
             for ext_item in block.items.iter() {
@@ -1222,11 +1231,13 @@ fn collect_item(
         }
         ItemImport(imp) => {
             // Otherwise pass 2's.
-            validate_attrs_reject_test(imp.attrs, "an import", diagnostics, file)
+            let marked = MarkedNever("an import", false)
+            validate_attrs_reject_test(imp.attrs, "an import", marked, diagnostics, file)
         }
         ItemModule(m) => validate_attrs_reject_test(
             m.attrs,
             "a module declaration",
+            MarkedNever("a module declaration", false),
             diagnostics,
             file,
         )
@@ -1255,7 +1266,7 @@ fn reject_reserved_type_name(
 }
 
 /// The attributes the compiler knows (`KNOWN_ATTRIBUTES`).
-const KNOWN_ATTRIBUTES: [String] = ["test"]
+const KNOWN_ATTRIBUTES: [String] = ["test", "deprecated"]
 
 /// The arguments `@test` takes (`KNOWN_TEST_ARGS`).
 const KNOWN_TEST_ARGS: [String] = ["should_panic"]
@@ -1275,13 +1286,16 @@ fn unknown_attribute(attr: Attribute, file: String) -> Diagnostic {
 }
 
 /// E0083 for a `@test` and E0082 for an unknown attribute on an item that
-/// is not a function, `kind` (`validate_attrs_reject_test`).
+/// is not a function, `kind`, and E0107 for an `@deprecated` on `marked`
+/// (`validate_attrs_reject_test`).
 fn validate_attrs_reject_test(
     attrs: Vec<Attribute>,
     kind: String,
+    marked: Marked,
     mut diagnostics: Vec<Diagnostic>,
     file: String,
 ) {
+    let mut deprecated = false
     for attr in attrs.iter() {
         if attr.name.value == "test" {
             diagnostics.push(
@@ -1293,8 +1307,197 @@ fn validate_attrs_reject_test(
                     "not a function",
                 ),
             )
+        } else if attr.name.value == "deprecated" {
+            match deprecated_misuse(attr, marked, deprecated, file) {
+                Some(d) => diagnostics.push(d)
+                None => ()
+            }
+            deprecated = true
         } else if !holds(KNOWN_ATTRIBUTES, attr.name.value) {
             diagnostics.push(unknown_attribute(attr, file))
+        }
+    }
+}
+
+/// E0107's note on an `@deprecated` that cannot go where it is (6.3).
+const DEPRECATED_GOES_ON: String = "`@deprecated` goes on a public function, record, sum type, trait or const, an inherent method, or a trait's method"
+
+/// What an `@deprecated` is on (`Marked`, 6.3): something it cannot go
+/// on, `kind` as E0083 words it and whether it is a trait impl's method;
+/// or an item or a method it goes on, its name as E0106 gives it, whether
+/// it is public, and for a trait's method, its trait.
+pub type Marked =
+    // kind, trait_impl_method
+    | MarkedNever(String, Bool)
+    // name, public, trait_name
+    | MarkedItem(String, Bool, Option<String>)
+
+/// A top-level item, or an inherent method under its E0106 name
+/// (`Marked::item`).
+fn marked_item(name: String, vis: Visibility) -> Marked { MarkedItem(name, is_pub(vis), None) }
+
+/// E0107 for an `@deprecated` on `marked`, `earlier` when one came before
+/// it there: the first of the six rules that applies
+/// (`deprecated_misuse`, 6.3).
+fn deprecated_misuse(
+    attr: Attribute,
+    marked: Marked,
+    earlier: Bool,
+    file: String,
+) -> Option<Diagnostic> {
+    let mut name = ""
+    let mut public = true
+    let mut trait_name: Option<String> = None
+    match marked {
+        MarkedNever(kind, trait_impl_method) => {
+            let mut d = error_at(
+                "E0107",
+                "`@deprecated` cannot be applied to ${kind}",
+                file,
+                attr.name.span,
+                "cannot be deprecated",
+            )
+            d.add_note(DEPRECATED_GOES_ON)
+            if trait_impl_method { d.add_note("deprecate the trait's method instead") }
+            return Some(d)
+        }
+        MarkedItem(n, p, t) => {
+            name = n
+            public = p
+            trait_name = t
+        }
+    }
+    if earlier {
+        return Some(
+            error_at(
+                "E0107",
+                "`${name}` is marked `@deprecated` twice",
+                file,
+                attr.name.span,
+                "a second `@deprecated`",
+            ),
+        )
+    }
+    if !public {
+        let whom = match trait_name {
+            Some(t) => "the trait `${t}`"
+            None => "`${name}`"
+        }
+        return Some(
+            error_at(
+                "E0107",
+                "`@deprecated` needs a public item, and ${whom} is not `pub`",
+                file,
+                attr.name.span,
+                "not public",
+            ),
+        )
+    }
+    let args = attr.args
+    if args.is_empty() {
+        let mut d = error_at(
+            "E0107",
+            "`@deprecated` needs a note saying what to use instead",
+            file,
+            attr.name.span,
+            "no note",
+        )
+        d.add_note("write `@deprecated(\"...\")`")
+        return Some(d)
+    }
+    for arg in args.iter() {
+        match arg {
+            AttrIdent(id) => return Some(
+                error_at(
+                    "E0107",
+                    "`@deprecated` takes one argument, a string",
+                    file,
+                    id.span,
+                    "not a string",
+                ),
+            )
+            AttrStr(_) => ()
+        }
+    }
+    if args.len() > 1 {
+        return Some(
+            error_at(
+                "E0107",
+                "`@deprecated` takes one argument, a string",
+                file,
+                attr_arg_span(args.at(1)),
+                "a second argument",
+            ),
+        )
+    }
+    match args.at(0) {
+        AttrStr(note) => if note.value.trim() == "" {
+            return Some(
+                error_at(
+                    "E0107",
+                    "`@deprecated`'s note is empty",
+                    file,
+                    note.span,
+                    "say what to use instead",
+                ),
+            )
+        }
+        AttrIdent(_) => ()
+    }
+    None
+}
+
+/// The attributes of a trait's methods, in source order, after the
+/// trait's own (`validate_trait_members`, 6.3); a trait's method is as
+/// public as its trait.
+fn validate_trait_members(t: TraitDecl, mut diagnostics: Vec<Diagnostic>, file: String) {
+    for item in t.items.iter() {
+        let mut attrs: Vec<Attribute> = Vec::new()
+        let mut name = ""
+        match item {
+            TraitItemRequired(sig) => {
+                attrs = sig.attrs
+                name = sig.name.value
+            }
+            TraitItemProvided(f) => {
+                attrs = f.attrs
+                name = f.name.value
+            }
+            TraitItemAssocType(_, _, _) => continue
+        }
+        let marked = MarkedItem("${t.name.value}::${name}", is_pub(t.vis), Some(t.name.value))
+        validate_attrs_reject_test(attrs, "a trait method", marked, diagnostics, file)
+    }
+}
+
+/// The attributes of an impl's methods and consts, in source order, after
+/// the impl's own (`validate_impl_members`, 6.3); an inherent method is
+/// named `Type::name` (`impl_type_name`).
+fn validate_impl_members(i: ImplBlock, mut diagnostics: Vec<Diagnostic>, file: String) {
+    // Each member by where its name starts: functions, then consts, merged.
+    let mut fi = 0
+    let mut ci = 0
+    while fi < i.functions.len() || ci < i.consts.len() {
+        let take_fn = if fi >= i.functions.len() {
+            false
+        } else if ci >= i.consts.len() {
+            true
+        } else {
+            i.functions.at(fi).name.span.start <= i.consts.at(ci).name.span.start
+        }
+        if take_fn {
+            let f = i.functions.at(fi)
+            let marked = match i.trait_ {
+                Some(_) => MarkedNever("a method of a trait impl", true)
+                None => marked_item("${impl_type_name(i.ty.value)}::${f.name.value}", f.vis)
+            }
+            validate_attrs_reject_test(f.attrs, "a method", marked, diagnostics, file)
+            fi += 1
+        } else {
+            let c = i.consts.at(ci)
+            let marked = MarkedNever("an associated const", false)
+            validate_attrs_reject_test(c.attrs, "an associated const", marked, diagnostics, file)
+            ci += 1
         }
     }
 }
@@ -1306,12 +1509,22 @@ fn validate_attrs_reject_test(
 fn validate_test_function(
     f: Function,
     def_id: Int,
+    marked: Marked,
     mut diagnostics: Vec<Diagnostic>,
     mut tests: Vec<TestFn>,
     file: String,
 ) {
     let mut collected = false
+    let mut deprecated = false
     for attr in f.attrs.iter() {
+        if attr.name.value == "deprecated" {
+            match deprecated_misuse(attr, marked, deprecated, file) {
+                Some(d) => diagnostics.push(d)
+                None => ()
+            }
+            deprecated = true
+            continue
+        }
         if attr.name.value != "test" {
             let mut d = unknown_attribute(attr, file)
             match change_to(file, attr.name, KNOWN_ATTRIBUTES) {
@@ -1324,23 +1537,33 @@ fn validate_test_function(
         let mut well_formed = true
         let mut should_panic = false
         for arg in attr.args.iter() {
-            if arg.value == "should_panic" {
-                should_panic = true
-            } else {
-                let mut d = error_at(
-                    "E0085",
-                    "unknown `@test` argument `${arg.value}`; the accepted arguments are: ${", ".join(KNOWN_TEST_ARGS)}",
-                    file,
-                    arg.span,
-                    "unknown argument",
-                )
-                match change_to(file, arg, KNOWN_TEST_ARGS) {
-                    Some(fix) => d.add_fix(fix)
-                    None => ()
+            // A string argument is shown in its quotes, with no fix (6.3).
+            let mut shown = ""
+            let mut fix: Option<Fix> = None
+            match arg {
+                AttrIdent(name) => {
+                    if name.value == "should_panic" {
+                        should_panic = true
+                        continue
+                    }
+                    shown = name.value
+                    fix = change_to(file, name, KNOWN_TEST_ARGS)
                 }
-                diagnostics.push(d)
-                well_formed = false
+                AttrStr(text) => shown = "\"${text.value}\""
             }
+            let mut d = error_at(
+                "E0085",
+                "unknown `@test` argument `${shown}`; the accepted arguments are: ${", ".join(KNOWN_TEST_ARGS)}",
+                file,
+                attr_arg_span(arg),
+                "unknown argument",
+            )
+            match fix {
+                Some(f) => d.add_fix(f)
+                None => ()
+            }
+            diagnostics.push(d)
+            well_formed = false
         }
         let violations = test_shape_violations(f)
         if !violations.is_empty() {

@@ -1,0 +1,6 @@
+// An attribute's arguments with no `)` after them: P0001, its words
+// saying "in" once, as every other context's do (6.3).
+@test(should_panic
+fn t() {}
+
+pub fn g() {}

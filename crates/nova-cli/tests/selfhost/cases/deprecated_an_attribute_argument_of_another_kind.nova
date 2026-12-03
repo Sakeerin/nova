@@ -1,0 +1,7 @@
+// An attribute's argument is an identifier or a string: anything else is
+// P0001, in words without the doubled "in" (6.3).
+@deprecated(1)
+pub fn f() {}
+
+@test(should_panic, 2.5)
+fn t() {}

@@ -1,0 +1,11 @@
+// An empty note, or one of whitespace: E0107, rule 6 (6.3).
+@deprecated("")
+pub fn f() {}
+
+@deprecated("  \t\n ")
+pub trait T {}
+
+@deprecated(r"")
+pub const C: Int = 1
+
+fn main() {}

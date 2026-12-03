@@ -197,8 +197,35 @@ pub type AssignOp =
 // item.rs
 // ---------------------------------------------------------------------------
 
-/// `@name` or `@name(arg, …)` before an item; `span` covers the `@`.
-pub record Attribute { pub name: Spanned<String>, pub args: Vec<Spanned<String>>, pub span: Span }
+/// `@name` or `@name(arg, …)` before an item or a member; `span` covers
+/// the `@`.
+pub record Attribute { pub name: Spanned<String>, pub args: Vec<AttrArg>, pub span: Span }
+
+/// One argument of an `Attribute`: a bare identifier, or a string, its
+/// text with escapes read, spanned over its quotes (6.3).
+pub type AttrArg = | AttrIdent(Spanned<String>) | AttrStr(Spanned<String>)
+
+/// The span an attribute's argument covers (`AttrArg::span`).
+pub fn attr_arg_span(arg: AttrArg) -> Span {
+    match arg {
+        AttrIdent(s) => s.span
+        AttrStr(s) => s.span
+    }
+}
+
+/// The note of the first `@deprecated` in `attrs` whose one argument is a
+/// string (`deprecation`, 6.3).
+pub fn deprecation(attrs: Vec<Attribute>) -> Option<String> {
+    for a in attrs.iter() {
+        if a.name.value == "deprecated" && a.args.len() == 1 {
+            match a.args.at(0) {
+                AttrStr(note) => return Some(note.value)
+                AttrIdent(_) => ()
+            }
+        }
+    }
+    None
+}
 
 /// An item's visibility.
 pub type Visibility = | VisibilityPub | VisibilityPrivate
@@ -281,9 +308,11 @@ pub type TraitItem =
     // docs, name, bounds
     | TraitItemAssocType(Vec<Spanned<String>>, Spanned<String>, Vec<Spanned<Path>>)
 
-/// A function's signature, without a body.
+/// A function's signature, without a body; an `extern` block's
+/// functions keep `attrs` empty.
 pub record FunctionSig {
     pub docs: Vec<Spanned<String>>,
+    pub attrs: Vec<Attribute>,
     pub is_async: Bool,
     pub name: Spanned<String>,
     pub generics: Vec<TypeParam>,
@@ -398,6 +427,17 @@ pub type Type =
     | TypeFn(Vec<Spanned<Type>>, Spanned<Type>)
     | TypeOptional(Spanned<Type>)
     | TypeInfer
+
+/// How E0106 and E0107 name an inherent impl's self type before a
+/// method's `::name` (`impl_type_name`, 6.3): its last path segment
+/// without arguments, `[T]` for an array, `Self` for any other.
+pub fn impl_type_name(ty: Type) -> String {
+    match ty {
+        TypePath(path, _) => if path.segments.is_empty() { "" } else { path.segments.last().value }
+        TypeArray(_) => "[T]"
+        _ => "Self"
+    }
+}
 
 /// A type parameter and its bounds.
 pub record TypeParam { pub name: Spanned<String>, pub bounds: Vec<Spanned<Path>> }

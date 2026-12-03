@@ -3,9 +3,9 @@
 //! "Items").
 
 use nova_ast::item::{
-    AssocTypeBinding, Attribute, ConstDecl, ExternBlock, ExternItem, Function, FunctionSig,
-    ImplBlock, Import, ImportKind, Param, Record, RecordField, TraitDecl, TraitItem, TypeDecl,
-    TypeDef, Variant, Visibility, WhereBound,
+    AssocTypeBinding, AttrArg, Attribute, ConstDecl, ExternBlock, ExternItem, Function,
+    FunctionSig, ImplBlock, Import, ImportKind, Param, Record, RecordField, TraitDecl, TraitItem,
+    TypeDecl, TypeDef, Variant, Visibility, WhereBound,
 };
 use nova_ast::ty::{Type, TypeParam};
 use nova_ast::Item;
@@ -69,15 +69,24 @@ impl<'s, 't> Printer<'s, 't> {
         ])
     }
 
-    /// Attributes, one per line.
+    /// Attributes, one per line: an identifier argument by its name, a
+    /// string as its source text, escapes and a raw string as written
+    /// (6.3), as literals print.
     fn attrs(&self, attrs: &[Attribute]) -> Doc {
         let mut parts = Vec::new();
         for a in attrs {
             let args = if a.args.is_empty() {
                 String::new()
             } else {
-                let names: Vec<&str> = a.args.iter().map(|x| x.value.as_str()).collect();
-                format!("({})", names.join(", "))
+                let args: Vec<&str> = a
+                    .args
+                    .iter()
+                    .map(|x| match x {
+                        AttrArg::Ident(name) => name.value.as_str(),
+                        AttrArg::Str(text) => self.src.slice(text.span),
+                    })
+                    .collect();
+                format!("({})", args.join(", "))
             };
             parts.push(text(format!("@{}{args}", a.name.value)));
             parts.push(Doc::HardLine);
@@ -562,7 +571,7 @@ impl<'s, 't> Printer<'s, 't> {
         let keyword = self.src.start_with(s.name.span.start, &FN_KEYWORDS);
         let words = if s.is_async { "async fn " } else { "fn " };
         concat(vec![
-            self.item_head(&s.docs, &[], keyword),
+            self.item_head(&s.docs, &s.attrs, keyword),
             text(words),
             self.signature(
                 &s.name,
@@ -579,19 +588,24 @@ impl<'s, 't> Printer<'s, 't> {
     fn member_extent(&self, m: Member) -> (u32, u32) {
         match m {
             Member::Fn(f) | Member::Trait(TraitItem::Provided(f)) => (
-                self.member_start(&f.docs, f.name.span.start, &FN_KEYWORDS),
+                self.member_start(&f.docs, &f.attrs, f.name.span.start, &FN_KEYWORDS),
                 f.body.span.end,
             ),
             Member::Const(c) => (
-                self.member_start(&c.docs, c.name.span.start, &[Token::Const, Token::Pub]),
+                self.member_start(
+                    &c.docs,
+                    &c.attrs,
+                    c.name.span.start,
+                    &[Token::Const, Token::Pub],
+                ),
                 c.value.span.end,
             ),
             Member::Binding(b) => (
-                self.member_start(&b.docs, b.name.span.start, &[Token::Type]),
+                self.member_start(&b.docs, &[], b.name.span.start, &[Token::Type]),
                 self.ty_end(&b.ty),
             ),
             Member::Trait(TraitItem::Required(s)) | Member::Extern(ExternItem::Fn(s)) => (
-                self.member_start(&s.docs, s.name.span.start, &FN_KEYWORDS),
+                self.member_start(&s.docs, &s.attrs, s.name.span.start, &FN_KEYWORDS),
                 self.sig_end(s),
             ),
             Member::Trait(TraitItem::AssocType { docs, name, bounds }) => {
@@ -600,17 +614,28 @@ impl<'s, 't> Printer<'s, 't> {
                     .and_then(|b| b.value.segments.last())
                     .map_or(name.span.end, |s| s.span.end);
                 (
-                    self.member_start(docs, name.span.start, &[Token::Type]),
+                    self.member_start(docs, &[], name.span.start, &[Token::Type]),
                     end,
                 )
             }
         }
     }
 
-    fn member_start(&self, docs: &[Spanned<String>], name: u32, keywords: &[Token]) -> u32 {
-        match docs.first() {
-            Some(d) => d.span.start,
-            None => self.src.start_with(name, keywords),
+    /// Where a member starts: at the first of its first doc and its first
+    /// attribute's `@` (6.3), else at its keywords.
+    fn member_start(
+        &self,
+        docs: &[Spanned<String>],
+        attrs: &[Attribute],
+        name: u32,
+        keywords: &[Token],
+    ) -> u32 {
+        let doc = docs.first().map(|d| d.span.start);
+        let attr = attrs.first().map(|a| a.span.start);
+        match (doc, attr) {
+            (Some(d), Some(a)) => d.min(a),
+            (Some(start), None) | (None, Some(start)) => start,
+            (None, None) => self.src.start_with(name, keywords),
         }
     }
 

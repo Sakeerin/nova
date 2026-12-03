@@ -1,0 +1,6 @@
+// An `@` with no name after it: P0001, its words saying "in" once, as
+// every other context's do (6.3).
+@
+pub fn f() {}
+
+pub fn g() {}

@@ -1,0 +1,16 @@
+// No AST node lets an associated type hold an attribute: P0001 at its
+// first `@`, the member parsed as usual, a trait's and an impl's (6.3).
+pub trait Source {
+    @deprecated("use `Out` instead") @x
+    type Item
+    fn next(self) -> Int
+}
+
+pub record S {}
+
+impl Source for S {
+    /// The item.
+    @y
+    type Item = Int
+    fn next(self) -> Int { 1 }
+}

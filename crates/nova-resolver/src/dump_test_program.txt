@@ -65,13 +65,13 @@
     (Primary "main":90..94 "not supported yet"))
   (Error "E0089" "`Int` is already a built-in type; a type declared under this name could never be referred to in a type annotation, since `Int` in a type position never resolves to a declaration under this name"
     (Primary "main":111..114 "redeclares a built-in type name"))
-  (Error "E0082" "unknown attribute `@tset`; known attributes are: test"
+  (Error "E0082" "unknown attribute `@tset`; known attributes are: test, deprecated"
     (Primary "main":127..131 "unknown attribute")
     (Fix "change `tset` to `test`"
       (Edit "main":127..131 "test")))
   (Error "E0083" "`@test` can only be applied to a function, not a record"
     (Primary "main":188..192 "not a function"))
-  (Error "E0082" "unknown attribute `@bogus`; known attributes are: test"
+  (Error "E0082" "unknown attribute `@bogus`; known attributes are: test, deprecated"
     (Primary "main":206..211 "unknown attribute"))
   (Error "E0002" "duplicate definition of `println`"
     (Primary "main":403..410 "redefined here")

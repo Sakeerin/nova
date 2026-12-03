@@ -159,7 +159,13 @@ impl Dump {
             self.name(attr.name)
             for arg in attr.args.iter() {
                 self.out.push(" ")
-                self.name(arg)
+                match arg {
+                    AttrIdent(name) => self.name(name)
+                    AttrStr(text) => {
+                        self.out.push("Str:")
+                        self.name(text)
+                    }
+                }
             }
             self.close()
         }
@@ -260,6 +266,7 @@ impl Dump {
         self.name_field("name", f.name)
         let depth = depth + 1
         self.docs(depth, f.docs)
+        self.attrs(depth, f.attrs)
         self.generics(depth, f.generics)
         self.params(depth, f.params)
         match f.return_ty {

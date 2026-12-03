@@ -1,0 +1,20 @@
+// An unknown attribute on a member: E0082 naming both known attributes,
+// with no fix, even when one is near (6.3).
+pub record R {}
+
+impl R {
+    @tset
+    pub fn m(self) {}
+    @deprecate("x")
+    const C: Int = 1
+}
+
+pub trait T {
+    @inline
+    fn a(self) -> Int
+}
+
+@deprecate("near")
+pub fn f() {}
+
+fn main() {}

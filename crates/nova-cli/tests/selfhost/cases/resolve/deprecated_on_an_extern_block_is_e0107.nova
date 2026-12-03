@@ -1,0 +1,7 @@
+// `@deprecated` cannot go on an extern block: E0107, rule 1 (6.3).
+@deprecated("use another")
+extern "C" {
+    fn abs(x: Int) -> Int
+}
+
+fn main() {}
