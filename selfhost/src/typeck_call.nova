@@ -308,7 +308,9 @@ impl Checker {
         match head(self_ty) {
             Some(h) => {
                 let mut head_declares_it = false
-                for imp in self.impls.iter() {
+                for k in 0..self.impls.len() {
+                    if !self.visible_impl(k) { continue }
+                    let imp = self.impls.at(k)
                     if !head_eq(imp.self_head, h) || imp.trait_id < 0 { continue }
                     if self.trait_assoc_fn_index(imp.trait_id, name) >= 0 {
                         head_declares_it = true

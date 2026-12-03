@@ -8114,6 +8114,56 @@ fn n_build_and_check_answer_as_s0_does() {
     );
 }
 
+/// N's full `check`, with std, answers as S0's does on each `std_bodies_*`
+/// case of `cases/check/` (6.3, ADR 0065 §7), the case copied alone into a
+/// fresh directory and compared as [`n_build_and_check_answer_as_s0_does`]
+/// compares its cases. The differential's dumps of these cases take the
+/// shared path, so N's full check of them is seen here alone: without the
+/// filter, N's `find_assoc_fns` and `find_trait_assoc_fns` give E0015
+/// inside std on two of them.
+#[test]
+fn n_checks_stds_bodies_beside_a_programs_impls_as_s0_does() {
+    let n = selfhost();
+    let under = fresh_dir("std-bodies-check");
+    let home = under.join("home");
+    std::fs::create_dir_all(&home).expect("create $NOVA_HOME");
+    let cases = root().join("crates/nova-cli/tests/selfhost/cases/check");
+    let mut names: Vec<String> = std::fs::read_dir(&cases)
+        .expect("read cases/check")
+        .map(|entry| entry.expect("a directory entry").file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("std_bodies_") && name.ends_with(".nova"))
+        .collect();
+    names.sort();
+    let std_dir = root().join("std").to_string_lossy().into_owned();
+    let mut failures = Vec::new();
+    for name in &names {
+        let dir = under.join(name.trim_end_matches(".nova"));
+        std::fs::create_dir_all(&dir).expect("create a case's directory");
+        std::fs::copy(cases.join(name), dir.join(name)).expect("copy a case");
+        let before = files_under(&dir);
+        let s0_args = ["check".to_string(), name.clone()];
+        let n_args = [&s0_args[..], &["--std".to_string(), std_dir.clone()]].concat();
+        let result = probe_side(&nova(), &s0_args, &dir, &home, &[], &[], &before).and_then(|s0| {
+            let n_run = probe_side(n, &n_args, &dir, &home, &[], &[], &before)?;
+            Ok(probe_difference(Expect::Same, &s0, &n_run, cfg!(windows))
+                .map(|why| format!("{why}\n{}{}", shown("S0", &s0), shown("N", &n_run))))
+        });
+        if let Some(why) = result.unwrap_or_else(Some) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&under);
+    assert_eq!(names.len(), 14, "the std_bodies_ cases: {names:?}");
+    assert!(
+        failures.is_empty(),
+        "{} of {} cases differ:\n\n{}",
+        failures.len(),
+        names.len(),
+        failures.join("\n\n")
+    );
+}
+
 /// The probe cases that run `clang`, the runtime and `cc` (spec 5.5b
 /// §6.3), each with the runtime both sides link given as
 /// `NOVA_RUNTIME_LIB` where it does not name its own: success, with `-o`

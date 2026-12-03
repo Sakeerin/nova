@@ -427,7 +427,10 @@ impl<'a> Checker<'a> {
             }
             _ => {
                 if let Some(head) = recv.head() {
-                    for imp in self.impls.iter().filter(|i| i.self_head == head) {
+                    for imp in self
+                        .visible_impls(self.cur_module)
+                        .filter(|i| i.self_head == head)
+                    {
                         names.extend(imp.methods.iter().map(|(n, _)| n.clone()));
                         if let Some(tid) = imp.trait_id {
                             names.extend(trait_methods(tid));

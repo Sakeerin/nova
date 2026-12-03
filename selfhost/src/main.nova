@@ -443,47 +443,40 @@ async fn dump_mir(
             },
         )
     }
-    if items.is_some() {
-        match mir_of(sources, shared, items, before, ll) {
-            Some(d) => return d
-            None => ()
-        }
-    }
-    mir_of(sources, shared, None, before, ll).unwrap()
+    mir_of(sources, shared, items, before, ll)
 }
 
 // `dump_mir`'s part from the resolver on, as `hir_of`'s: with std's
 // tables `items`, the program resolved with std's definitions after its
 // own, its bodies alone checked and std's checked functions spliced in
 // (`shared_module`); without, resolved and checked in full. An error
-// before MIR is `checked=false`. `None` when the shared path cannot check
-// the program, because it implements anything on a type it does not own,
-// which the full path then checks (ADR 0056 §4). When `ll`, a module that
-// lowered has its `.ll` part after its own (`ll_part`, spec 5.5a §4).
+// before MIR is `checked=false`. Every program takes the shared path when
+// std's tables are given: std's bodies see std's impls alone (6.3). When
+// `ll`, a module that lowered has its `.ll` part after its own (`ll_part`,
+// spec 5.5a §4).
 fn mir_of(
     sources: Vec<ModuleSource>,
     shared: SharedStd,
     items: Option<SharedItems>,
     before: Bool,
     ll: Bool,
-) -> Option<Dumped> {
+) -> Dumped {
     let std_set = shared.std_set
     let resolved = match items {
         Some(_) => resolve_program_shared_for_check(sources, shared)
         None => resolve_program_for(CompileTargetNative, sources, std_set)
     }
     for d in resolved.diagnostics.iter() {
-        if d.is_error() { return Some(DumpedText(dump_mir_program(ReachedNotChecked))) }
+        if d.is_error() { return DumpedText(dump_mir_program(ReachedNotChecked)) }
     }
     let (labels, texts) = labels_and_texts(sources, std_set)
     let mut tables = match items {
         Some(s) => check_items_shared(resolved.items, resolved.definitions, labels, texts, s)
         None => check_items(resolved.items, resolved.definitions, labels, texts)
     }
-    if items.is_some() && tables.implements_on_a_type_it_does_not_own() { return None }
     tables.check_bodies(resolved.newline_splits)
     for d in tables.diagnostics.iter() {
-        if d.is_error() { return Some(DumpedText(dump_mir_program(ReachedNotChecked))) }
+        if d.is_error() { return DumpedText(dump_mir_program(ReachedNotChecked)) }
     }
     let program = match items {
         Some(s) => shared_module(tables, s)
@@ -494,11 +487,11 @@ fn mir_of(
     let text = dump_mir_program(ReachedLowered(result, !before))
     if ll {
         match result {
-            Ok(lowered) => return Some(DumpedText(text + ll_part(lowered)))
+            Ok(lowered) => return DumpedText(text + ll_part(lowered))
             Err(_) => ()
         }
     }
-    Some(DumpedText(text))
+    DumpedText(text)
 }
 
 // A lowered root's `.ll` part (nova-driver's `ll_part`, spec 5.5a §4):
@@ -636,22 +629,17 @@ async fn dump_hir(
         )
     }
     if failed { return DumpedText(dump_hir_program(target, test, None, diagnostics)) }
-    if items.is_some() {
-        match hir_of(target, test, sources, modules, shared, items, diagnostics) {
-            Some(d) => return d
-            None => ()
-        }
-    }
-    hir_of(target, test, sources, modules, shared, None, diagnostics).unwrap()
+    hir_of(target, test, sources, modules, shared, items, diagnostics)
 }
 
 // `dump_hir`'s part from the resolver on, the loader's diagnostics
 // `load_diagnostics`: with std's tables `items`, the program resolved with
 // std's definitions after its own, reading std's tables rebased past them,
 // and its bodies alone checked, std's being std's part; without, resolved
-// and checked in full, as `check` does, std's bodies too. `None` when the
-// shared path cannot check the program, because it implements anything on
-// a type it does not own, which the full path then checks (ADR 0056 §4).
+// and checked in full, as `check` does, std's bodies too. Every program
+// takes the shared path when std's tables are given: std's bodies see std's
+// impls alone (6.3), so nothing a program implements could check them
+// otherwise.
 fn hir_of(
     target: CompileTarget,
     test: Bool,
@@ -660,7 +648,7 @@ fn hir_of(
     shared: SharedStd,
     items: Option<SharedItems>,
     load_diagnostics: Vec<Diagnostic>,
-) -> Option<Dumped> {
+) -> Dumped {
     let std_set = shared.std_set
     let mut diagnostics: Vec<Diagnostic> = Vec::new()
     for d in load_diagnostics.iter() { diagnostics.push(d) }
@@ -674,16 +662,15 @@ fn hir_of(
         diagnostics.push(d)
         if d.is_error() { failed = true }
     }
-    if failed { return Some(DumpedText(dump_hir_program(target, test, None, diagnostics))) }
+    if failed { return DumpedText(dump_hir_program(target, test, None, diagnostics)) }
     let (labels, texts) = labels_and_texts(sources, std_set)
     let mut tables = match items {
         Some(s) => check_items_shared(resolved.items, resolved.definitions, labels, texts, s)
         None => check_items(resolved.items, resolved.definitions, labels, texts)
     }
-    if items.is_some() && tables.implements_on_a_type_it_does_not_own() { return None }
     tables.check_bodies(resolved.newline_splits)
     for d in tables.diagnostics.iter() { diagnostics.push(d) }
-    Some(DumpedText(dump_hir_program(target, test, Some((resolved, tables)), diagnostics)))
+    DumpedText(dump_hir_program(target, test, Some((resolved, tables)), diagnostics))
 }
 
 // Name each test of a module of a package's `tests/`

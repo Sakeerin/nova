@@ -334,16 +334,13 @@ struct Front<'a> {
 /// the bodies. std is parsed, resolved, its items collected
 /// and its bodies checked once, and each program reads std's tables
 /// rebased past its own ([`nova_typeck::check_program_shared`]), its own
-/// bodies alone checked; should std alone give a diagnostic or hold a test,
-/// every program is checked in full, and so is a program that implements
-/// anything on a type it does not own
-/// ([`nova_typeck::implements_on_a_type_it_does_not_own`]).
+/// bodies alone checked, whatever it implements on whatever type, since
+/// std's bodies see std's impls alone (6.3); should std alone give a
+/// diagnostic or hold a test, every program is checked in full.
 pub struct HirDumps {
     front: ResolutionDumps,
     items: nova_typeck::SharedItems,
     shared: bool,
-    /// The roots the shared path handed to the full check, in order.
-    fallbacks: std::sync::Mutex<Vec<std::path::PathBuf>>,
 }
 
 impl HirDumps {
@@ -366,7 +363,6 @@ impl HirDumps {
             front,
             items,
             shared,
-            fallbacks: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -377,13 +373,6 @@ impl HirDumps {
             shared: false,
             ..HirDumps::new(target, test)
         }
-    }
-
-    /// The roots whose check the shared path handed to the full one
-    /// because they implement something on a type they do not own, in the
-    /// order they were dumped.
-    pub fn fallbacks(&self) -> Vec<std::path::PathBuf> {
-        self.fallbacks.lock().map(|f| f.clone()).unwrap_or_default()
     }
 
     /// The HIR dump of the program whose root is `path`, taken as
@@ -397,33 +386,27 @@ impl HirDumps {
     }
 
     /// The dumps `wanted` names of the program whose root is `path`, from
-    /// one check: shared when it can be, in full otherwise, the root then
-    /// listed among the fallbacks. `Err` when the root cannot be read.
+    /// one check: shared when std is, in full otherwise. `Err` when the
+    /// root cannot be read.
     fn dumps(&self, path: &Path, wanted: Wanted) -> std::io::Result<RootDumps> {
-        if self.shared {
-            if let Some(dumps) = self.dumps_with(path, Resolve::SharedForCheck, wanted)? {
-                return Ok(dumps);
-            }
-            if let Ok(mut fallbacks) = self.fallbacks.lock() {
-                fallbacks.push(path.to_path_buf());
-            }
-        }
-        Ok(self
-            .dumps_with(path, Resolve::Full, wanted)?
-            .unwrap_or_default())
+        let resolve = if self.shared {
+            Resolve::SharedForCheck
+        } else {
+            Resolve::Full
+        };
+        self.dumps_with(path, resolve, wanted)
     }
 
-    /// [`HirDumps::dumps`], resolving as `resolve` says: `None` when the
-    /// shared path cannot check the program, which the full path then
-    /// checks. The MIR dump's program is checked as the HIR dump's, then,
-    /// when it gave no error, its entry `main` kept
-    /// ([`keep_the_entry_main`]) and lowered natively ([`MirDumps`]).
+    /// [`HirDumps::dumps`], resolving as `resolve` says. The MIR dump's
+    /// program is checked as the HIR dump's, then, when it gave no error,
+    /// its entry `main` kept ([`keep_the_entry_main`]) and lowered natively
+    /// ([`MirDumps`]).
     fn dumps_with(
         &self,
         path: &Path,
         resolve: Resolve,
         wanted: Wanted,
-    ) -> std::io::Result<Option<RootDumps>> {
+    ) -> std::io::Result<RootDumps> {
         let target = self.front.target;
         let test = self.front.test;
         let mir_only = !wanted.hir;
@@ -451,7 +434,7 @@ impl HirDumps {
                         nova_mir::dump::Reached::NotRun
                     }
                 });
-                return Some(dumps);
+                return dumps;
             };
             let options = nova_typeck::CheckOptions {
                 sources: Some(front.db),
@@ -460,7 +443,7 @@ impl HirDumps {
             let (file, defs) = (&resolved.file, &resolved.definitions);
             let checked = match resolve {
                 Resolve::SharedForCheck => {
-                    nova_typeck::check_program_shared(file, defs, &options, &self.items)?
+                    nova_typeck::check_program_shared(file, defs, &options, &self.items)
                 }
                 _ => nova_typeck::check_program(file, defs, &options),
             };
@@ -483,17 +466,17 @@ impl HirDumps {
                 ));
             }
             if !(wanted.mir || wanted.before) {
-                return Some(dumps);
+                return dumps;
             }
             if !front.runs {
                 dumps.mir_forms(front.labels, wanted, |_| nova_mir::dump::Reached::NotRun);
-                return Some(dumps);
+                return dumps;
             }
             if !checked_clean {
                 dumps.mir_forms(front.labels, wanted, |_| {
                     nova_mir::dump::Reached::NotChecked
                 });
-                return Some(dumps);
+                return dumps;
             }
             // The full check's module: std's checked functions spliced into
             // the shared check's, their ids moved (5.4, spec §5).
@@ -525,7 +508,7 @@ impl HirDumps {
             if let (true, Some(Ok(module)), Some(mir)) = (wanted.ll, &after, &mut dumps.mir) {
                 mir.push_str(&ll_part(module));
             }
-            Some(dumps)
+            dumps
         })
     }
 }
@@ -649,12 +632,6 @@ impl MirDumps {
             before_async,
             ll,
         }
-    }
-
-    /// The roots whose check the shared path handed to the full one, in
-    /// the order they were dumped ([`HirDumps::fallbacks`]).
-    pub fn fallbacks(&self) -> Vec<std::path::PathBuf> {
-        self.hir.fallbacks()
     }
 
     /// The MIR dump of the program whose root is `path` (the type's docs).
@@ -2047,11 +2024,12 @@ mod resolution_dumps {
     /// checking std again for each program dumps, byte for byte, under
     /// `check`, for the WASM target and under test mode: on the corpus and
     /// the cases of each mode, in their order and again in reverse, so that
-    /// nothing a program leaves in the shared state reaches the next. A
-    /// program that implements
-    /// something on a type it does not own is checked in full, which the
-    /// cases `std_bodies_*` (the research's probes) must take; the roots
-    /// that take it are listed. Natively, the MIR dumps too, after the
+    /// nothing a program leaves in the shared state reaches the next. Every
+    /// root takes the shared path, the cases `std_bodies_*` (the research's
+    /// probes) among them, which implement something on a type they do not
+    /// own and took the full check until std's bodies saw std's impls alone
+    /// (6.3, ADR 0065): their comparison with the full check is what holds
+    /// that fix. Natively, the MIR dumps too, after the
     /// async transform and before it (5.4, spec 5.4 §5): std's checked
     /// functions spliced into each program's shared check lower as the
     /// full check's module does, from the same check as each root's HIR
@@ -2078,30 +2056,28 @@ mod resolution_dumps {
                         // The full check of each root, which keeps nothing from
                         // one root to the next, in parts on threads of their own,
                         // beside the shared path's two passes in turn.
-                        let (unshared, (forward, backward, fallbacks)) =
-                            std::thread::scope(|inner| {
-                                let parts: Vec<_> = roots
-                                    .chunks(roots.len().div_ceil(3).max(1))
-                                    .map(|part| {
-                                        inner.spawn(move || {
-                                            dump_all(&HirDumps::unshared(*target, *test), part)
-                                        })
+                        let (unshared, (forward, backward)) = std::thread::scope(|inner| {
+                            let parts: Vec<_> = roots
+                                .chunks(roots.len().div_ceil(3).max(1))
+                                .map(|part| {
+                                    inner.spawn(move || {
+                                        dump_all(&HirDumps::unshared(*target, *test), part)
                                     })
-                                    .collect();
-                                let shared = HirDumps::new(*target, *test);
-                                assert!(shared.shared, "std is shared");
-                                let forward = dump_all(&shared, roots);
-                                let fallbacks = shared.fallbacks();
-                                let reversed: Vec<std::path::PathBuf> =
-                                    roots.iter().rev().cloned().collect();
-                                let mut backward = dump_all(&shared, &reversed);
-                                backward.reverse();
-                                let unshared: Vec<_> = parts
-                                    .into_iter()
-                                    .flat_map(|p| p.join().expect("a part's thread"))
-                                    .collect();
-                                (unshared, (forward, backward, fallbacks))
-                            });
+                                })
+                                .collect();
+                            let shared = HirDumps::new(*target, *test);
+                            assert!(shared.shared, "std is shared");
+                            let forward = dump_all(&shared, roots);
+                            let reversed: Vec<std::path::PathBuf> =
+                                roots.iter().rev().cloned().collect();
+                            let mut backward = dump_all(&shared, &reversed);
+                            backward.reverse();
+                            let unshared: Vec<_> = parts
+                                .into_iter()
+                                .flat_map(|p| p.join().expect("a part's thread"))
+                                .collect();
+                            (unshared, (forward, backward))
+                        });
                         for (i, r) in roots.iter().enumerate() {
                             assert_eq!(
                                 forward[i],
@@ -2136,20 +2112,15 @@ mod resolution_dumps {
                         // Natively the MIR dumps are compared too, whatever
                         // `wanted` says: most programs lower, each package
                         // module that does not run says so, and MIR's cases
-                        // are among the roots, some taking the full check.
+                        // are among the roots.
                         let not_run = unshared
                             .iter()
                             .filter(|d| d.as_ref().is_ok_and(|d| holds(&d.mir, "(Mir runs=false)")))
                             .count();
-                        let mir_fallbacks = fallbacks
-                            .iter()
-                            .filter(|f| f.components().any(|c| c.as_os_str() == "mir"))
-                            .count();
                         if *target == Target::Native && !*test {
                             assert!(
-                                lowered >= 500 && not_run >= 100 && mir_fallbacks >= 8,
-                                "{target:?}: {lowered} lower, {not_run} do not run, \
-                                 {mir_fallbacks} of MIR's cases take the full check"
+                                lowered >= 500 && not_run >= 100,
+                                "{target:?}: {lowered} lower, {not_run} do not run"
                             );
                         } else {
                             assert_eq!(lowered, 0);
@@ -2161,18 +2132,17 @@ mod resolution_dumps {
                                     .is_some_and(|n| n.to_string_lossy().starts_with("std_bodies_"))
                             })
                             .collect();
-                        for probe in &probes {
-                            assert!(fallbacks.contains(probe), "{}", probe.display());
+                        // The 14 probes, and the golden program
+                        // `std_bodies_keep_their_impls`, are among the native
+                        // roots, compared with the full check like every other.
+                        if *target == Target::Native && !*test {
+                            assert_eq!(probes.len(), 15, "{probes:?}");
                         }
-                        let root = repository();
-                        let shown: Vec<String> = fallbacks
-                            .iter()
-                            .map(|f| f.strip_prefix(&root).unwrap_or(f).display().to_string())
-                            .collect();
                         eprintln!(
-                            "{target:?} {test}: {} roots take the full check: {shown:?}; \
-                             {lowered} lower, {not_run} do not run",
-                            shown.len()
+                            "{target:?} {test}: {} roots on the shared path, {} of them \
+                             probes; {lowered} lower, {not_run} do not run",
+                            roots.len(),
+                            probes.len()
                         );
                         (roots.len(), checked)
                     })

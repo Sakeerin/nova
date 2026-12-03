@@ -3006,6 +3006,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("process_env", "std/fs, std/process"),
     ("process_exit", "std/io, std/process"),
     ("process_run", "std/fs, std/io, std/process"),
+    ("std_bodies_keep_their_impls", "std/io"),
 ];
 
 /// Every program in `tests/runtime/` is in the gate or left out, once, and
