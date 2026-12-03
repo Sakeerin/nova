@@ -361,7 +361,9 @@ impl Checker {
                 // receiver counts.
                 let def = self.find_inherent_method(recv_ty, h, name)
                 if def >= 0 { return MethodResInherent(def) }
-                for imp in self.impls.iter() {
+                for k in 0..self.impls.len() {
+                    if !self.visible_impl(k) { continue }
+                    let imp = self.impls.at(k)
                     if !head_eq(imp.self_head, h) || match_args(imp, recv_ty).is_none() { continue }
                     if imp.trait_id < 0 { continue }
                     let idx = self.trait_method_index(imp.trait_id, name)
@@ -413,7 +415,9 @@ impl Checker {
     /// `recv_ty`, an associated function skipped, or -1
     /// (`find_inherent_method`).
     pub fn find_inherent_method(self, recv_ty: Ty, h: TyHead, name: String) -> Int {
-        for imp in self.impls.iter() {
+        for k in 0..self.impls.len() {
+            if !self.visible_impl(k) { continue }
+            let imp = self.impls.at(k)
             if imp.trait_id >= 0 || !head_eq(imp.self_head, h) { continue }
             if match_args(imp, recv_ty).is_none() { continue }
             for (n, d) in imp.methods.iter() { if n == name && !self.selfless.at(d) { return d } }
@@ -453,7 +457,9 @@ impl Checker {
             Some(h) => h
             None => return out
         }
-        for imp in self.impls.iter() {
+        for k in 0..self.impls.len() {
+            if !self.visible_impl(k) { continue }
+            let imp = self.impls.at(k)
             if !head_eq(imp.self_head, h) || match_args(imp, self_ty).is_none() { continue }
             if imp.trait_id < 0 { continue }
             let idx = self.trait_assoc_fn_index(imp.trait_id, name)

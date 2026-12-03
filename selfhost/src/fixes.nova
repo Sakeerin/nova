@@ -137,7 +137,9 @@ impl Checker {
             _ => {
                 match head(recv) {
                     Some(h) => {
-                        for imp in self.impls.iter() {
+                        for k in 0..self.impls.len() {
+                            if !self.visible_impl(k) { continue }
+                            let imp = self.impls.at(k)
                             if !head_eq(imp.self_head, h) { continue }
                             for (n, _) in imp.methods.iter() { names.push(n) }
                             if imp.trait_id >= 0 { self.trait_method_names(imp.trait_id, names) }
@@ -397,7 +399,9 @@ impl Checker {
     /// `self` (`find_assoc_fns`).
     pub fn find_assoc_fns(self, h: TyHead, name: String) -> Vec<Int> {
         let mut out: Vec<Int> = Vec::new()
-        for imp in self.impls.iter() {
+        for k in 0..self.impls.len() {
+            if !self.visible_impl(k) { continue }
+            let imp = self.impls.at(k)
             if imp.trait_id >= 0 || !head_eq(imp.self_head, h) { continue }
             for (n, d) in imp.methods.iter() {
                 if n == name && self.selfless.at(d) {

@@ -34,8 +34,8 @@ mod view;
 
 use fixes::{Binding, Need};
 pub use items::{
-    check_items, check_items_shared, check_program, check_program_shared,
-    implements_on_a_type_it_does_not_own, shared_module, Checked, ItemTables, SharedItems,
+    check_items, check_items_shared, check_program, check_program_shared, shared_module, Checked,
+    ItemTables, SharedItems,
 };
 use items::{Rebase, Splice};
 use patterns::PatState;
@@ -4403,8 +4403,7 @@ impl<'a> Checker<'a> {
                             // variant and blame the wrong feature entirely.
                             if let Some(head) = self_ty.head() {
                                 let head_declares_it = self
-                                    .impls
-                                    .iter()
+                                    .visible_impls(self.cur_module)
                                     .filter(|i| i.self_head == head)
                                     .filter_map(|i| i.trait_id)
                                     .any(|tid| self.trait_assoc_fn_index(tid, name).is_some());
@@ -6147,8 +6146,7 @@ impl<'a> Checker<'a> {
                     let fits =
                         |i: &&hir::ImplInfo| i.self_head == head && i.match_args(recv_ty).is_some();
                     let inherent: Vec<DefId> = self
-                        .impls
-                        .iter()
+                        .visible_impls(from)
                         .filter(fits)
                         .filter(|i| i.trait_id.is_none())
                         .flat_map(|i| i.methods.iter().map(|(_, d)| *d))
@@ -6160,8 +6158,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                     let traits: Vec<DefId> = self
-                        .impls
-                        .iter()
+                        .visible_impls(from)
                         .filter(fits)
                         .filter_map(|i| i.trait_id)
                         .collect();
@@ -6435,6 +6432,22 @@ impl<'a> Checker<'a> {
         Some((index as u32, field_ty))
     }
 
+    /// The impls a lookup made while checking a body of module `from` may
+    /// see: every impl, but std's own while a std module's body is checked,
+    /// since std can name only its own types and traits (6.3, ADR 0065). A
+    /// program's impl on a std type then neither makes one of std's calls
+    /// ambiguous nor takes it over, and std's bodies check alike in every
+    /// program, as the shared path checks them once. The item passes' impl
+    /// checks and normalisation keep the whole table.
+    fn visible_impls(&self, from: ModuleId) -> impl Iterator<Item = &hir::ImplInfo> + '_ {
+        let in_std = self.defs.is_std_module(from);
+        self.impls
+            .iter()
+            .enumerate()
+            .filter(move |(k, _)| !in_std || self.impl_in_std.get(*k).copied().unwrap_or(false))
+            .map(|(_, i)| i)
+    }
+
     /// Resolve a method `name` on a receiver of (resolved) type `recv_ty`,
     /// without emitting diagnostics.
     fn resolve_method_on(&self, recv_ty: &Ty, fcx: &FnCtx, name: &str) -> MethodRes {
@@ -6465,8 +6478,7 @@ impl<'a> Checker<'a> {
                     return MethodRes::Inherent(def);
                 }
                 let matches: Vec<(DefId, u32)> = self
-                    .impls
-                    .iter()
+                    .visible_impls(self.cur_module)
                     .filter(|i| i.self_head == head && i.match_args(recv_ty).is_some())
                     .filter_map(|i| i.trait_id)
                     .filter_map(|tid| self.trait_method_index(tid, name).map(|idx| (tid, idx)))
@@ -6509,8 +6521,7 @@ impl<'a> Checker<'a> {
     }
 
     fn find_inherent_method(&self, recv_ty: &Ty, head: TyHead, name: &str) -> Option<DefId> {
-        self.impls
-            .iter()
+        self.visible_impls(self.cur_module)
             .filter(|i| i.trait_id.is_none() && i.self_head == head)
             // The receiver must fit the impl's self-type pattern, not just its
             // head, so `impl<T> Pair<T, T>` is skipped for `Pair<Int, String>`.
@@ -6551,8 +6562,7 @@ impl<'a> Checker<'a> {
     /// resolver's type namespace), yet `collect_impls` records an impl on one
     /// under its primitive head just like any other.
     fn find_assoc_fns(&self, head: TyHead, name: &str) -> Vec<DefId> {
-        self.impls
-            .iter()
+        self.visible_impls(self.cur_module)
             .filter(|i| i.trait_id.is_none() && i.self_head == head)
             .filter_map(|i| {
                 i.methods
@@ -6629,8 +6639,7 @@ impl<'a> Checker<'a> {
         let Some(head) = self_ty.head() else {
             return Vec::new();
         };
-        self.impls
-            .iter()
+        self.visible_impls(self.cur_module)
             .filter(|i| i.self_head == head && i.match_args(self_ty).is_some())
             .filter_map(|i| i.trait_id)
             .filter_map(|tid| self.trait_assoc_fn_index(tid, name).map(|idx| (tid, idx)))

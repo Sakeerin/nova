@@ -284,36 +284,6 @@ impl Checker {
     /// collect (`own`).
     pub fn own(self, id: Int) -> Bool { id < self.own_defs }
 
-    /// Whether the program implements anything on a type it does not own
-    /// (`implements_on_a_type_it_does_not_own`, 5.3b, ADR 0056 §4): an
-    /// impl whose self type is not one of its own records or sums (the
-    /// user's ruling: "a std type or a primitive"); or, by 5.3b's own
-    /// condition, not the ruling, when the passes collected another number
-    /// of its impls than it wrote, which can only be fewer (an impl whose
-    /// self type they refuse is not collected). `items` holds the
-    /// program's items alone, on the shared path.
-    pub fn implements_on_a_type_it_does_not_own(self) -> Bool {
-        let mut written = 0
-        for item in self.items.iter() {
-            match item.value {
-                ItemImpl(_) => written += 1
-                _ => ()
-            }
-        }
-        let mut collected = 0
-        for k in 0..self.impls.len() {
-            if k < self.impl_in_std.len() && self.impl_in_std.at(k) { continue }
-            collected += 1
-            let own = match self.impls.at(k).self_head {
-                TyHeadSum(id) => id < self.own_defs
-                TyHeadRecord(id) => id < self.own_defs
-                _ => false
-            }
-            if !own { return true }
-        }
-        collected != written
-    }
-
     /// Make the item at `item_index`'s module the current one.
     pub fn enter_item(mut self, item_index: Int) {
         self.cur_module = self.module_of(item_index)
@@ -379,6 +349,15 @@ impl Checker {
     /// Whether module `m` is one of std's (`is_std_module`).
     pub fn is_std_module(self, m: Int) -> Bool {
         m >= self.defs.std_start && m < self.defs.modules.len()
+    }
+
+    /// Whether a lookup made while checking the current body may see impl
+    /// `k` (`visible_impls`, 6.3, ADR 0065): every impl, but std's own while
+    /// a std module's body is checked, since std can name only its own
+    /// types and traits.
+    pub fn visible_impl(self, k: Int) -> Bool {
+        if !self.is_std_module(self.cur_module) { return true }
+        k < self.impl_in_std.len() && self.impl_in_std.at(k)
     }
 
     /// Whether a fix may edit module `m` (`owned`): the root package's or

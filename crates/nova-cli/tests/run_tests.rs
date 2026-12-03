@@ -12931,6 +12931,16 @@ fn float_remainder_runs() {
     golden_three_ways("float_remainder", false);
 }
 
+/// std's bodies see std's impls alone (6.3): a trait of the program's own
+/// on `Stdout` with a `flush`, as `Write`'s, which `ui::ssr`'s body calls
+/// on `stdout()`, no longer E0015 inside std, the program's `flush` its own,
+/// under `nova run` and `nova build`; `release_golden_suite` builds it with
+/// `--release`.
+#[test]
+fn std_bodies_keep_their_impls_runs() {
+    golden_three_ways("std_bodies_keep_their_impls", false);
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]

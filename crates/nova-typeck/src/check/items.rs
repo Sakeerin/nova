@@ -200,23 +200,18 @@ pub fn check_program(file: &ast::File, defs: &Definitions, options: &CheckOption
 /// [`check_program`] reading std's tables from `shared`
 /// ([`check_items_shared`]): the program's bodies alone, since std's are
 /// std's part of the dump, checked once by [`SharedItems::new`] (5.3b,
-/// spec 5.3 §4.5). `None` when the program implements anything on a type
-/// it does not own ([`implements_on_a_type_it_does_not_own`]): method
-/// lookup scans every impl, so std's bodies could then check otherwise,
-/// and the caller checks the program in full. The caller checks in full
-/// when `shared` is not shareable, too.
+/// spec 5.3 §4.5). Every program can take it: std's bodies see std's impls
+/// alone (6.3, ADR 0065), so nothing a program implements, on whatever
+/// type, could check them otherwise. The caller checks in full when
+/// `shared` is not shareable.
 pub fn check_program_shared(
     file: &ast::File,
     defs: &Definitions,
     options: &CheckOptions,
     shared: &SharedItems,
-) -> Option<Checked> {
+) -> Checked {
     let tables = check_items_shared(file, defs, options, shared);
-    let own_defs = defs.defs().len() as u32 - shared.defs;
-    if implements_on_a_type_it_does_not_own(file, &tables, own_defs) {
-        return None;
-    }
-    Some(shared_checker(file, defs, options, shared).checked(tables))
+    shared_checker(file, defs, options, shared).checked(tables)
 }
 
 /// The module the full check builds ([`Checked::into_module`]), from a
@@ -522,43 +517,6 @@ impl Shift {
             | hir::Pattern::Range { .. } => {}
         }
     }
-}
-
-/// Whether the program implements anything on a type it does not own
-/// (5.3b, spec 5.3 §4.5): an impl, a trait's or an inherent one, whose
-/// self type is a primitive, an array or one of std's records or sums,
-/// rather than one of the program's own, those below `own_defs` (the
-/// user's ruling of 2026-11-12: "a std type or a primitive"). std's bodies
-/// look methods up in every impl, with no filter by the traits in scope,
-/// so such an impl can give std's bodies a diagnostic or bind one of their
-/// calls to the program's method. To err on the safe side, and by 5.3b's
-/// own condition, not the ruling (ADR 0056 §4): when the item passes
-/// collected another number of the program's impls than it wrote, which
-/// can only be fewer, since each impl they collect is one it wrote and
-/// one whose self type they refuse is not collected. `file` holds the
-/// program's items alone.
-pub fn implements_on_a_type_it_does_not_own(
-    file: &ast::File,
-    tables: &ItemTables,
-    own_defs: u32,
-) -> bool {
-    let written = file
-        .items
-        .iter()
-        .filter(|item| matches!(item.value, ast::Item::Impl(_)))
-        .count();
-    let mut collected = 0;
-    for (imp, &std) in tables.impls.iter().zip(&tables.impl_in_std) {
-        if std {
-            continue;
-        }
-        collected += 1;
-        match imp.self_head {
-            TyHead::Sum(id) | TyHead::Record(id) if id.0 < own_defs => {}
-            _ => return true,
-        }
-    }
-    collected != written
 }
 
 /// How std's ids move in a program: its definitions come after the
@@ -1208,19 +1166,35 @@ mod tests {
 
     /// The shared path checks a program's own bodies alone and dumps what
     /// the full check dumps, std's closures after the program's (5.3b, spec
-    /// 5.3 §4.1, §4.5); a program that implements anything on a type it
-    /// does not own, a std record or a primitive, takes the full check, and
-    /// one whose impls are on its own types does not; std whose bodies give
-    /// a diagnostic, with clean items, is not shareable.
+    /// 5.3 §4.1, §4.5), whatever the program implements and on what type
+    /// (6.3, ADR 0065): std's bodies see std's impls alone, so a program's
+    /// impl on a std record or sum, a primitive or arrays, which took the
+    /// full check until 6.3, neither gives std's bodies a diagnostic in the
+    /// full check (the dumps would differ) nor binds one of their calls to
+    /// the program's method (the modules, std's functions spliced into the
+    /// shared check's, would). Among them the two programs of ADR 0056 §4:
+    /// a trait of the program's own on `Stdout` with std's `flush`, which
+    /// made `ui::ssr`'s `stdout().flush()` ambiguous (E0015), and an
+    /// inherent `flush` on it, which took that call over; and an inherent
+    /// method of another type on a record of std's whose trait method of
+    /// that name a std body calls (E0010 in that body until 6.3). std whose
+    /// bodies give a diagnostic, with clean items, is not shareable.
     #[test]
     fn shared_bodies_check_what_the_full_check_does() {
         let extra = (
             "$std.zz",
             "pub record Zr { n: Int }
+pub trait Zt {
+    fn zm(self) -> Int
+}
+impl Zt for Zr {
+    fn zm(self) -> Int { self.n }
+}
 pub fn zz(x: Int) -> Int {
     \
              Some(x).map(|y| y + 1).unwrap_or(0)
 }
+pub fn zcall(z: Zr) -> Int { z.zm() }
 ",
         );
         let std = std_with(Some(extra));
@@ -1229,31 +1203,21 @@ pub fn zz(x: Int) -> Int {
         let options = CheckOptions::default();
         let items = SharedItems::new(&alone.file, &alone.definitions, &options);
         assert!(items.shareable());
-        for (program, takes_full) in [
-            (
-                "fn main() {\n    let f = |x: Int| x * 2\n    let g = zz\n    \
-                 println(\"${f(2)} ${g(1)}\")\n}\n",
-                false,
-            ),
-            (
-                "record Mine { x: Int }\nimpl Mine {\n    fn m(self) -> Int { \"s\" }\n}\n\
-                 trait T {\n    fn t(self) -> Int\n}\nimpl T for Mine {\n    \
-                 fn t(self) -> Int { 1 }\n}\nfn main() {}\n",
-                false,
-            ),
-            (
-                "impl Zr {\n    fn m(self) -> Int { 1 }\n}\nfn main() {}\n",
-                true,
-            ),
-            (
-                "trait T {\n    fn t(self) -> Int\n}\nimpl T for Int {\n    \
-                 fn t(self) -> Int { 1 }\n}\nfn main() {}\n",
-                true,
-            ),
-            (
-                "impl<T> [T] {\n    fn m(self) -> Int { 1 }\n}\nfn main() {}\n",
-                true,
-            ),
+        for program in [
+            "fn main() {\n    let f = |x: Int| x * 2\n    let g = zz\n    \
+             println(\"${f(2)} ${g(1)}\")\n}\n",
+            "record Mine { x: Int }\nimpl Mine {\n    fn m(self) -> Int { \"s\" }\n}\n\
+             trait T {\n    fn t(self) -> Int\n}\nimpl T for Mine {\n    \
+             fn t(self) -> Int { 1 }\n}\nfn main() {}\n",
+            "impl Zr {\n    fn m(self) -> Int { 1 }\n}\nfn main() {}\n",
+            "trait T {\n    fn t(self) -> Int\n}\nimpl T for Int {\n    \
+             fn t(self) -> Int { 1 }\n}\nfn main() {}\n",
+            "impl<T> [T] {\n    fn m(self) -> Int { 1 }\n}\nfn main() {}\n",
+            "trait Mine {\n    fn flush(self) -> Int\n}\nimpl Mine for Stdout {\n    \
+             fn flush(self) -> Int { 0 }\n}\nfn main() {}\n",
+            "async fn mine() -> Result<(), IoError> { Ok(()) }\nimpl Stdout {\n    \
+             fn flush(self) -> Future<Result<(), IoError>> { mine() }\n}\nfn main() {}\n",
+            "impl Zr {\n    fn zm(self) -> String { \"s\" }\n}\nfn main() {}\n",
         ] {
             let ast = parse(program);
             let sources = [ModuleSource::new("main", &ast)];
@@ -1264,23 +1228,25 @@ pub fn zz(x: Int) -> Int {
                 nova_resolver::resolve_program_with_shared_std_for_check(&sources, &shared_std);
             let shared_checked =
                 check_program_shared(&shared.file, &shared.definitions, &options, &items);
-            assert_eq!(shared_checked.is_none(), takes_full, "{program}");
             let text = shown(&full, &full_checked);
             assert!(text.contains("(Function u"), "{text}");
-            if let Some(shared_checked) = shared_checked {
-                assert_eq!(text, shown(&shared, &shared_checked), "{program}");
-                let lifted = |c: &Checked| {
-                    let defs = full.definitions.defs().len() as u32;
-                    c.functions()
-                        .iter()
-                        .filter(|f| f.def_id.0 >= defs)
-                        .map(|f| f.def_id.0)
-                        .collect::<Vec<u32>>()
-                };
-                let (all, own) = (lifted(&full_checked), lifted(&shared_checked));
-                assert!(all.len() > own.len(), "{all:?} {own:?}");
-                assert_eq!(all[..own.len()], own[..]);
-            }
+            assert_eq!(text, shown(&shared, &shared_checked), "{program}");
+            let lifted = |c: &Checked| {
+                let defs = full.definitions.defs().len() as u32;
+                c.functions()
+                    .iter()
+                    .filter(|f| f.def_id.0 >= defs)
+                    .map(|f| f.def_id.0)
+                    .collect::<Vec<u32>>()
+            };
+            let (all, own) = (lifted(&full_checked), lifted(&shared_checked));
+            assert!(all.len() > own.len(), "{all:?} {own:?}");
+            assert_eq!(all[..own.len()], own[..]);
+            assert_eq!(
+                format!("{:?}", shared_module(shared_checked, &items)),
+                format!("{:?}", full_checked.into_module()),
+                "{program}"
+            );
         }
 
         // A program's closures print alike whatever std's size: std's one
@@ -1365,8 +1331,7 @@ pub fn zz(x: Int) -> Int {
             );
             let shared =
                 nova_resolver::resolve_program_with_shared_std_for_check(&sources, &shared_std);
-            let checked = check_program_shared(&shared.file, &shared.definitions, &options, &items)
-                .expect("the shared path checks it");
+            let checked = check_program_shared(&shared.file, &shared.definitions, &options, &items);
             own_lifted.push(checked.std_closures - checked.closures);
             let spliced = shared_module(checked, &items);
             assert_eq!(
