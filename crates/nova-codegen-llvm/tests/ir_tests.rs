@@ -183,6 +183,22 @@ fn floats_use_hex_constants_and_fp_ops() {
     assert_well_formed(&ir);
 }
 
+/// A float `%` is `frem double` (6.3), which LLVM lowers to a call of C's
+/// `fmod`: no declaration of its own, since the link's `-lm` (or the C
+/// runtime on Windows) provides it; `%=` emits the same.
+#[test]
+fn a_float_remainder_is_frem() {
+    let ir = ir_for(
+        "fn main() {\n\
+             let a = 5.5\n let b = 2.0\n let mut c = a % b\n c %= 0.5\n\
+             println(\"${c}\")\n\
+         }",
+    );
+    assert_eq!(ir.matches(" = frem double ").count(), 2, "{ir}");
+    assert!(!ir.contains("@fmod"), "{ir}");
+    assert_well_formed(&ir);
+}
+
 /// The `.ll` emitter writes each float constant as the hex of its bits,
 /// which is what `Float.to_bits` gives at run time (5.0 spec §5.4): every
 /// literal `tests/runtime/float_bits.nova` shows is in its IR as the hex its

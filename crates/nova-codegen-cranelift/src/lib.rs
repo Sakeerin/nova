@@ -85,15 +85,15 @@ pub fn compile_jit(mir: &MirModule) -> Result<CompiledProgram> {
     // cranelift-jit tries its lookup functions last added first, its own
     // `dlsym(RTLD_DEFAULT, name)` last. On Linux the process does not load
     // `libm.so.6`, so this one searches the process as that default does,
-    // then libm: an `extern "C"` `sqrt` resolves under `nova run` as `nova
-    // build`'s link resolves it (issue #3).
+    // then libm: an `extern "C"` `sqrt`, or the `fmod` a float `%` calls,
+    // resolves under `nova run` as `nova build`'s link resolves it (issue #3).
     #[cfg(target_os = "linux")]
     builder.symbol_lookup_fn(Box::new(nova_runtime::jit::lookup));
     let mut module = JITModule::new(builder);
 
     let functions = {
         let mut cg = Codegen::new(&mut module);
-        cg.declare_runtime()?;
+        cg.declare_runtime(mir)?;
         cg.declare_externs(mir)?;
         cg.declare_functions(mir, None)?;
         cg.define_functions(mir)?;
@@ -159,7 +159,7 @@ pub fn compile_object(mir: &MirModule) -> Result<Vec<u8>> {
 
     {
         let mut cg = Codegen::new(&mut module);
-        cg.declare_runtime()?;
+        cg.declare_runtime(mir)?;
         cg.declare_externs(mir)?;
         cg.declare_functions(mir, Some(NOVA_ENTRY_SYMBOL))?;
         cg.define_functions(mir)?;
@@ -168,6 +168,29 @@ pub fn compile_object(mir: &MirModule) -> Result<Vec<u8>> {
 
     let product = module.finish();
     product.emit().context("emitting object file")
+}
+
+/// The C symbol a float `%` calls: Cranelift has no float remainder
+/// instruction, nor `fmod` among its libcalls (6.3).
+const FMOD: &str = "fmod";
+
+/// Whether `mir` holds a float `%` (a `%=` too), so that the module must
+/// import [`FMOD`]: a module without one declares nothing new.
+fn holds_a_float_remainder(mir: &MirModule) -> bool {
+    mir.functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.stmts)
+        .any(|s| {
+            matches!(
+                s,
+                Stmt::Bin {
+                    op: nova_hir::BinOp::Rem,
+                    class: OperandClass::Float,
+                    ..
+                }
+            )
+        })
 }
 
 fn native_isa(pic: bool) -> Result<Arc<dyn TargetIsa>> {
@@ -237,7 +260,14 @@ impl<'m, M: ClModule> Codegen<'m, M> {
         sig
     }
 
-    fn declare_runtime(&mut self) -> Result<()> {
+    /// Import every runtime function, `nova_rt_str_new`, and C's `fmod`
+    /// when `mir` holds a float `%` ([`holds_a_float_remainder`]), in the
+    /// ISA's default convention: `nova run`'s JIT finds it on Linux through
+    /// `nova_runtime::jit::lookup`, elsewhere through its own search, and
+    /// `nova build` links it as the `.ll`'s `frem` is linked (6.3). A
+    /// program's own `extern "C"` `fmod` of the same signature is the same
+    /// import.
+    fn declare_runtime(&mut self, mir: &MirModule) -> Result<()> {
         for rt in RtFunc::ALL {
             let (params, ret) = rt.signature();
             let sig = self.make_signature(&params, ret);
@@ -258,6 +288,14 @@ impl<'m, M: ClModule> Codegen<'m, M> {
             .declare_function("nova_rt_str_new", Linkage::Import, &sig)
             .context("declaring nova_rt_str_new")?;
         self.runtime.insert("nova_rt_str_new", id);
+        if holds_a_float_remainder(mir) {
+            let sig = self.make_signature(&[MirTy::F64, MirTy::F64], MirTy::F64);
+            let id = self
+                .module
+                .declare_function(FMOD, Linkage::Import, &sig)
+                .context("declaring fmod")?;
+            self.runtime.insert(FMOD, id);
+        }
         Ok(())
     }
 
@@ -269,6 +307,19 @@ impl<'m, M: ClModule> Codegen<'m, M> {
     fn declare_externs(&mut self, mir: &MirModule) -> Result<()> {
         for ext in &mir.externs {
             let sig = self.make_signature(&ext.params, ext.ret);
+            // A float `%`'s `fmod` is declared first, as C's; one name
+            // cannot be imported under two signatures.
+            if ext.symbol == FMOD
+                && self.runtime.contains_key(FMOD)
+                && (ext.params.as_slice(), ext.ret)
+                    != ([MirTy::F64, MirTy::F64].as_slice(), MirTy::F64)
+            {
+                return Err(anyhow!(
+                    "float remainder (%) calls C's `fmod(Float, Float) -> Float`, which the \
+                     Cranelift backend cannot import beside this program's `extern \"C\"` \
+                     `fmod` of another signature"
+                ));
+            }
             let id = self
                 .module
                 .declare_function(&ext.symbol, Linkage::Import, &sig)
@@ -861,17 +912,21 @@ impl<'a, 'm, M: ClModule> Translator<'a, 'm, M> {
         r: Value,
     ) -> Result<Value> {
         use nova_hir::BinOp::*;
+        if matches!((class, op), (OperandClass::Float, Rem)) {
+            // No float remainder instruction: C's `fmod`, which
+            // `declare_runtime` imported for this module (6.3).
+            let fmod = self.rt(FMOD);
+            return self
+                .call_func_id(fmod, &[l, r])?
+                .ok_or_else(|| anyhow!("`fmod` returned no value"));
+        }
         let ins = self.builder.ins();
         let v = match (class, op) {
             (OperandClass::Float, Add) => ins.fadd(l, r),
             (OperandClass::Float, Sub) => ins.fsub(l, r),
             (OperandClass::Float, Mul) => ins.fmul(l, r),
             (OperandClass::Float, Div) => ins.fdiv(l, r),
-            (OperandClass::Float, Rem) => {
-                return Err(anyhow!(
-                    "float remainder (%) is not supported yet by the Cranelift backend"
-                ))
-            }
+            (OperandClass::Float, Rem) => unreachable!("a float `%` calls `fmod` above"),
             (OperandClass::Float, Eq) => ins.fcmp(FloatCC::Equal, l, r),
             (OperandClass::Float, Ne) => ins.fcmp(FloatCC::NotEqual, l, r),
             (OperandClass::Float, Lt) => ins.fcmp(FloatCC::LessThan, l, r),
@@ -953,6 +1008,102 @@ mod tests {
     // and running it would print into the test harness output.
 
     use nova_mir::RtFunc;
+
+    use nova_hir::BinOp;
+    use nova_mir::{Block, Function, MirTy, Module, OperandClass, Stmt, Temp, Terminator};
+
+    /// `main` holding `op` on two floats.
+    fn float_bin(op: BinOp) -> Module {
+        Module {
+            functions: vec![Function {
+                name: "main".to_string(),
+                params: 0,
+                takes_env: false,
+                capture_count: 0,
+                temps: vec![MirTy::F64; 3],
+                ret: MirTy::Unit,
+                is_async: false,
+                blocks: vec![Block {
+                    stmts: vec![
+                        Stmt::ConstFloat(Temp(0), 5.5),
+                        Stmt::ConstFloat(Temp(1), 2.0),
+                        Stmt::Bin {
+                            dst: Temp(2),
+                            op,
+                            class: OperandClass::Float,
+                            lhs: Temp(0),
+                            rhs: Temp(1),
+                        },
+                    ],
+                    term: Terminator::Return(None),
+                }],
+            }],
+            externs: Vec::new(),
+            runtime_alloc: None,
+            runtime_exports: Vec::new(),
+        }
+    }
+
+    /// Whether an object's bytes name the symbol `name`: in its string
+    /// table, NUL-terminated (ELF; Mach-O with its `_`), or inline in a
+    /// COFF symbol, NUL-padded.
+    fn names(object: &[u8], name: &str) -> bool {
+        let needle = format!("{name}\0");
+        object.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
+    /// A float `%` calls C's `fmod`, which Cranelift has no instruction
+    /// for (6.3): the object imports `fmod` when its module holds one, and
+    /// a module without one imports nothing new.
+    #[test]
+    fn a_float_remainder_alone_imports_fmod() {
+        let rem = super::compile_object(&float_bin(BinOp::Rem)).expect("an object");
+        assert!(names(&rem, "fmod"), "no fmod in the object");
+        let add = super::compile_object(&float_bin(BinOp::Add)).expect("an object");
+        assert!(!names(&add, "fmod"), "fmod in an object without a float %");
+        assert!(super::holds_a_float_remainder(&float_bin(BinOp::Rem)));
+        assert!(!super::holds_a_float_remainder(&float_bin(BinOp::Div)));
+    }
+
+    /// `float_bin(op)` with the program's own `extern "C"` `fmod` taking
+    /// `params` and returning `ret`.
+    fn beside_an_extern_fmod(op: BinOp, params: Vec<MirTy>, ret: MirTy) -> Module {
+        let mut mir = float_bin(op);
+        mir.externs.push(nova_mir::ExternDecl {
+            symbol: "fmod".to_string(),
+            abi: nova_mir::ExternAbi::C,
+            params,
+            ret,
+        });
+        mir
+    }
+
+    /// A program's own `extern "C"` `fmod` of C's signature is the import
+    /// a float `%` calls; one of another signature cannot be imported
+    /// beside it, which the backend refuses in words naming the clash, as
+    /// it refused a float `%` before 6.3, not with Cranelift's own error.
+    #[test]
+    fn a_float_remainder_beside_an_extern_fmod_of_another_signature_is_refused() {
+        let same = beside_an_extern_fmod(BinOp::Rem, vec![MirTy::F64; 2], MirTy::F64);
+        assert!(super::compile_object(&same).is_ok());
+        let other = beside_an_extern_fmod(BinOp::Rem, vec![MirTy::I64], MirTy::I64);
+        let err = format!(
+            "{:#}",
+            super::compile_object(&other).expect_err("a refusal")
+        );
+        assert_eq!(
+            err,
+            "float remainder (%) calls C's `fmod(Float, Float) -> Float`, which the \
+             Cranelift backend cannot import beside this program's `extern \"C\"` `fmod` \
+             of another signature"
+        );
+        let jit = super::compile_jit(&other)
+            .map(|_| ())
+            .expect_err("a refusal");
+        assert_eq!(format!("{jit:#}"), err);
+        let alone = beside_an_extern_fmod(BinOp::Add, vec![MirTy::I64], MirTy::I64);
+        assert!(super::compile_object(&alone).is_ok());
+    }
 
     /// Every `RtFunc` must have a matching entry in `nova_runtime::symbols()`.
     ///

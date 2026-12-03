@@ -612,7 +612,7 @@ impl FnEmit {
                 OpSub => "fsub"
                 OpMul => "fmul"
                 OpDiv => "fdiv"
-                OpRem => return Err("float remainder (%) is not supported by the LLVM backend")
+                OpRem => "frem"
                 _ => return Err("bitwise operators are not defined for Float")
             }
         } else {

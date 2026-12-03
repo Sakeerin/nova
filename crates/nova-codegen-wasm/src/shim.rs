@@ -74,6 +74,8 @@ fn host(name: &str) -> Result<&'static str> {
         "str_to_float" => "  str_to_float: (s) => floatFrom(text(s)),\n",
         "str_is_float" => "  str_is_float: (s) => (FLOAT_TEXT.test(text(s)) ? 1 : 0),\n",
         "float_to_bits" => "  float_to_bits: (v) => floatBits(v),\n",
+        // A float `%` (6.3): JS's `%` is C's `fmod`.
+        "float_rem" => "  float_rem: (a, b) => a % b,\n",
         "str_to_upper" => "  str_to_upper: (s) => string(text(s).toUpperCase()),\n",
         "str_to_lower" => "  str_to_lower: (s) => string(text(s).toLowerCase()),\n",
         "int_hash_seed" => "  int_hash_seed: () => hashSeed(),\n",
@@ -236,6 +238,16 @@ mod tests {
         assert!(js.contains("  println: (s) =>"), "{js}");
         assert!(!js.contains("  print: (s) =>"), "{js}");
         assert!(!js.contains("  panic: (s) =>"), "{js}");
+    }
+
+    /// A float `%`'s host function is JS's `%`, which is C's `fmod`, and
+    /// only a module that imports it has it (6.3).
+    #[test]
+    fn float_rem_is_in_env_only_when_imported() {
+        let js = shim(&["float_rem"]).expect("a shim");
+        assert!(js.contains("  float_rem: (a, b) => a % b,\n"), "{js}");
+        let plain = shim(&["println"]).expect("a shim");
+        assert!(!plain.contains("float_rem"), "{plain}");
     }
 
     /// The float algorithms and the seed come only with the functions that

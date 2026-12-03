@@ -100,8 +100,9 @@
 //! read 5.4's text. N's after form is `selfhost mir --std DIR --ll FILE…`,
 //! and the `.ll` is compared byte for byte with the rest of the dump; on
 //! S0's side it is checked too: present exactly when the root lowered, an
-//! error on the float `%` case alone, and every form the emitter handles
-//! occurring in it, or listed unreachable ([`LL_UNREACHABLE`]). The `.ll`
+//! error nowhere (the float `%` case's, until 6.3), and every form the
+//! emitter handles occurring in it, or listed unreachable
+//! ([`LL_UNREACHABLE`]). The `.ll`
 //! equals `build --release`'s intermediate on a few programs. A
 //! difference in it is reported by its line, `define` and block.
 //!
@@ -1970,7 +1971,7 @@ fn the_ll_mismatch_report_names_the_define_and_block() {
         "    (Block bb0",
         "      (Return _)))",
         "(Diagnostics)",
-        "(Ll error \"float remainder (%) is not supported by the LLVM backend\")",
+        "(Ll error \"bitwise operators are not defined for Float\")",
         "",
     ]
     .join("\n");
@@ -2081,8 +2082,8 @@ fn the_ll_mismatch_report_names_the_define_and_block() {
         ),
         // The next root's part, with no `.ll` walked.
         (
-            "(Ll error \"float remainder",
-            "(Ll error \"Float remainder",
+            "(Ll error \"bitwise operators",
+            "(Ll error \"Bitwise operators",
             "b.nova, at line 6 of its dump, at its (Ll line",
         ),
         (
@@ -5204,12 +5205,9 @@ const MIR_S0: &[&str] = &["check", "--dump-mir"];
 /// after form wherever the harness runs it.
 const MIR_LL_S0: &[&str] = &["check", "--dump-mir", "--ll"];
 
-/// The words of the one emitter error a program reaches, float `%`, which
-/// type-checks and which the emitter refuses (5.5a, spec §2 item 5).
-const FLOAT_REMAINDER_WORDS: &str = "float remainder (%) is not supported by the LLVM backend";
-
-/// The case that reaches it, the only root whose `.ll` part is an error.
-const FLOAT_REMAINDER_CASE: &str = "ll_a_float_remainder_errs.nova";
+/// The float `%` case, which the emitters refused until 6.3 made it `frem`
+/// (5.5a, spec §2 item 5).
+const FLOAT_REMAINDER_CASE: &str = "ll_a_float_remainder.nova";
 
 /// S0's MIR dump before the async transform: `check --dump-mir
 /// --before-async`.
@@ -5354,24 +5352,17 @@ fn split_ll(dump: &str) -> (String, String) {
 /// The `.ll` parts of S0's after form (5.5a, spec §4, §6.2), which N's
 /// equal: `mir` and `ll` as [`split_ll`] gives them, the same roots in the
 /// same order. A root's `(Ll` part is there exactly when its `(Mir` line says
-/// `lowered=true`; it is `(Ll ok)` and the `.ll`, ending in a line break,
-/// or one line `(Ll error "…")`, which only [`FLOAT_REMAINDER_CASE`] gives,
-/// with [`FLOAT_REMAINDER_WORDS`].
+/// `lowered=true`; it is `(Ll ok)` and the `.ll`, ending in a line break: no
+/// program reaches an emitter error since 6.3 made a float `%` `frem`, the
+/// last one a program reached.
 fn check_ll(mir: &str, ll: &str) {
     let (mir, ll) = (parts_by_root(mir), parts_by_root(ll));
     assert_eq!(mir.len(), ll.len(), "a .ll part with no root");
     for ((root, part), (ll_root, ll)) in mir.iter().zip(&ll) {
         assert_eq!(root, ll_root);
         let lowered = part.starts_with("(Mir runs=true checked=true lowered=true ");
-        let float_remainder = Path::new(root).ends_with(FLOAT_REMAINDER_CASE);
         if !lowered {
             assert_eq!(ll, "", "{root}: a .ll for a root that did not lower");
-        } else if float_remainder {
-            assert_eq!(
-                ll,
-                &format!("(Ll error \"{FLOAT_REMAINDER_WORDS}\")\n"),
-                "{root}"
-            );
         } else {
             let text = ll
                 .strip_prefix("(Ll ok)\n")
@@ -6117,8 +6108,8 @@ const LL_STATEMENTS: [&str; 25] = [
 const LL_TERMINATORS: [&str; 5] = ["Goto", "Branch", "Switch", "Return", "Trap"];
 
 /// The (operator, class) pairs the type checker admits in a `Bin` (spec
-/// 5.5a §6.3): 16 on `Int`, 10 on `Float`, `Eq` and `Ne` on `Bool`. A float
-/// `%` is an error ([`LL_ERRORS`]).
+/// 5.5a §6.3): 16 on `Int`, 11 on `Float` (`Rem` since 6.3, `frem`), `Eq`
+/// and `Ne` on `Bool`.
 const LL_BINS: [(&str, &[&str]); 3] = [
     (
         "Int",
@@ -6130,7 +6121,7 @@ const LL_BINS: [(&str, &[&str]); 3] = [
     (
         "Float",
         &[
-            "Add", "Sub", "Mul", "Div", "Eq", "Ne", "Lt", "Le", "Gt", "Ge",
+            "Add", "Sub", "Mul", "Div", "Rem", "Eq", "Ne", "Lt", "Le", "Gt", "Ge",
         ],
     ),
     ("Bool", &["Eq", "Ne"]),
@@ -6138,11 +6129,10 @@ const LL_BINS: [(&str, &[&str]); 3] = [
 
 /// The emitter's errors (`bail!`), each by a name and the start of its
 /// words: a root's `(Ll error "…")` line is the form `(Ll error NAME)`.
-const LL_ERRORS: [(&str, &str); 5] = [
+const LL_ERRORS: [(&str, &str); 4] = [
     ("no main", "no `main` function in MIR module"),
     ("Await", "an `.await` marker reached codegen: "),
     ("Mem", "a WASM memory access ("),
-    ("float %", FLOAT_REMAINDER_WORDS),
     (
         "float bitwise",
         "bitwise operators are not defined for Float",
@@ -6426,8 +6416,10 @@ fn every_form_the_emitter_handles_occurs_in_the_compared_ll() {
                 .collect::<Vec<_>>()
         ),
     );
+    // No root reaches an emitter error since 6.3 made the float `%` case's
+    // `frem` (5.5a's one error).
     assert!(
-        roots >= 600 && errors == 1,
+        roots >= 600 && errors == 0,
         "{roots} roots, {errors} errors"
     );
     let forms = ll_forms(&runtime);
@@ -6806,12 +6798,11 @@ fn n_lowers_the_depth_cases_on_a_1_mb_main_thread() {
 /// The `.ll` the MIR dump prints is what `build --release` writes (5.5a,
 /// spec §3.3), on S0 alone: on a loose program, a package's
 /// `src/main.nova`, an async program, one with an extern and
-/// `mir_every_native_form.nova`, `nova build --release FILE -o OUT` with no
-/// LLVM toolchain (`NOVA_CLANG` and `NOVA_LLC` a file that is not there)
-/// and a fresh `$NOVA_HOME` exits 1 and leaves `OUT.nova.ll`, byte for byte
-/// the root's `.ll` in one `check --dump-mir --ll` of them all; on the
-/// float `%` case it leaves none, and its stderr ends with the words the
-/// dump's `(Ll error` line quotes.
+/// `mir_every_native_form.nova` and the float `%` case, `nova build --release
+/// FILE -o OUT` with no LLVM toolchain (`NOVA_CLANG` and `NOVA_LLC` a file
+/// that is not there) and a fresh `$NOVA_HOME` exits 1 and leaves
+/// `OUT.nova.ll`, byte for byte the root's `.ll` in one `check --dump-mir
+/// --ll` of them all. The float `%` case left none until 6.3 made it `frem`.
 #[test]
 fn the_ll_dump_is_what_build_release_writes() {
     let dir = fresh_dir("ll-build-release");
@@ -6855,19 +6846,6 @@ fn the_ll_dump_is_what_build_release_writes() {
         let stderr = String::from_utf8_lossy(&built.stderr);
         assert_eq!(built.status.code(), Some(1), "{file}: {stderr}");
         let written = dir.join(format!("out{i}.nova.ll"));
-        if file.ends_with(FLOAT_REMAINDER_CASE) {
-            assert!(!written.exists(), "{file}");
-            assert_eq!(
-                part,
-                &format!("(Ll error \"{FLOAT_REMAINDER_WORDS}\")\n"),
-                "{file}"
-            );
-            assert!(
-                stderr.trim_end().ends_with(FLOAT_REMAINDER_WORDS),
-                "{file}: {stderr}"
-            );
-            continue;
-        }
         assert!(
             stderr.contains("release build failed; generated LLVM IR left at "),
             "{file}: {stderr}"
@@ -7429,7 +7407,7 @@ const PROBE_INPUTS: &[(&str, &str)] = &[
     ("parse.nova", "fn main() {\n    let x = (1 + \n}\n"),
     // Clean.
     ("clean.nova", "fn main() {\n    println(\"clean\")\n}\n"),
-    // Float `%`: `check` is clean; the emitter refuses it.
+    // Float `%`: `check` is clean, and `build --release` writes `frem` (6.3).
     (
         "frem.nova",
         "fn main() {\n    let a = 5.5\n    let b = 2.0\n    println(\"${a % b}\")\n}\n",

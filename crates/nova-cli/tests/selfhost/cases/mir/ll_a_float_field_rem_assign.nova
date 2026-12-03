@@ -1,0 +1,9 @@
+// `%=` on a float field (6.3): a `Bin Rem Float`, then the store, in both
+// emitters' `.ll` as `frem double`.
+record Gauge { level: Float }
+
+fn main() {
+    let mut g = Gauge { level: 10.5 }
+    g.level %= 4.0
+    println("${g.level}")
+}

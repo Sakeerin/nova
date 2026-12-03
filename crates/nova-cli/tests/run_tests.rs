@@ -12921,6 +12921,16 @@ fn float_bits_runs() {
     golden_three_ways("float_bits", false);
 }
 
+/// Float `%` (6.3): C's `fmod`, at each sign, an exact remainder a naive
+/// `a - trunc(a / b) * b` misses, a zero divisor's and an infinite
+/// dividend's NaN, a signed zero, an infinite divisor and `%=`, under `nova
+/// run` (Cranelift's `fmod`, found on Linux through `nova_runtime::jit`) and
+/// `nova build`; `release_golden_suite` builds it with `--release`.
+#[test]
+fn float_remainder_runs() {
+    golden_three_ways("float_remainder", false);
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]
