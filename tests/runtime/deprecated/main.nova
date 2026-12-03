@@ -1,0 +1,15 @@
+// Each deprecated item of `old` used once from another module: one E0106
+// a use, with the item's note, on every backend; the program runs (6.3).
+import old::{old_add, MAX, Point, Shade, Shape, Counter, inside, shade_name}
+
+fn main() {
+    println("${old_add(2, 3)}")
+    println("${MAX}")
+    let p = Point { x: 1, y: 2 }
+    println("${p.x + p.y}")
+    println(shade_name(Shade::Dark))
+    let c = Counter { n: 3 }
+    println("${c.area()}")
+    println("${c.incr().n}")
+    println("${inside()}")
+}

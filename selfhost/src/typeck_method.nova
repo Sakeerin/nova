@@ -83,6 +83,7 @@ impl Checker {
                 return error_expr(span)
             }
         }
+        self.note_deprecated_use(def_id, -1, path.segments.at(0).span)
         let mut type_args: Vec<Ty> = Vec::new()
         for _ in 0..rec.generics { type_args.push(fcx.icx.fresh()) }
         let record_ty = TyRecord(def_id, type_args)
@@ -516,17 +517,21 @@ impl Checker {
         }
         match self.resolve_method_on(recv_ty, fcx, method.value) {
             MethodResInherent(def_id) => {
+                self.note_deprecated_use(def_id, -1, method.span)
                 self.check_mutable_receiver(fcx, def_id, receiver_ast, span)
                 self.emit_inherent_call(fcx, def_id, receiver, args, span)
             }
-            MethodResTrait(trait_id, method_idx) => self.emit_trait_call(
-                fcx,
-                trait_id,
-                method_idx,
-                TraitCallSelfReceiver(receiver, receiver_ast),
-                args,
-                span,
-            )
+            MethodResTrait(trait_id, method_idx) => {
+                self.note_deprecated_use(trait_id, method_idx, method.span)
+                self.emit_trait_call(
+                    fcx,
+                    trait_id,
+                    method_idx,
+                    TraitCallSelfReceiver(receiver, receiver_ast),
+                    args,
+                    span,
+                )
+            }
             MethodResAmbiguous => {
                 self.error(
                     "E0015",

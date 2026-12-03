@@ -2085,7 +2085,14 @@ pub fn parse_std(
         .copied()
         .chain(extra_std.map(|(_, file_id)| file_id))
         .collect();
+    parse_std_from(&std_entries, &std_file_ids)
+}
 
+/// [`parse_std`] of the std modules `std_entries`, each a name and its
+/// text, under its id in `std_file_ids`: a std whose modules' texts a
+/// caller changed, as a test of what std's own code never does (6.3:
+/// std never warns of its own deprecated items).
+pub fn parse_std_from(std_entries: &[(&str, &str)], std_file_ids: &[FileId]) -> ParsedStd {
     // Compile each implicit std module (in `std_entries` order) so their
     // public types/traits/values get real DefIds and layouts (and are then
     // glob-imported into every other module below). Each ships with the

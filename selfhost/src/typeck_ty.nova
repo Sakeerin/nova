@@ -158,6 +158,7 @@ impl Checker {
         }
         let def_id = self.resolve_type_in(self.cur_module, name)
         if def_id >= 0 {
+            self.note_deprecated_use(def_id, -1, segs.at(0).span)
             let is_record = match self.kind_of(def_id) {
                 DefKindRecord(_) => true
                 _ => false
@@ -271,6 +272,7 @@ impl Checker {
         let name = if segs.is_empty() { "" } else { segs.last().value }
         let id = self.resolve_trait_in(self.cur_module, name)
         if id >= 0 {
+            if !segs.is_empty() { self.note_deprecated_use(id, -1, segs.last().span) }
             if !int_in(slot, id) { slot.push(id) }
         } else if !self.missing_on_target(name, b.span) {
             self.error("E0001", "cannot find trait `${name}`", b.span)

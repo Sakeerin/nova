@@ -180,6 +180,111 @@ fn a_path_dependencys_warning_is_still_shown() {
     assert_eq!(checked.warnings, 1);
 }
 
+/// A module deprecating `old_add`, and a library using it from another
+/// module: E0106 in the library's file (6.3).
+const DEPRECATING: &str =
+    "@deprecated(\"use add\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n";
+const USING: &str = "import old::{old_add}\n\npub fn pick(n: Int) -> Int { old_add(n, 1) }\n";
+
+/// A registry dependency's own use of its other module's deprecated item:
+/// E0106 there, labelled in the dependency's file alone, is neither shown
+/// nor counted, as its other warnings (6.3, spec §3.1.5).
+#[test]
+fn a_dependencys_own_deprecated_use_is_neither_shown_nor_counted() {
+    let dir = fresh("dependency-deprecated");
+    let (app, offline) = project(&dir, MAIN, USING);
+    let json = dir
+        .join("registry")
+        .join("src")
+        .join(nova_pm::index_dir_name(INDEX))
+        .join("json-1.0.0");
+    write(&json, &[("src/old.nova", DEPRECATING)]);
+    let checked =
+        check_program_counted(Program::for_package_in(&app, Roots::Program, &offline)).unwrap();
+    assert_eq!(
+        checked,
+        Checked {
+            errors: 0,
+            warnings: 0
+        }
+    );
+    assert!(codes(Program::for_package_in(&app, Roots::Program, &offline)).is_empty());
+}
+
+/// A program's use of a registry dependency's deprecated item: E0106,
+/// labelled at the program's use alone, is shown and counted (6.3).
+#[test]
+fn a_programs_use_of_a_dependencys_deprecated_item_is_shown() {
+    let dir = fresh("uses-deprecated");
+    let lib = "@deprecated(\"use choose\")\npub fn pick(n: Int) -> Int { n }\n";
+    let (app, offline) = project(&dir, MAIN, lib);
+    let checked =
+        check_program_counted(Program::for_package_in(&app, Roots::Program, &offline)).unwrap();
+    assert_eq!(
+        checked,
+        Checked {
+            errors: 0,
+            warnings: 1
+        }
+    );
+    assert_eq!(
+        codes(Program::for_package_in(&app, Roots::Program, &offline)),
+        ["E0106"]
+    );
+}
+
+/// A path dependency's own use of its other module's deprecated item is
+/// shown, as its other warnings are (6.3).
+#[test]
+fn a_path_dependencys_own_deprecated_use_is_shown() {
+    let dir = fresh("path-deprecated");
+    write(
+        &dir.join("geom"),
+        &[
+            ("nova.toml", manifest("geom", "0.1.0", "").as_str()),
+            ("src/lib.nova", USING),
+            ("src/old.nova", DEPRECATING),
+        ],
+    );
+    let app = dir.join("app");
+    write(
+        &app,
+        &[
+            (
+                "nova.toml",
+                manifest(
+                    "app",
+                    "0.1.0",
+                    "\n[dependencies]\ngeom = { path = \"../geom\" }\n",
+                )
+                .as_str(),
+            ),
+            (
+                "src/main.nova",
+                "import geom\n\nfn main() {\n    println(\"${pick(3)}\")\n}\n",
+            ),
+        ],
+    );
+    let offline = Offline {
+        registry: Some(dir.join("registry")),
+        lock: None,
+        dev: true,
+    };
+    let checked =
+        check_program_counted(Program::for_package_in(&app, Roots::Program, &offline)).unwrap();
+    assert_eq!(
+        checked,
+        Checked {
+            errors: 0,
+            warnings: 1
+        }
+    );
+    assert_eq!(
+        codes(Program::for_package_in(&app, Roots::Program, &offline)),
+        ["E0106"]
+    );
+}
+
 #[test]
 fn for_package_in_reads_no_dev_dependencies_when_told() {
     let dir = fresh("no-dev");

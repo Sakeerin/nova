@@ -1,0 +1,22 @@
+// E0106 from the item passes: a signature's types, a record's field and a
+// sum's payload, a bound, a supertrait, a trait method's signature, a
+// provided method's parameter (two passes, one E0106), an impl's header
+// and an extern-free const's type (6.3).
+import old::{Point, Old, Shade}
+
+record Holder { p: Point, s: Option<Shade> }
+
+type Either = | One(Point) | Two
+
+trait Sub: Old {
+    fn get(self) -> Point
+    fn put(self, p: Point) -> Int { p.x }
+}
+
+record Mine { n: Int }
+
+impl Old for Mine { fn o(self) -> Int { self.n } }
+
+fn pick<T: Old>(x: T, p: Point) -> Shade { Shade::Light }
+
+fn main() {}

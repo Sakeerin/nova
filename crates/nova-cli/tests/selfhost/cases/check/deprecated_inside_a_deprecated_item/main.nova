@@ -1,0 +1,7 @@
+// A use inside an item that is itself deprecated still warns (6.3).
+import old::{old_add}
+
+@deprecated("use `sum` instead")
+pub fn total(a: Int) -> Int { old_add(a, old_add(a, 1)) }
+
+fn main() { println("${total(1)}") }

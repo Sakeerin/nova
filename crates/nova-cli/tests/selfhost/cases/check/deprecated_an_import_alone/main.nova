@@ -1,0 +1,5 @@
+// An import of deprecated items is no use: no E0106 until a name is used
+// (6.3).
+import old::{old_add, Point, add}
+
+fn main() { println("${add(1, 2)}") }

@@ -1,0 +1,36 @@
+// Each kind of use of `old`'s deprecated items from another module: a
+// function called and as a value, a const, a record in a signature, an
+// annotation, a type argument and a literal, a sum's variants bare and
+// qualified in an expression and a pattern, a trait as a bound, in a
+// `where` clause and an impl's header, `Type::f` of an associated function
+// inherent and a trait's, inherent and trait methods on a concrete type
+// and through a bound, a provided method, a generic impl's and an array
+// impl's method: one E0106 each, at the use (6.3).
+import old::{old_add, MAX, Point, Shade, Light, Dark, Old, Shape, Counter, Box}
+
+record Mine { n: Int }
+
+impl Old for Mine { fn o(self) -> Int { self.n } }
+
+fn sig(p: Point) -> Point { p }
+fn bound<T: Old>(x: T) -> Int { x.o() }
+fn wh<T>(x: T) -> Int where T: Old { x.o() }
+fn via<T: Shape>(x: T) -> Int { x.area() + T::make().size() }
+
+fn main() {
+    let f = old_add
+    let q: Option<Point> = None
+    let p = sig(Point { x: f(1, MAX), y: 2 })
+    let t = Dark(3)
+    let s = Light
+    let n = match s {
+        Light => 0
+        Shade::Dark(k) => k
+    }
+    let c = Counter::start()
+    let m = Counter::make()
+    let b = Box { v: 1 }
+    let arr = [1, 2]
+    let _ = (q, t, bound(Mine { n: 1 }), wh(c), via(c))
+    println("${p.x + n + c.incr().n + c.area() + m.n + c.label().len() + b.get() + arr.total()}")
+}

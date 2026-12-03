@@ -167,6 +167,25 @@ impl Checker {
                         None => ()
                     }
                 }
+                let attrs = match item {
+                    TraitItemRequired(sig) => sig.attrs
+                    TraitItemProvided(f) => f.attrs
+                    TraitItemAssocType(_, _, _) => Vec::new()
+                }
+                match deprecation(attrs) {
+                    Some(note) => {
+                        let mut of_trait = match self.deprecated_trait_methods.get(def_id) {
+                            Some(m) => m
+                            None => Map::new()
+                        }
+                        let _ = of_trait.insert(
+                            methods.len(),
+                            Deprecation { name: "${decl.name.value}::${name.value}", note: note },
+                        )
+                        let _ = self.deprecated_trait_methods.insert(def_id, of_trait)
+                    }
+                    None => ()
+                }
                 methods.push(
                     TraitMethod {
                         name: name.value,
@@ -323,6 +342,7 @@ impl Checker {
                     let name = if segs.is_empty() { "" } else { segs.last().value }
                     let id = self.resolve_trait_in(self.cur_module, name)
                     if id >= 0 {
+                        if !segs.is_empty() { self.note_deprecated_use(id, -1, segs.last().span) }
                         trait_id = id
                     } else {
                         if !self.missing_on_target(name, tr.span) {

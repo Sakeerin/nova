@@ -48,6 +48,11 @@ pub record FnSig { pub generics: Int, pub bounds: Vec<Vec<Int>>, pub params: Vec
 /// Where a method's body is (`MethodLoc`).
 pub record MethodLoc { pub item_index: Int, pub method_index: Int, pub owner: MethodOwner }
 
+/// A deprecated definition, as E0106 names it (`Deprecation`, 6.3): its
+/// name (`Type::name` for an inherent method, `Trait::name` for a trait's
+/// method) and its note.
+pub record Deprecation { pub name: String, pub note: String }
+
 /// The `Self` of an impl block (`ImplSelf`); `trait_id` -1 for an inherent
 /// impl.
 pub record ImplSelf { pub ty: Ty, pub trait_id: Int }
@@ -113,6 +118,12 @@ pub record Checker {
     pub bodies: Bool,
     // The pattern being checked (`pats`, typeck_pattern.nova).
     pub pats: PatState,
+    // The deprecated definitions by id, a trait's deprecated methods by
+    // the trait's id and then the method's index, and where E0106 was
+    // given, each `(label, start, end)`, once a use (6.3).
+    pub deprecated: Map<Int, Deprecation>,
+    pub deprecated_trait_methods: Map<Int, Map<Int, Deprecation>>,
+    pub deprecated_warned: Vec<(String, Int, Int)>,
     // Rust's escape table for a witness's strings and characters, empty
     // until a witness or a range pattern's message needs it
     // (`escape_table`, typeck_pattern.nova).
@@ -255,6 +266,9 @@ fn new_checker(
         std_closures: n,
         bodies: false,
         pats: new_pat_state(),
+        deprecated: Map::new(),
+        deprecated_trait_methods: Map::new(),
+        deprecated_warned: Vec::new(),
         escapes: Vec::new(),
     }
 }
@@ -263,6 +277,9 @@ impl Checker {
     // Passes 2 to 5 (`collect_items`); pass 1 is the language server's
     // index alone.
     fn collect_items(mut self) {
+        // Before every pass that resolves a name (6.3).
+        self.collect_deprecations()
+        self.splice_deprecations()
         self.reject_self_type_params()
         self.collect_type_arities()
         self.splice_arities()
@@ -278,6 +295,129 @@ impl Checker {
         self.splice_signatures()
         self.collect_externs()
         self.splice_externs()
+    }
+
+    // The deprecated definitions among the program's own
+    // (`collect_deprecations`, 6.3): each function, const, record, sum,
+    // trait and inherent method or associated function with a note, under
+    // its E0106 name; a trait's methods are `collect_traits`'.
+    fn collect_deprecations(mut self) {
+        for i in 0..self.own_defs {
+            let item_index = match self.kind_of(i) {
+                DefKindFn(x) => x
+                DefKindConst(x) => x
+                DefKindRecord(x) => x
+                DefKindSum(x, _) => x
+                DefKindTrait(x) => x
+                DefKindMethod(x, _, _) => x
+                _ => continue
+            }
+            if item_index >= self.items.len() { continue }
+            let mut name = ""
+            let mut note: Option<String> = None
+            match self.items.at(item_index).value {
+                ItemFunction(f) => {
+                    name = f.name.value
+                    note = deprecation(f.attrs)
+                }
+                ItemConst(c) => {
+                    name = c.name.value
+                    note = deprecation(c.attrs)
+                }
+                ItemRecord(r) => {
+                    name = r.name.value
+                    note = deprecation(r.attrs)
+                }
+                ItemType(t) => {
+                    name = t.name.value
+                    note = deprecation(t.attrs)
+                }
+                ItemTrait(t) => {
+                    match self.kind_of(i) {
+                        DefKindTrait(_) => {
+                            name = t.name.value
+                            note = deprecation(t.attrs)
+                        }
+                        _ => ()
+                    }
+                }
+                ItemImpl(imp) => {
+                    match (self.kind_of(i), imp.trait_) {
+                        (DefKindMethod(_, mi, MethodOwnerImpl), None) => {
+                            let f = imp.functions.at(mi)
+                            name = "${impl_type_name(imp.ty.value)}::${f.name.value}"
+                            note = deprecation(f.attrs)
+                        }
+                        _ => ()
+                    }
+                }
+                _ => ()
+            }
+            match note {
+                Some(n) => {
+                    let _ = self.deprecated.insert(i, Deprecation { name: name, note: n })
+                }
+                None => ()
+            }
+        }
+    }
+
+    /// std's deprecated definitions, rebased (`Splice::Deprecations`).
+    fn splice_deprecations(mut self) {
+        let std = match self.std_tables() {
+            Some(t) => t
+            None => return
+        }
+        for id in 0..std.defs.defs.len() {
+            match std.deprecated.get(id) {
+                Some(d) => { let _ = self.deprecated.insert(id + self.rebase_def, d) }
+                None => ()
+            }
+        }
+    }
+
+    /// E0106 at `span` of the current file, a use of definition `owner`,
+    /// or of its trait's method `method` when `method >= 0`
+    /// (`note_deprecated_use`, 6.3): deprecated, used outside its own
+    /// module and outside std's, once a use; one label, at the use.
+    pub fn note_deprecated_use(mut self, owner: Int, method: Int, span: Span) {
+        if owner < 0 { return }
+        let found = if method < 0 {
+            self.deprecated.get(owner)
+        } else {
+            match self.deprecated_trait_methods.get(owner) {
+                Some(m) => m.get(method)
+                None => None
+            }
+        }
+        let d = match found {
+            Some(d) => d
+            None => return
+        }
+        if self.is_std_module(self.cur_module) { return }
+        let item_index = match self.kind_of(owner) {
+            DefKindFn(x) => x
+            DefKindConst(x) => x
+            DefKindRecord(x) => x
+            DefKindSum(x, _) => x
+            DefKindTrait(x) => x
+            DefKindMethod(x, _, _) => x
+            _ => return
+        }
+        if self.module_of(item_index) == self.cur_module { return }
+        for (f, s, e) in self.deprecated_warned.iter() {
+            if f == self.cur_file && s == span.start && e == span.end { return }
+        }
+        self.deprecated_warned.push((self.cur_file, span.start, span.end))
+        let mut w = Diagnostic::warning("E0106", "`${d.name}` is deprecated: ${d.note}")
+        w.add_primary(self.cur_file, span, "deprecated")
+        self.diagnostics.push(w)
+    }
+
+    /// A two-segment path's qualifier, `Point` in `Point::origin`, as a use
+    /// of the type it names (`note_qualifier`, 6.3).
+    pub fn note_qualifier(mut self, seg: Spanned<String>) {
+        self.note_deprecated_use(self.resolve_type_in(self.cur_module, seg.value), -1, seg.span)
     }
 
     /// Whether the definition `id` is the program's own, which the passes
@@ -632,6 +772,7 @@ impl Checker {
                 let name = if segs.is_empty() { "" } else { segs.last().value }
                 let id = self.resolve_trait_in(self.cur_module, name)
                 if id >= 0 {
+                    if !segs.is_empty() { self.note_deprecated_use(id, -1, segs.last().span) }
                     if !int_in(ids, id) { ids.push(id) }
                 } else if !self.missing_on_target(name, path.span) {
                     self.error("E0001", "cannot find trait `${name}`", path.span)
@@ -785,6 +926,10 @@ impl Checker {
                     assoc_types: assoc,
                 },
             )
+            match std.deprecated_trait_methods.get(t.def_id) {
+                Some(m) => { let _ = self.deprecated_trait_methods.insert(t.def_id + r, m) }
+                None => ()
+            }
         }
     }
 

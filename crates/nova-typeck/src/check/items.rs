@@ -35,6 +35,12 @@ pub struct ItemTables {
     pub(crate) impl_spans: Vec<Span>,
     pub(crate) impl_in_std: Vec<bool>,
     pub(crate) impl_method_spans: Vec<Vec<Span>>,
+    /// The deprecated definitions and trait methods, and the spans E0106
+    /// was given at in the item passes, which the bodies do not warn at
+    /// again (6.3).
+    pub(crate) deprecated: FxHashMap<DefId, Deprecation>,
+    pub(crate) deprecated_trait_methods: FxHashMap<(DefId, u32), Deprecation>,
+    pub(crate) deprecated_warned: FxHashSet<Span>,
     /// The item diagnostics, in the order the passes emitted them.
     pub diagnostics: Vec<Diagnostic>,
     index: Option<Index>,
@@ -655,6 +661,7 @@ impl Rebase {
 /// check would have collected std's items, at the end of a pass's loop.
 #[derive(Clone, Copy)]
 pub(super) enum Splice {
+    Deprecations,
     Arities,
     Supertraits,
     Records,
@@ -707,6 +714,9 @@ impl<'a> Checker<'a> {
             qualified_callee: None,
             pats: PatState::default(),
             quiet_splits: FxHashSet::default(),
+            deprecated: FxHashMap::default(),
+            deprecated_trait_methods: FxHashMap::default(),
+            deprecated_warned: FxHashSet::default(),
             impl_spans: Vec::new(),
             impl_in_std: Vec::new(),
             impl_method_spans: Vec::new(),
@@ -720,6 +730,10 @@ impl<'a> Checker<'a> {
         // Before any collection pass: every later pass builds a generic scope, and
         // one containing `Self` would give the name two meanings at once.
         self.note_item_declarations();
+        // Before every pass that resolves a name: a signature, a bound or an
+        // impl's header may use a deprecated item (6.3).
+        self.collect_deprecations();
+        self.splice(Splice::Deprecations);
         self.reject_self_type_params();
         self.collect_type_arities();
         self.splice(Splice::Arities);
@@ -759,6 +773,62 @@ impl<'a> Checker<'a> {
         self.splice(Splice::Externs);
     }
 
+    /// The deprecated definitions among the program's own (6.3, spec
+    /// §3.1.5): each function, const, record, sum, trait and inherent
+    /// method or associated function whose attributes hold a note
+    /// (`nova_ast::deprecation`), under its E0106 name. A trait's methods
+    /// are `collect_traits`', which numbers them.
+    fn collect_deprecations(&mut self) {
+        let file: &'a ast::File = self.file;
+        for (i, def) in self
+            .defs
+            .defs()
+            .iter()
+            .enumerate()
+            .take(self.own_defs as usize)
+        {
+            let named = |name: &Spanned<String>, attrs: &'a [ast::Attribute]| {
+                ast::deprecation(attrs).map(|note| (name.value.clone(), note))
+            };
+            let item = match &def.kind {
+                DefKind::Fn { item_index }
+                | DefKind::Const { item_index }
+                | DefKind::Record { item_index }
+                | DefKind::Sum { item_index, .. }
+                | DefKind::Trait { item_index }
+                | DefKind::Method { item_index, .. } => file.items.get(*item_index),
+                DefKind::ExternFn { .. } | DefKind::AssocType { .. } => None,
+            };
+            let found = match (&def.kind, item.map(|i| &i.value)) {
+                (DefKind::Fn { .. }, Some(ast::Item::Function(f))) => named(&f.name, &f.attrs),
+                (DefKind::Const { .. }, Some(ast::Item::Const(c))) => named(&c.name, &c.attrs),
+                (DefKind::Record { .. }, Some(ast::Item::Record(r))) => named(&r.name, &r.attrs),
+                (DefKind::Sum { .. }, Some(ast::Item::Type(t))) => named(&t.name, &t.attrs),
+                (DefKind::Trait { .. }, Some(ast::Item::Trait(t))) => named(&t.name, &t.attrs),
+                (
+                    DefKind::Method {
+                        method_index,
+                        owner: MethodOwner::Impl,
+                        ..
+                    },
+                    Some(ast::Item::Impl(imp)),
+                ) if imp.trait_.is_none() => {
+                    let f = &imp.functions[*method_index];
+                    ast::deprecation(&f.attrs).map(|note| {
+                        let ty = ast::impl_type_name(&imp.ty.value);
+                        (format!("{ty}::{}", f.name.value), note)
+                    })
+                }
+                _ => None,
+            };
+            if let Some((name, note)) = found {
+                let note = note.to_string();
+                self.deprecated
+                    .insert(DefId(i as u32), Deprecation { name, note });
+            }
+        }
+    }
+
     /// The tables, taken out of the checker.
     fn into_tables(self) -> ItemTables {
         ItemTables {
@@ -778,6 +848,9 @@ impl<'a> Checker<'a> {
             impl_spans: self.impl_spans,
             impl_in_std: self.impl_in_std,
             impl_method_spans: self.impl_method_spans,
+            deprecated: self.deprecated,
+            deprecated_trait_methods: self.deprecated_trait_methods,
+            deprecated_warned: self.deprecated_warned,
             diagnostics: self.diagnostics,
             index: self.index,
             cur_module: self.cur_module,
@@ -804,6 +877,9 @@ impl<'a> Checker<'a> {
         self.impl_spans = tables.impl_spans;
         self.impl_in_std = tables.impl_in_std;
         self.impl_method_spans = tables.impl_method_spans;
+        self.deprecated = tables.deprecated;
+        self.deprecated_trait_methods = tables.deprecated_trait_methods;
+        self.deprecated_warned = tables.deprecated_warned;
         self.diagnostics = tables.diagnostics;
         self.index = tables.index;
         self.cur_module = tables.cur_module;
@@ -846,6 +922,12 @@ impl<'a> Checker<'a> {
         };
         let std = &shared.tables;
         match at {
+            Splice::Deprecations => {
+                for id in sorted(&std.deprecated) {
+                    self.deprecated
+                        .insert(r.id(id), std.deprecated[&id].clone());
+                }
+            }
             Splice::Arities => {
                 for id in sorted(&std.type_arity) {
                     self.type_arity.insert(r.id(id), std.type_arity[&id]);
@@ -894,6 +976,11 @@ impl<'a> Checker<'a> {
             Splice::Traits => {
                 self.traits
                     .extend(std.traits.iter().map(|t| r.trait_def(t)));
+                for key in sorted(&std.deprecated_trait_methods) {
+                    let d = std.deprecated_trait_methods[&key].clone();
+                    self.deprecated_trait_methods
+                        .insert((r.id(key.0), key.1), d);
+                }
             }
             Splice::TraitDefaults => self.splice_methods(MethodOwner::TraitDefault),
             Splice::Impls => {
@@ -1105,6 +1192,84 @@ mod tests {
             assert_eq!(format!("{:?}", m.impls), format!("{:?}", items.impls));
             assert_eq!(format!("{:?}", m.externs), format!("{:?}", items.externs));
         }
+    }
+
+    /// std never warns of its own deprecated items (6.3, spec §3.1.5): with
+    /// a std whose `bytes` deprecates `bytes_from_ints`, which `io` and
+    /// `crypto` call, and whose `core` deprecates `Display::fmt`, which
+    /// std's bodies and every interpolation call, std alone gives no
+    /// diagnostic and stays shareable; a program's `bytes_from_ints(…)` and
+    /// `.fmt()` warn, its interpolation, a call the compiler writes, does
+    /// not; the shared check gives what the full check gives, std's
+    /// deprecations rebased.
+    #[test]
+    fn std_never_warns_of_its_own_deprecated_items() {
+        let texts: Vec<(&str, String)> = nova_resolver::STD_MODULES
+            .iter()
+            .map(|&(name, text)| {
+                let text = match name {
+                    "$std.bytes" => text.replacen(
+                        "pub fn bytes_from_ints(",
+                        "@deprecated(\"use from_ints\")\npub fn bytes_from_ints(",
+                        1,
+                    ),
+                    "$std.core" => text.replacen(
+                        "    fn fmt(self) -> String\n",
+                        "    @deprecated(\"use show\")\n    fn fmt(self) -> String\n",
+                        1,
+                    ),
+                    _ => text.to_string(),
+                };
+                (name, text)
+            })
+            .collect();
+        assert!(texts.iter().all(|(_, t)| !t.is_empty()));
+        let entries: Vec<(&str, &str)> = texts.iter().map(|(n, t)| (*n, t.as_str())).collect();
+        let ids: Vec<FileId> = entries.iter().map(|_| FileId::DUMMY).collect();
+        let parsed = || nova_resolver::parse_std_from(&entries, &ids);
+        let std = parsed();
+        let shared_std = SharedStd::new(CompileTarget::Native, parsed());
+        assert!(shared_std.shareable());
+        let alone = shared_std.alone();
+        let options = CheckOptions::default();
+        let items = SharedItems::new(&alone.file, &alone.definitions, &options);
+        assert!(items.shareable(), "std alone gave a diagnostic");
+        assert!(items.tables().deprecated.len() == 1);
+        assert!(items.tables().deprecated_trait_methods.len() == 1);
+        let program = "record R { n: Int }\nimpl Display for R {\n    \
+                       fn fmt(self) -> String { \"r\" }\n}\n\
+                       fn main() {\n    let b = bytes_from_ints([1])\n    let r = R { n: 1 }\n    \
+                       let shown = r.fmt()\n    println(\"${b.len()} ${r} ${shown}\")\n}\n";
+        let ast = parse(program);
+        let sources = [ModuleSource::new("main", &ast)];
+        let full = nova_resolver::resolve_program_with_std(CompileTarget::Native, &sources, &std);
+        let full_checked = check_program(&full.file, &full.definitions, &options);
+        let warned: Vec<(&str, &str)> = full_checked
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let at = d.labels[0].span;
+                (
+                    d.message.as_str(),
+                    &program[at.start as usize..at.end as usize],
+                )
+            })
+            .collect();
+        assert_eq!(
+            warned,
+            [
+                (
+                    "`bytes_from_ints` is deprecated: use from_ints",
+                    "bytes_from_ints"
+                ),
+                ("`Display::fmt` is deprecated: use show", "fmt"),
+            ]
+        );
+        let shared =
+            nova_resolver::resolve_program_with_shared_std_for_check(&sources, &shared_std);
+        let shared_checked =
+            check_program_shared(&shared.file, &shared.definitions, &options, &items);
+        assert_eq!(shown(&full, &full_checked), shown(&shared, &shared_checked));
     }
 
     /// The shared path gives a program what the full check gives it, with a

@@ -710,6 +710,101 @@ fn conflicting_cross_module_extern_signatures_report_e0075() {
     assert!(!stderr.contains("panicked"), "should not panic: {stderr}");
 }
 
+/// The E0106 headers `tests/runtime/deprecated/main.nova` gives, in order:
+/// one for each use in `main.nova` of an item `old.nova` deprecates, with
+/// its note, and none for `old.nova`'s own uses, in the items' module
+/// (6.3, ADR 0065).
+const DEPRECATED_WARNINGS: [&str; 6] = [
+    "warning[E0106]: `old_add` is deprecated: use `add` instead",
+    "warning[E0106]: `MAX` is deprecated: use `LIMIT` instead",
+    "warning[E0106]: `Point` is deprecated: use `Pair` instead",
+    "warning[E0106]: `Shade` is deprecated: use `Hue` instead",
+    "warning[E0106]: `Shape::area` is deprecated: use `size` instead",
+    "warning[E0106]: `Counter::incr` is deprecated: use `bump` instead",
+];
+
+/// `stderr`'s E0106s are [`DEPRECATED_WARNINGS`], each at `main.nova`.
+fn assert_deprecated_warnings(stderr: &str) {
+    let headers: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.starts_with("warning[E0106]"))
+        .collect();
+    assert_eq!(headers, DEPRECATED_WARNINGS, "stderr: {stderr}");
+    let at: Vec<&str> = stderr.lines().filter(|l| l.contains("┌─")).collect();
+    assert_eq!(at.len(), DEPRECATED_WARNINGS.len(), "stderr: {stderr}");
+    assert!(
+        at.iter().all(|l| l.contains("main.nova:")),
+        "stderr: {stderr}"
+    );
+}
+
+/// `tests/runtime/deprecated/`'s expected output.
+fn deprecated_stdout() -> String {
+    std::fs::read_to_string(repo_root().join("tests/runtime/deprecated/main.stdout"))
+        .expect("the expected output")
+        .replace("\r\n", "\n")
+}
+
+/// A module's deprecated function, const, record, sum, trait method and
+/// inherent method, each used once from `main.nova` under `nova run`: one
+/// E0106 a use, a warning, so the program runs (6.3).
+#[test]
+fn deprecated_run() {
+    let a = nova()
+        .arg("run")
+        .arg(repo_root().join("tests/runtime/deprecated/main.nova"))
+        .assert()
+        .success()
+        .stdout(deprecated_stdout());
+    assert_deprecated_warnings(&String::from_utf8_lossy(&a.get_output().stderr));
+}
+
+/// [`deprecated_run`] under `nova build`: the build warns as `run` does,
+/// and the executable prints the same.
+#[test]
+fn deprecated_build_standalone() {
+    deprecated_built(&[], "build");
+}
+
+/// [`deprecated_run`] under `nova build --release`, through `clang`, under
+/// `NOVA_REQUIRE_CLANG=1` as CI's Ubuntu leg sets it; elsewhere it says so
+/// and passes.
+#[test]
+fn deprecated_build_release() {
+    if std::env::var("NOVA_REQUIRE_CLANG").as_deref() != Ok("1") {
+        eprintln!("deprecated --release: not run (set NOVA_REQUIRE_CLANG=1 to run it)");
+        return;
+    }
+    deprecated_built(&["--release"], "release");
+}
+
+/// `tests/runtime/deprecated/main.nova` built with `flags` into
+/// `nova-deprecated-test-<name>` and run: [`DEPRECATED_WARNINGS`] from the
+/// build, the expected output from the executable.
+fn deprecated_built(flags: &[&str], name: &str) {
+    let dir = std::env::temp_dir().join(format!("nova-deprecated-test-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let exe = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
+    let a = nova()
+        .arg("build")
+        .args(flags)
+        .arg(repo_root().join("tests/runtime/deprecated/main.nova"))
+        .arg("-o")
+        .arg(&exe)
+        .assert()
+        .success();
+    assert_deprecated_warnings(&String::from_utf8_lossy(&a.get_output().stderr));
+    let out = Command::new(&exe)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(String::from_utf8_lossy(&out), deprecated_stdout());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn modules_run() {
     let expected = std::fs::read_to_string(repo_root().join("tests/runtime/modules/main.stdout"))

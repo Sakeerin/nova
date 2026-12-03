@@ -333,6 +333,8 @@ impl Checker {
                 match self.resolve_value_in(self.cur_module, name.value) {
                     Some(ResVariant(sum_id, vi)) => {
                         if self.variant_matches_scrutinee(fcx, sum_id, scrut_ty) {
+                            // A bare variant names its sum (6.3).
+                            self.note_deprecated_use(sum_id, -1, name.span)
                             return self.variant_pattern(
                                 fcx,
                                 sum_id,
@@ -413,6 +415,7 @@ impl Checker {
         match self.resolve_value_in(self.cur_module, name) {
             Some(ResVariant(sum_id, vi)) => {
                 if self.variant_matches_scrutinee(fcx, sum_id, scrut_ty) {
+                    self.note_deprecated_use(sum_id, -1, path.segments.at(0).span)
                     return self.variant_pattern(fcx, sum_id, vi, Vec::new(), scrut_ty, span)
                 }
             }
@@ -437,6 +440,7 @@ impl Checker {
         if sum_id >= 0 {
             let vi = self.variant_index(sum_id, v_name)
             if vi >= 0 && self.variant_matches_scrutinee(fcx, sum_id, scrut_ty) {
+                self.note_deprecated_use(sum_id, -1, first.span)
                 return self.variant_pattern(fcx, sum_id, vi, Vec::new(), scrut_ty, span)
             }
         }
@@ -505,6 +509,8 @@ impl Checker {
             self.error("E0010", "this variant does not belong to the matched type", span)
             return PatWildcard
         }
+        // Bare, the variant names its sum; qualified, its first segment.
+        self.note_deprecated_use(sum_id, -1, segs.at(0).span)
         self.variant_pattern(fcx, sum_id, vi, fields, scrut_ty, span)
     }
 

@@ -103,7 +103,11 @@ impl Checker {
             )
             ViewNodeExpr(e) => {
                 match text_child(e) {
-                    Some((_, content)) => return self.view_text(fcx, ui, content, e.span)
+                    Some((word, content)) => {
+                        // The written `text` is a use of std's (6.3).
+                        self.note_deprecated_use(ui.text, -1, word.span)
+                        return self.view_text(fcx, ui, content, e.span)
+                    }
                     None => ()
                 }
                 let x = self.check_expr(fcx, e)
@@ -195,6 +199,7 @@ impl Checker {
             }
             Some(_) => return self.not_builder(name)
         }
+        self.note_deprecated_use(def_id, -1, name.span)
         let sig = match self.sigs.at(def_id) {
             Some(s) => s
             None => return None

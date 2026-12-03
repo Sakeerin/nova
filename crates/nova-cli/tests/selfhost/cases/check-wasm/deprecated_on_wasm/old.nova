@@ -1,0 +1,9 @@
+@deprecated("use `add` instead")
+pub fn old_add(a: Int, b: Int) -> Int { a + b }
+
+pub record Counter { pub n: Int }
+
+impl Counter {
+    @deprecated("use `bump` instead")
+    pub fn incr(self) -> Counter { Counter { n: self.n + 1 } }
+}

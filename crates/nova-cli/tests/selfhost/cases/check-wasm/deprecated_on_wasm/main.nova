@@ -1,0 +1,4 @@
+// E0106 for the WASM target, as natively (6.3).
+import old::{old_add, Counter}
+
+fn main() { println("${old_add(1, Counter { n: 1 }.incr().n)}") }

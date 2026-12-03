@@ -1895,6 +1895,46 @@ fn gate_program_with(name: &str, kind: &str, env: &[(&str, &str)]) {
     assert_eq!(stdout(&a), expected);
 }
 
+/// `tests/runtime/deprecated/` for WASM, run under Node (6.3): the build
+/// gives one E0106 for each use in `main.nova` of an item `old.nova`
+/// deprecates, and none for `old.nova`'s own, and the program prints its
+/// native output.
+#[test]
+fn deprecated_builds_with_its_warnings_and_runs_under_node() {
+    let Some(node) = node() else { return };
+    let source = repo_root().join("tests/runtime/deprecated/main.nova");
+    let expected = std::fs::read_to_string(source.with_extension("stdout"))
+        .expect("the expected output")
+        .replace("\r\n", "\n");
+    let dir = std::env::temp_dir().join("nova-deprecated-test-wasm");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create the test directory");
+    let file = source.to_string_lossy().into_owned();
+    let out = dir.join("dist").to_string_lossy().into_owned();
+    let a = nova_in(&dir, &["build", "--target", "wasm", &file, "-o", &out]).success();
+    let err = stderr(&a);
+    let headers: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("warning[E0106]"))
+        .map(|l| l.split(" is deprecated").next().unwrap_or(l))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "warning[E0106]: `old_add`",
+            "warning[E0106]: `MAX`",
+            "warning[E0106]: `Point`",
+            "warning[E0106]: `Shade`",
+            "warning[E0106]: `Shape::area`",
+            "warning[E0106]: `Counter::incr`",
+        ],
+        "{err}"
+    );
+    assert!(!err.contains("old.nova:"), "{err}");
+    let a = run_wasm(node, &dir.join("dist")).success();
+    assert_eq!(stdout(&a), expected);
+}
+
 /// One of the gate's panicking programs: it fails with the native build's
 /// message on stderr and an abort's status, as `run_tests.rs` checks it
 /// natively, and what it printed first passes `printed`. It ends by its
