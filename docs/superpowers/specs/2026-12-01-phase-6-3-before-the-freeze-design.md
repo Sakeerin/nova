@@ -1446,3 +1446,330 @@ CI green on it and on `main`'s merged commit, and:
   its lines, or as the user rules;
 - **ADR 0065 and §8's notes are merged.** Then 6.4 waits for the user's
   word.
+
+## Amendment (2026-12-03)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-02-phase-6-3-before-the-freeze.md`, after
+the prototype's three parts, of 2026-12-02; the user's rulings P1 to P3
+on its second part and P4 and P5 on its third, all of 2026-12-02; the
+main session's rulings (a) to (d) on the records and the cut, of
+2026-12-02, which the plan carries out; the plan's split, begun on
+2026-12-02 (its first cut, its patches and most of its first replay)
+and made again on 2026-12-03 after the plan's first fact-check, its
+scripts finished that day (item 12); the plan's rehearsals, its first
+and second fact-checks and the fixes they asked for, all on 2026-12-03,
+with the main session's ruling (e) of that day on a golden's input
+(item 16). Where this section and the text above differ,
+this section holds; ADR 0065 records each point. It names `main`'s
+commits only.
+
+1. **The fmod corner kept as built: the user's ruling P1,**
+   "เก็บตามที่ทำ + บันทึกใน ADR (แนะนำ)"
+   ("keep what was built, and record it in the ADR", recommended) (§3.4,
+   "A program's own `extern "C" { fn fmod(a: Float, b: Float) -> Float }`
+   names the same import"). §3.4 covered a program's own `fmod` of C's
+   signature only. One of another signature, called, beside a float `%`
+   was an internal error on Cranelift, cranelift_module's "incompatible
+   signature" dump, under `run`, `build` and `test`; `--release` built it
+   and the program's own call took its wrong ABI, as without the `%`;
+   WASM refuses any `extern "C"` (E0090). As built, `declare_externs`
+   refuses it with words naming the clash, "float remainder (%) calls
+   C's `fmod(Float, Float) -> Float`, which the Cranelift backend cannot
+   import beside this program's `extern "C"` `fmod` of another
+   signature", under the driver's "internal codegen error (this is a
+   compiler bug)" prefix, as a float `%` was before 6.3, with a unit test
+   seen failing first. Not built: a typed error the driver prints without
+   "compiler bug" (about 30 lines, three driver sites), or `fmod`
+   reserved (E0900, in both type checkers). ADR 0065 records it as a
+   known limit. An `extern fmod` of another signature that is never
+   called is not in MIR and changes nothing. It belongs to commit 4
+   (item 9).
+2. **One pull request: the user's ruling P2,**
+   "PR เดียวต่อไป (แนะนำ)"
+   ("one pull request still", recommended) (§7, D13). Code and tests are
+   3,813 lines added (about 3,700 after part 2, when the user was asked),
+   against §7's 1,500 to 2,900 and the plan's 1,000 to 2,000 (item 12);
+   D13 stands, one pull request, its commits as item 9 orders them.
+3. **The attribute's parse errors say "in" once: the user's ruling P3,**
+   "แก้ใน PR นี้ด้วย (แนะนำ)"
+   ("fix it in this pull request too", recommended) (§3.1.1, which
+   changed only the argument's message). `parse_ident` and `expect` add
+   "in" to their context themselves, so an `@` with no name was "expected
+   identifier (in in attribute name)" and arguments with no `)` "expected
+   `)` (in in attribute arguments)". Both parsers now pass "attribute
+   name" and "attribute arguments", as every other caller writes its
+   context, the identifier argument's own, unreachable, with them; a
+   parser unit test on each side reads the words, and two AST cases, an
+   attribute with no name and one with no `)`, hold S0 and N together.
+   It belongs to commit 7 (item 9).
+4. **N's full check compared with S0's: the user's ruling P4,**
+   "เพิ่ม probe เทียบ check (แนะนำ)"
+   ("add a probe that compares check", recommended) (§5's mutants,
+   §3.3). Part 3 found two of the filter's mutants that no test caught
+   though a command shows them, the differential's dumps of the
+   `std_bodies_*` cases taking the shared path: without the filter in
+   N's `find_assoc_fns`, N's `check` of `std_bodies_map_new` gives
+   E0015 on `Map::new` inside `<std/http>`, 20 times; without it in
+   `find_trait_assoc_fns`, N's `check` of `std_bodies_trait_assoc` fails
+   with E0015 on `Limits::default` there. `selfhost.rs` gains
+   `n_checks_stds_bodies_beside_a_programs_impls_as_s0_does`, a test of
+   its own beside `n_build_and_check_answer_as_s0_does` rather than a
+   probe, since the probes' inputs are texts in the file and this one
+   lists `cases/check/`: each of the 14 `std_bodies_*` cases is copied
+   alone into a fresh directory, S0's `nova check` and N's `check` with
+   std run on it, and the two compared as the probes are (exit code,
+   stdout, N's stderr against S0's headers and loci, files left). It was
+   seen failing under each of the two mutants first, and passes without
+   them. A new fixed temporary name, `nova-selfhost-std-bodies-check`;
+   `selfhost.rs` 72 to 73 tests. It belongs to commit 5 (item 9). It
+   compares N with S0, and both share the bug before the fix, so it
+   cannot fail before its code: the mutants show its red (item 14).
+5. **The filter kept at every site: the user's ruling P5,**
+   "เก็บตัวกรอง + บันทึก ADR (แนะนำ)"
+   ("keep the filters, and record it in the ADR", recommended) (§3.3,
+   §5's mutants). Five of the filter's mutants are equivalent: no
+   command observes them with std as shipped. S0's and N's E0011 probe
+   and fixes' names matter only when a std body has an error, which std
+   does not have, and fixes never edit std; S0's `probe_members` matters
+   only for the language server's probe in a std file beside a
+   program's impl, and the language server answers in a std file with
+   std alone. The filter stays at all seven of S0's sites and six of
+   N's, as §3.3 has it, and ADR 0065 §12 records the five as equivalent,
+   with this reason.
+6. **No pending CI section: the main session's ruling (a)** (§8). As
+   6.2's records did, ADR 0065 names no CI run of its own pull request
+   and holds no "(pending)" section or "filled at execution" note: its
+   §13 keeps what this pull request's CI runs first (macOS and Windows;
+   `extern_ffi_run` in the Test job's main step on ubuntu-24.04; the
+   Selfhost job's lines with the new cases and P4's check) and says that
+   the figures are the pull request's, not the record's. The plan's
+   record check fails on a pending mark or a CI run's placeholder in a
+   record.
+7. **The records' own dates: the main session's ruling (b)** (§8). ADR
+   0065's Status, each dated note, and the catalog's rows for E0106 and
+   E0107 carry the day of the commit that writes them; this amendment
+   carries the day of the plan's commit, which writes it, and ADR 0065's
+   two mentions of it follow. The history dates stay: D1 to D14 and the
+   spec's approval, 2026-12-01; the rulings P1 to P5, 2026-12-02; issue
+   #3's opening, 2026-08-12. The plan's `redate.sh` finds each date by
+   the words around it, never by the date alone, so that on a day when
+   P1 to P5's date and the records' own are the same string the words
+   still tell them apart; its `--check` fails on a wrong day and passes
+   on the right one. Rehearsed on 2026-12-03, with this amendment and the
+   records dated that day: a check against 2026-12-02 failed on the
+   fourteen own places and not on the amendment's two; writing and
+   checking 2026-12-03 passed; with the amendment's day changed, the
+   check failed on its two places alone. Rehearsed again on 2026-12-03
+   with every day set to 2026-12-02, and, in the first fact-check, with
+   the plan's commit and the tasks on four later days; and, in the second
+   fact-check, on 2026-12-03, on the split made again (item 12), with
+   every day 2026-12-03, every day 2026-12-02, and the commits spread
+   over 2026-12-03 to 2026-12-07: each block applied, and each check
+   passed on its commit's day. This section's
+   heading carries the day of the plan's commit, which the plan's own
+   step writes when it appends this section, so nothing here is false on
+   a later day.
+8. **"With the plan" names the plan's path: the main session's ruling
+   (c).** This section's first sentence names it, and so do ADR 0065's
+   Status and References.
+9. **The cut, as the plan's tasks: the main session's ruling (d), and the
+   plan's order** (§7, §8). The `fmod` corner (item 1) is in commit 4,
+   float `%`; P3's words (item 3) in commit 7, the attribute; P4's check
+   (item 4) in commit 5, the impls fix. Each of §7's commits 3 to 10 is
+   one of the plan's tasks, its tests and its code committed together, so
+   that each of `main`'s commits passes the suite. The records (§7's 12)
+   come before the review's fixes (§7's 11), as 6.2's plan had them: the
+   review reads them with the code, and a fix that changes what a record
+   says brings it up to date in the same commit. The catalog's rows for
+   E0107 and E0106 come with their code, in commits 7 and 8, not with
+   the records as §8 lists them, each dated with its commit's day.
+10. **Decided in part 1, left open by this spec,** each cheap to change:
+    - S0's `visible_impls` takes the module as an argument, since the
+      completion probe needs its own; N's `visible_impl(k)` checks an
+      impl by its index.
+    - `float_remainder` labels each line, `5.5 % 2.0 = 1.5`, and its two
+      infinity lines are computed at run time even under `-O2`.
+    - The guard expects 15 `std_bodies_` roots, the 14 cases and the
+      golden `std_bodies_keep_their_impls`.
+    - Counts §5 did not list: `index_complete`'s programs 185 to 188 and
+      files 219 to 222; the emitter's errors in the compared `.ll`, 1 to 0.
+    - N's filter has a test of its own, `std_bodies_see_stds_impls_alone`.
+    - The corner of item 1, found untested, which the user ruled on.
+11. **Decided in part 2, left open by this spec,** each cheap to change:
+    - Attributes with nothing after them before a body's `}` take the
+      words a stray token gets there: "expected fn or const inside impl,
+      found `}`", the `}` not consumed, or, in a trait, "expected `fn` (in
+      function signature)".
+    - An interpolated string argument is left out of the AST, the
+      attribute kept.
+    - E0107's rules 3 and 4 label at the attribute's name.
+    - Members are validated right after the item's own attributes, an
+      impl's methods and consts merged in source order.
+    - Rule 6's whitespace is std's `String.trim` set; with Rust's `trim`
+      a form feed would make S0 and N disagree.
+    - `impl_type_name` says `Self` for a self type that is neither a path
+      nor an array, which only programs already giving E0010 or E0900
+      reach.
+    - E0085 for a string argument applies to functions only; on a member
+      `@test` is E0083 first.
+    - The tables hold a definition's name with its note, so std's methods
+      keep their names on the shared path.
+    - S0 calls `note_deprecated_use` from `note_use`, for definitions and
+      trait methods, and from five sites of a bare variant; a qualified
+      variant warns at its type segment; N ports each site by hand.
+    - `nova_resolver::parse_std_from` is added, for S0's std test.
+    - The doubled "in", left as it was, which the user then ruled on
+      (item 3).
+12. **The figures, against the estimates:**
+    - **The size** (§7, §3.7 item 6), counted by script: code and tests
+      3,813 lines added (S0 2,954, N 856, the workflow's comment 3),
+      against 1,500 to 2,900; cases 510 lines in 37 files; goldens 169;
+      snapshots 76 (§3.2's 75 and the parser's one); with
+      `docs/stability.md`'s 5 and the catalog's 2 rows, 4,575 lines added
+      and 621 removed in all, before the records; with them, 124 files,
+      5,299 lines added and 621 removed. ADR 0065 has 536 lines, against
+      §7's 200 to 350.
+    - **`selfhost.rs`'s time** (§4, "saves time"): 208.63 s at
+      `f9fba95e`, 174.69 s after part 1, 182.24 s after part 2, 190.66 s
+      after part 3 and 195.99 s at the prototype's tip, with P4's check;
+      in the plan's replay, 205.27 and 215.46 s after commits 3 and 4,
+      while the fallback stood, 180.54 to 192.97 s after commits 5 to 9,
+      and 188.72 s at the last (187.62 s before the first fact-check's
+      fixes), one run each on one machine; the guard, about 11 s faster
+      in part 1 (item 13, the 88 roots that took the fallback).
+    - **The cases** (§4, "about 40 to 60 case files"; §5, "about 11" for
+      the resolver): AST 279 to 287, resolution 131 to 145, test mode 92 to
+      93, HIR 825 to 829, test mode 5 to 6, WASM 2 to 3, MIR 102 to 103:
+      30 roots, 37 files.
+    - **The suite:** 2,860 passed to 2,903, `extern_ffi_run` no longer
+      ignored; `selfhost.rs` 71 to 73 tests; N's own 120 to 124.
+    - **The plan's split and replay:** sixteen patches, a tests patch and
+      a code patch for each of commits 3 to 9 and one each for commits 10
+      and 12, whose last tree is the prototype's. Each tests patch failed
+      as the plan records; each code patch passed the suite (`2,865`
+      passed after commit 3 up to `2,903` after commit 9, the IPv6 test
+      the one failure here), `selfhost.rs`, fmt, both clippy commands and
+      `nova fmt --check`; at the last commit also Rust 1.100's clippy,
+      Rust 1.78's check of the workspace, `--release` with `clang-18`, the
+      bootstrap (S1 == S2 == S3), S1's golden suite and the playground's
+      Node and Chromium tests. After the first fact-check's fixes (item
+      16), the split was made again on 2026-12-03 from the fixed
+      prototype, its scripts finished that day, and commit 3 and the last
+      commit ran again in full, with the same counts; commits 4 to 10
+      differ from their replayed trees by `extern_libm`'s two files alone.
+    - **Against the base's own binary:** 155 of the 159 goldens with a
+      `.stdout` print the same, and 4 differ as meant (`extern_ffi`,
+      `extern_libm`, `float_remainder`, `std_bodies_keep_their_impls`);
+      the 9 examples build the same, with the same MIR; of 224 programs
+      built for WebAssembly, 166 give the same `app.wasm` and `app.js`
+      byte for byte, 56 fail on both, and 2 differ as meant
+      (`float_remainder` and `deprecated/`).
+    - **The playground** (§4, "the Playground job's files do not
+      change"): its files do not; what it builds does.
+      `nova_playground.wasm` grows from 2,108,332 to 2,136,874 bytes
+      (1.35%), and under `gzip -9` from 664,563 to 672,974 (1.27%), far
+      under ADR 0062's 5,000,000-byte limit.
+13. **Facts this spec had wrong:**
+    - **`cbrt(27.0)`** (§3.5) is 3.0000000000000004 on glibc 2.39, so
+      `extern_libm` does not print it; it prints `cbrt(0.0)` (item 16).
+    - **`nova build` does not take libm's functions from libm** (§3.4,
+      §3.5): `libnova_runtime.a` carries weak definitions of `fmod`,
+      `sqrt`, `floor`, `cbrt` and their kin from Rust's
+      `compiler_builtins`, which the link takes first, so `nova run` and
+      `nova build` can differ in the last bit for a function that is not
+      correctly rounded (`cbrt(27.0)` is 3 under `nova build`); float `%`
+      is unaffected, `fmod` being exact. It predates 6.3; ADR 0065 records
+      it as a known difference.
+    - **A new golden reshuffles the body fuzzer** (§5 assumed none):
+      `extern_libm` left E0015 once, so one of `BODY_SEEDS` moved from 503
+      to 539, chosen by a survey of seeds 501 to 540.
+    - **`check/patterns.rs:213`** (§3.1.5's sites) is in
+      `warn_upper_case_binding`, E0104's check of a binding named like a
+      constant, not a use, and is not hooked.
+    - **core's only top-level `pub fn`,** `char_from_int` (§5's "a std
+      whose `core` text deprecates a `pub fn` another std module calls"),
+      is called by no other std module, so S0's test deprecates
+      `bytes::bytes_from_ints`, which `io` and `crypto` call, and
+      `Display::fmt`.
+    - **`==` on a program's record is not defined** (§3.1.5's
+      compiler-written calls), so an interpolation's `fmt` is the one
+      tested.
+    - **Record patterns are E0900,** so no record pattern is tested as a
+      use.
+    - **88 roots took the fallback** before the fix (86 native, one for
+      the WASM target, one under test mode), not ADR 0056's 78 (§4).
+    - **The registry tests cannot catch a secondary label** (§5's mutants,
+      "a secondary label at the item (the registry test)"): a registry
+      dependency's own use has every label in its files with or without
+      it, and a program's use shows either way; it would matter only for
+      a dependency's use of a deprecated std item, and std deprecates
+      nothing. The checker's unit tests, `deprecated/` and the HIR
+      differential catch it.
+    - **Not every test can fail before its code** (§5, test first): the
+      differential's new cases pass before their code, both compilers
+      refusing alike; the guard passes, the fallback still sending std's
+      probes to the full check; P4's check passes, both compilers sharing
+      the bug; the registry's hiding test passes, nothing warning yet; and
+      `deprecated_build_release` passes without `clang`, saying so. The
+      plan shows each red another way: S0's half of the code alone, a
+      mutant, or `clang-18` required.
+    - **Rust 1.78 cannot check the tests** (§4's MSRV): `cargo +1.78.0
+      check --workspace --all-targets` stops at a dev-dependency that
+      needs edition 2024, as before 6.3, so the MSRV job checks the
+      workspace's code, as it did; the lines 6.3 adds to tests use
+      nothing past 1.78.
+14. **The mutants as built** (§5): 38, each rebuilt after applying and
+    after restoring, run by the plan's own commands at its last commit:
+    §5's list, 35 (33 to be caught, the one that must pass and the one
+    that may), as part 3 ran it, with the two part 3 added (the corner's
+    refusal removed, P3's words reverted on one side), 37, and one the
+    plan adds, 38: a registry dependency's warnings shown, not 6.3's code
+    but the red of the registry's hiding test, which passes before E0106
+    exists. All 38 ran at the first split's last commit on 2026-12-02 and
+    2026-12-03; then all 38 again at the last commit of the split made
+    again (item 12), on 2026-12-03, so that every result and time comes
+    from one tree: 32 after the first fact-check and the other six after
+    the second, the five equivalent ones, whose runs read the goldens
+    or the differential's corpus too (87 to 205 s each), and the reworded
+    note (27 s). 31 are caught, each by exactly its expected tests: 28 of
+    §5's 33, the two part 3 added and the plan's one. Among §5's are N's
+    `find_assoc_fns` and `find_trait_assoc_fns`, which part 3 found no
+    test catching and P4's check catches (item 4); that check also
+    catches three more of N's filter mutants (`resolve_method_on`,
+    `find_inherent_method` and the filter's test reversed), since it
+    reaches every method lookup of std's bodies. The other 5 of §5's 33
+    are equivalent (item 5): S0's and N's E0011 probe and fixes' names,
+    and S0's `probe_members`, which no command observes with std as
+    shipped (a std body has no error, fixes never edit std, and the
+    language server answers in a std file with std alone); the filter
+    stays at their sites. The one that must pass, a reworded note,
+    passes; the one that may, libm searched first, passes.
+15. **The research's errors,** which this spec corrected when it was
+    drafted: bound discharge is `impl_satisfies` in
+    `crates/nova-mir/src/mono.rs:270-290`, not `check.rs:5060`; the
+    Selfhost job's steps are at `ci.yml:189-190`, `:210-215`, `:225-233`
+    and `:234-237`, not the research's job-relative lines; the WASM
+    float-`%` test is `crates/nova-codegen-wasm/src/lib.rs:2071-2094`;
+    N's `parse_item_prefix` is `selfhost/src/parser.nova:520-529` and
+    the E0011 probe `check.rs:4404-4410`; and the research missed
+    E0106's one label, which the registry hiding needs, the doubled
+    "in", a `FunctionSig` shared with an `extern` block's functions, an
+    impl's consts and aliases carrying attributes, N's `Map` taking no
+    tuple key, the formatter's `member_start` ignoring attributes, the
+    fallback's cost in the Selfhost job and Windows' JIT missing `time`.
+16. **After the plan's first fact-check: the main session's ruling (e), of
+    2026-12-03, and the figures** (§3.5, §5, §12). `extern_libm` prints
+    `cbrt(0.0)`, not §3.5's `cbrt(27.0)` or the prototype's `cbrt(8.0)`:
+    C's Annex F fixes `cbrt(+0)` as +0, as it fixes `sin(+0)`, `exp(0)`
+    and `log(1)`, so every system's libm prints alike, as §3.5 asks, where
+    `cbrt(27.0)` is 3.0000000000000004 on glibc 2.39 and no standard makes
+    `cbrt(8.0)` exact (Windows' C runtime is unseen here); the six
+    functions stay, `fmod` and `floor` exact. The first fact-check found
+    ADR 0065's mutant and WebAssembly figures to be the prototype's; they
+    are now the plan's last commit's: the 38 mutants (31 caught, 5
+    equivalent, the one that must pass and the one that may passing) and
+    224 WebAssembly programs (166 the same, 56 failing on both, 2
+    differing as meant), and each figure from a part of the prototype says
+    so. Code and tests are 3,813 lines added, not 3,810, and goldens 169
+    (item 12). No decision of the spec changes.
