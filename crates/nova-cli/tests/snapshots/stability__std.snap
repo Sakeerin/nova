@@ -9,14 +9,23 @@ fn print(String) -> ()
 fn println(String) -> ()
 primitive Bool
   impl Clone for Bool
+    fn clone(self) -> Bool
   impl Debug for Bool
+    fn dbg(self) -> String
   impl Default for Bool
+    fn default() -> Bool
   impl Display for Bool
+    fn fmt(self) -> String
   impl Eq for Bool
+    fn eq(self, other: Bool) -> Bool
   impl FromJson for Bool
+    fn from_json(v: JsonValue) -> Result<Bool, JsonError>
   impl Hash for Bool
+    fn hash(self) -> Int
   impl Ord for Bool
+    fn cmp(self, other: Bool) -> Ordering
   impl ToJson for Bool
+    fn to_json(self) -> JsonValue
 primitive Bytes
   impl Bytes
     pub fn byte_at(self, i: Int) -> Option<Int>
@@ -29,51 +38,84 @@ primitive Bytes
     pub fn to_ints(self) -> [Int]
     pub fn to_string(self) -> Option<String>
   impl Eq for Bytes
+    fn eq(self, other: Bytes) -> Bool
 primitive Char
   impl Char
     pub fn to_int(self) -> Int
   impl Clone for Char
+    fn clone(self) -> Char
   impl Debug for Char
+    fn dbg(self) -> String
   impl Default for Char
+    fn default() -> Char
   impl Display for Char
+    fn fmt(self) -> String
   impl Eq for Char
+    fn eq(self, other: Char) -> Bool
   impl Hash for Char
+    fn hash(self) -> Int
   impl Ord for Char
+    fn cmp(self, other: Char) -> Ordering
 primitive Float
   impl Clone for Float
+    fn clone(self) -> Float
   impl Debug for Float
+    fn dbg(self) -> String
   impl Default for Float
+    fn default() -> Float
   impl Display for Float
+    fn fmt(self) -> String
   impl Eq for Float
+    fn eq(self, other: Float) -> Bool
   impl Float
     pub fn fixed(self, places: Int) -> String
   impl Float
     pub fn to_bits(self) -> Int
   impl FromJson for Float
+    fn from_json(v: JsonValue) -> Result<Float, JsonError>
   impl Ord for Float
+    fn cmp(self, other: Float) -> Ordering
   impl ToJson for Float
+    fn to_json(self) -> JsonValue
 primitive Future
 primitive Int
   impl Clone for Int
+    fn clone(self) -> Int
   impl Debug for Int
+    fn dbg(self) -> String
   impl Default for Int
+    fn default() -> Int
   impl Display for Int
+    fn fmt(self) -> String
   impl Eq for Int
+    fn eq(self, other: Int) -> Bool
   impl FromJson for Int
+    fn from_json(v: JsonValue) -> Result<Int, JsonError>
   impl Hash for Int
+    fn hash(self) -> Int
   impl Int
     pub fn pad(self, width: Int) -> String
   impl Ord for Int
+    fn cmp(self, other: Int) -> Ordering
   impl ToJson for Int
+    fn to_json(self) -> JsonValue
 primitive String
   impl Clone for String
+    fn clone(self) -> String
   impl Debug for String
+    fn dbg(self) -> String
   impl Default for String
+    fn default() -> String
   impl Display for String
+    fn fmt(self) -> String
   impl Eq for String
+    fn eq(self, other: String) -> Bool
   impl FromJson for String
+    fn from_json(v: JsonValue) -> Result<String, JsonError>
   impl Hash for String
+    fn hash(self) -> Int
   impl Ord for String
+    fn cmp(self, other: String) -> Ordering
   impl String
     pub fn byte_at(self, i: Int) -> Int
     pub fn byte_len(self) -> Int
@@ -103,3 +145,4 @@ primitive String
     pub fn pad_left(self, width: Int) -> String
     pub fn pad_right(self, width: Int) -> String
   impl ToJson for String
+    fn to_json(self) -> JsonValue

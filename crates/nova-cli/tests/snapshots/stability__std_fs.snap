@@ -12,10 +12,14 @@ pub record File
   impl File
     pub async fn close(self) -> Result<(), IoError>
   impl Read for File
+    fn read(self, max: Int) -> Future<Result<Bytes, IoError>>
   impl Write for File
+    fn flush(self) -> Future<Result<(), IoError>>
+    fn write(self, buf: Bytes) -> Future<Result<Int, IoError>>
 pub record OpenOptions
   (private fields)
   impl Default for OpenOptions
+    fn default() -> OpenOptions
   impl OpenOptions
     pub fn appending() -> OpenOptions
     pub fn reading() -> OpenOptions

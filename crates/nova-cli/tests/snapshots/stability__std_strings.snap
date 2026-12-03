@@ -5,6 +5,7 @@ description: "std::strings"
 pub record StringBuilder
   (private fields)
   impl Display for StringBuilder
+    fn fmt(self) -> String
   impl StringBuilder
     pub fn byte_len(self) -> Int
     pub fn clear(mut self)
