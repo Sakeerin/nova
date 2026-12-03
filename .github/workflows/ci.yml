@@ -111,9 +111,9 @@ jobs:
       # The eight run on all three legs. They were `#[cfg(windows)]` until
       # 2026-10-05, when `gc::stack_base` gained glibc Linux and macOS versions
       # (docs/adr/0024-gc-stack-bounds-on-unix.md). `--no-fail-fast` is what
-      # lets them run on ubuntu: without it cargo stops after the first test
-      # binary with a failure, and `extern_ffi_run` (ignored on Linux only,
-      # issue #3) fails in `run_tests`, long before `nova-runtime`'s binary.
+      # lets them run whatever fails first: without it cargo stops after the
+      # first test binary with a failure, and an ignored test that fails in an
+      # earlier binary would stop the step long before `nova-runtime`'s.
       # The job stays green either way, so count this step's `test result:`
       # lines, not its outcome.
       - name: cargo test (ignored GC scan tests; advisory, may flake)

@@ -1,0 +1,25 @@
+// extern / FFI: six of the C math library's functions, called through
+// `extern "C"`. On Linux `nova run`'s JIT finds them in `libm.so.6`, which it
+// opens itself (issue #3, fixed in 6.3); `nova build`'s link resolves them.
+// Every system's libm prints the same: `fmod` and `floor` are exact, and
+// C's Annex F fixes `sin(+0)` as +0, `exp(0)` as 1, `log(1)` as +0 and
+// `cbrt(+0)` as +0. Not `cbrt(27.0)`, which glibc 2.39 gives as
+// 3.0000000000000004, nor `cbrt(8.0)`, which no standard makes exact.
+
+extern "C" {
+    fn fmod(a: Float, b: Float) -> Float
+    fn sin(x: Float) -> Float
+    fn floor(x: Float) -> Float
+    fn exp(x: Float) -> Float
+    fn log(x: Float) -> Float
+    fn cbrt(x: Float) -> Float
+}
+
+fn main() {
+    println("fmod(5.5, 2.0) = ${fmod(5.5, 2.0)}")
+    println("sin(0.0) = ${sin(0.0)}")
+    println("floor(-2.5) = ${floor(-2.5)}")
+    println("exp(0.0) = ${exp(0.0)}")
+    println("log(1.0) = ${log(1.0)}")
+    println("cbrt(0.0) = ${cbrt(0.0)}")
+}

@@ -465,27 +465,13 @@ fn prelude_option_result_build_standalone() {
     assert_eq!(out, expected);
 }
 
-/// `nova run`'s Cranelift JIT cannot resolve the libm symbol `sqrt` at run
-/// time on Linux only (`E0902`) -- `nova build`'s ahead-of-time link step
-/// resolves the same symbol fine on the same platform, and this exact `nova
-/// run` invocation passes on macOS and Windows. Filed as
-/// <https://github.com/Sakeerin/nova/issues/3> rather than fixed here: the
-/// right remedy is a design decision (explicitly load `libm` at JIT setup,
-/// or document `extern` libm-family functions as build-only on Linux), not
-/// a mechanical patch.
-///
-/// `#[ignore]`, not `#[cfg(not(target_os = "linux"))]`, and only on Linux:
-/// an ignored test still shows up in every platform's test counts (`cargo
-/// test`'s summary line, and `-- --ignored` on the advisory CI step), while
-/// a `cfg`-ed-out one vanishes with no trace anywhere -- and invisibility is
-/// exactly how the defects this PR exists to fix survived undetected.
-/// Matches the precedent of ADR 0010's eight documented ignores. Unaffected
-/// on macOS and Windows, where it keeps running (and passing) normally.
+/// `nova run`'s Cranelift JIT resolves the libm symbols `sqrt` and `pow`,
+/// and libc's `llabs`, as `nova build`'s link step does, on every system.
+/// Until 6.3 it failed with `E0902` on Linux only, where glibc keeps the
+/// math functions in `libm.so.6`, a library the `nova` process does not
+/// load: issue #3, which 6.3 fixed by having the JIT open it
+/// (`nova_runtime::jit::lookup`), and this test was ignored there.
 #[test]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "E0902 at JIT time on Linux; see issue #3"
-)]
 fn extern_ffi_run() {
     let expected = std::fs::read_to_string(repo_root().join("tests/runtime/extern_ffi.stdout"))
         .expect("expected-output fixture exists")
@@ -502,6 +488,33 @@ fn extern_ffi_run() {
 fn extern_ffi_build_standalone() {
     let out = build_and_run("tests/runtime/extern_ffi.nova", "extern_ffi");
     let expected = std::fs::read_to_string(repo_root().join("tests/runtime/extern_ffi.stdout"))
+        .expect("fixture")
+        .replace("\r\n", "\n");
+    assert_eq!(out, expected);
+}
+
+/// Six more of libm's functions, `fmod`, `sin`, `floor`, `exp`, `log` and
+/// `cbrt`, under `nova run`: on Linux the JIT finds them in `libm.so.6`
+/// (issue #3), on macOS and Windows in the C runtime. Each input's result
+/// is exact, so every system's libm prints `extern_libm.stdout`.
+#[test]
+fn extern_libm_run() {
+    let expected = std::fs::read_to_string(repo_root().join("tests/runtime/extern_libm.stdout"))
+        .expect("expected-output fixture exists")
+        .replace("\r\n", "\n");
+    nova()
+        .arg("run")
+        .arg(repo_root().join("tests/runtime/extern_libm.nova"))
+        .assert()
+        .success()
+        .stdout(expected);
+}
+
+/// `extern_libm.nova` built and run: the link resolves the six functions.
+#[test]
+fn extern_libm_build_standalone() {
+    let out = build_and_run("tests/runtime/extern_libm.nova", "extern_libm");
+    let expected = std::fs::read_to_string(repo_root().join("tests/runtime/extern_libm.stdout"))
         .expect("fixture")
         .replace("\r\n", "\n");
     assert_eq!(out, expected);
