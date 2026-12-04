@@ -1213,7 +1213,8 @@ mod tests {
                         "@deprecated(\"use from_ints\")\npub fn bytes_from_ints(",
                         1,
                     ),
-                    "$std.core" => text.replacen(
+                    // LF line endings first: a CRLF checkout on Windows gives std CRLF.
+                    "$std.core" => text.replace("\r\n", "\n").replacen(
                         "    fn fmt(self) -> String\n",
                         "    @deprecated(\"use show\")\n    fn fmt(self) -> String\n",
                         1,
