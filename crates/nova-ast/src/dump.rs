@@ -1220,8 +1220,6 @@ mod tests {
         assert_eq!(dump_file(&File::default()), "(File)\n");
     }
 
-    /// Every entry of [`KINDS`] is a kind, a field-less value, a literal's
-    /// prefix or a kind and a value, and none is there twice.
     /// An attribute's string argument prints as `Str:`, its quoted text
     /// and its span, after the attribute's name; a `FunctionSig` prints its
     /// attributes after its docs, as a `Function` does (6.3).
@@ -1333,6 +1331,8 @@ mod tests {
         );
     }
 
+    /// Every entry of [`KINDS`] is a kind, a field-less value, a literal's
+    /// prefix or a kind and a value, and none is there twice.
     #[test]
     fn the_kinds_are_well_formed_and_distinct() {
         let mut seen = std::collections::HashSet::new();
