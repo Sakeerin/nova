@@ -87,6 +87,18 @@ type-checks and is still refused by the emitter, an internal error in
 `build --release`. WASM's and test mode's code generation stay the Rust
 compiler's alone.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** a float `%` compiles on every backend, as C's `fmod`
+(`docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md`
+§3.4): both `.ll` emitters write `frem double`, which LLVM lowers to a
+call of `fmod` that the link resolves; Cranelift imports `fmod` only in
+a module that holds a float `%`; the WASM backend imports the shim's
+`env.float_rem`, JS's `%`, only then too. Beside a program's own
+`extern "C"` `fmod` of another signature, Cranelift refuses a float `%`,
+a known limit. The `.ll` dump's case is
+`cases/mir/ll_a_float_remainder.nova`, and no case of the differential's
+gives `(Ll error "…")` now.
+
 **Amended 2026-11-20 (branch `claude/loving-archimedes-frtf5q-55b`, ADR
 0059):** the self-hosted compiler runs `clang` as `nova build --release`
 does, on Linux and macOS: `selfhost build` writes `<out>.nova.ll` beside

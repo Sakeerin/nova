@@ -139,6 +139,17 @@ softer, more forward-compatible option most attribute systems choose.
   unnecessary scope for what this increment needs (one boolean-shaped flag,
   `should_panic`) and deferred until a real second argument shape is needed.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** a second argument shape is built: an argument may be a string
+as well as a bare identifier, `@deprecated("use g instead")`, plain or
+raw, never interpolated. Attributes go on members too, an impl's
+methods, associated functions and consts and a trait's methods, beside
+items. `KNOWN_ATTRIBUTES` is `["test", "deprecated"]`. The rule holds:
+an unknown attribute is E0082 wherever it is written, `@test` off a
+function E0083, and a wrong `@deprecated` the new error E0107; one
+before an associated type, which cannot hold it, is a parse error, never
+dropped.
+
 ---
 
 ## 2. Test isolation is process-per-test, classified by stderr rather than exit code — and `assert_throws` is not implementable

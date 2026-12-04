@@ -454,6 +454,26 @@ not `Hash` and `Eq`, as for `Map`, and **E0060** an `insert` or `remove`
 on an `OrderedMap`, or a `push` on a `StringBuilder`, through a binding
 that is not `mut`.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** 6.3's two codes
+(`docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md`
+§3.1.4, §3.1.5). **E0106,** a warning, from the type checker: a use of
+an item marked `@deprecated`, outside the item's own module and outside
+std's modules, "`old_add` is deprecated: use `add` instead", with one
+label, at the use, and nothing else. A use is a name written in the
+program that resolves to the item, a function, constant, record, sum,
+trait, inherent method or trait method, in any position; an `import` and
+a call the compiler writes are not uses; one warning a span. **E0107,**
+an error, from the resolver: an `@deprecated` where it cannot go, a
+second one on an item, one on an item that is not public, or one without
+exactly one non-empty string as its note, the first of these that
+applies. **std's bodies see std's impls alone** (§3.3): while a std
+module's body is checked, method and associated-function lookup skips
+the program's impls, so a program's impl on a std type neither makes one
+of std's calls ambiguous, E0015 inside std before, nor takes it over;
+the checks between impls (coherence, E0074, E0105), monomorphisation and
+the normalisation of projections still see every impl.
+
 ---
 
 ## 9. Examples — Test Cases

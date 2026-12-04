@@ -466,6 +466,16 @@ in three parts on threads of its own beside the shared path's forward
 and backward passes (in the prototype, on `e5c555d0`, 95 s locally in
 one thread and 47 s so; 51.5 s at `5a9bd2d3`, 2026-11-13).
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** the bug is fixed in both compilers: while a std module's body
+is checked, method and associated-function lookup sees std's impls
+alone, so std's bodies check alike in every program. The fallback, its
+trigger in both compilers and 5.3b's own condition are gone: every
+program takes the shared path, and the guard compares each root's shared
+dump with its full check. When the fix landed, 88 roots took the
+fallback (86 natively, one for the WASM target, one under test mode),
+not the 78 above.
+
 ### 5. The body cases
 
 The type checker's 426 body-level tests (the 550 that lex a source, less
@@ -1219,5 +1229,7 @@ them, on both sides.
   user's answer, §14), it took 48.78, 42.81 and 62.28 s, under the lines.
 - The bug of §4 (std's bodies see a program's impls) stays in S0, worked
   around by the fallback, to be fixed later in both compilers at once.
+  **Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+  0065):** fixed in both compilers at once, and the fallback is gone.
 - N on a 1 MB stack meets the depth cases with room (at most 224 KB),
   and the debug runtime's pauses stay under half a second.

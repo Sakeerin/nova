@@ -217,6 +217,15 @@ since strict semver allows no removal in a minor release; a dated note
 under §1.9 says so. A deprecation lands by pull request, with no RFC.
 `@deprecated` itself is 6.3's.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** `@deprecated` is built, in the form `@deprecated("...")`, its
+note required: each use outside the item's own module gives the warning
+E0106, which quotes the note, on every target, and never inside std; a
+misplaced or malformed one is the error E0107; `nova doc` shows
+"Deprecated: note", and the language server tags the use and shows the
+note on hover. `docs/stability.md`'s bullet names the form and the code.
+std deprecates nothing yet.
+
 ### 6. Support (S3)
 
 Only the latest release is supported (`docs/stability.md:165-173`,
@@ -410,6 +419,15 @@ whether a trait method has a default body, since one with a default
 prints as a required one, so removing a default passes the test though
 it is breaking. Closing these two, in the outline and the snapshots, is
 left to 6.3.
+
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** both blind spots are closed. Under a trait impl's header, on
+its type's side, the outline lists the impl's associated types, such as
+`type Item = T`, then its methods, each sorted, and a provided method's
+line ends ` { ... }`; a deprecated item's or member's line starts
+`@deprecated `. **What fails** then also holds a trait impl's binding or
+method changed, added or removed, a default body added or removed, and
+an item deprecated; std's snapshots gained 67 lines and 8 changed.
 
 ### 13. The figures
 

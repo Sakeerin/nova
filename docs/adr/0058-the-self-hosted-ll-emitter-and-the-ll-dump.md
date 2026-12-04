@@ -329,6 +329,11 @@ with S0's words:
   supported by the LLVM backend")` on both sides, exit 0. Its case is
   `cases/mir/ll_a_float_remainder_errs.nova`, the only input that gives
   an error (§8). S0's bug is not fixed (§14).
+  **Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+  0065):** fixed: both emitters write `frem double` for a float `%`, the
+  bail gone; its case is `cases/mir/ll_a_float_remainder.nova`, which
+  dumps `(Ll ok)` and the text on both sides, and no case gives an error
+  now.
 - **float bitwise** ("bitwise operators are not defined for Float"),
   **no `main`** ("no `main` function in MIR module") and **`Await`**
   ("an `.await` marker reached codegen: `nova-mir`'s async
@@ -884,3 +889,6 @@ generation stay S0's alone.
   input recorded as (differs) for N's stack.
 - Float `%` still type-checks and fails in `build --release`; its case
   shows both sides agree on the error (§5).
+  **Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+  0065):** a float `%` compiles under `build --release`, and on every
+  other backend, as C's `fmod`.

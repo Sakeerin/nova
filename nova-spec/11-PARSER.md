@@ -328,6 +328,31 @@ index advanced before the body. A match arm that starts with a
 tuple pattern, after an arm that ended at a line break, begins a new arm by
 the newline rule above.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** attributes
+(`docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md`
+§3.1.1, §3.1.2). An argument is an identifier or a string, plain or raw,
+with no `${…}`:
+
+```ebnf
+attr_arg    = ident | STRING_LIT ;
+```
+
+The grammar's `ident "=" literal` and its other literals stay unbuilt. A
+string that interpolates is P0001, "an attribute's string cannot
+interpolate; write the note as plain text", at its `${`, and any other
+token where an argument goes is "expected identifier or string (in
+attribute arguments)"; an `@` with no name is "expected identifier (in
+attribute name)", and arguments with no `)` "expected `)` (in attribute
+arguments)". Docs and attributes, interleaved, may come before an impl's
+method, associated function and const, and before a trait's required or
+provided method, `pub` after them, as before a top-level item; before an
+associated type, a trait's or an impl's, an attribute is P0001, "an
+attribute cannot go on an associated type", and the member is parsed as
+usual. A record field, a variant and an `extern` block's function take
+docs only, as before. `FunctionSig`, a trait's required method, gains
+`attrs`, which an `extern` block's function leaves empty.
+
 ---
 
 ## 3. AST Node Definitions (Rust)
