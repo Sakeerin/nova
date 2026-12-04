@@ -381,8 +381,8 @@ Cranelift and WASM, not only the `.ll` emitters (D11); the outline in
 
 **From the prototype,** each in the spec's dated amendment:
 - **The size** (P2): code and tests 3,813 lines added (S0 2,954, N 856,
-  the workflow's comment 3), cases 519 (510 before the review's fixes),
-  goldens 169, snapshots 76, against 1,500 to 2,900.
+  the workflow's comment 3), cases 510 (519 at the tip, after the
+  review's fixes), goldens 169, snapshots 76, against 1,500 to 2,900.
 - **The fmod corner** (P1, §8), which the spec's §3.4 covered for the
   same signature only.
 - **P3's words** (§1), which the spec changed only for the argument.
@@ -500,7 +500,11 @@ run of 6.3 on macOS and Windows, of `extern_ffi_run` in the Test job's
 main step on ubuntu-24.04, and of the Selfhost job's lines with the new
 cases and P4's check. Its figures are the pull request's, not this
 record's: they are in its body and its checks, and this record keeps
-§12's local ones.
+§12's local ones. Its first run on Windows found two of the new tests
+assuming Linux, a warning's lines without colour and std's text with LF
+line endings, both fixed in this pull request (`NO_COLOR` set as the
+other tests set it; std's CRLF normalised before the test's
+replacement).
 
 ### 14. The rule
 

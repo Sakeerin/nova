@@ -723,7 +723,8 @@ const DEPRECATED_WARNINGS: [&str; 6] = [
     "warning[E0106]: `Counter::incr` is deprecated: use `bump` instead",
 ];
 
-/// `stderr`'s E0106s are [`DEPRECATED_WARNINGS`], each at `main.nova`.
+/// `stderr`'s E0106s are [`DEPRECATED_WARNINGS`], each at `main.nova`,
+/// its command run with `NO_COLOR` (termcolor's Auto colours a pipe too).
 fn assert_deprecated_warnings(stderr: &str) {
     let headers: Vec<&str> = stderr
         .lines()
@@ -751,6 +752,7 @@ fn deprecated_stdout() -> String {
 #[test]
 fn deprecated_run() {
     let a = nova()
+        .env("NO_COLOR", "1")
         .arg("run")
         .arg(repo_root().join("tests/runtime/deprecated/main.nova"))
         .assert()
@@ -787,6 +789,7 @@ fn deprecated_built(flags: &[&str], name: &str) {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let exe = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
     let a = nova()
+        .env("NO_COLOR", "1")
         .arg("build")
         .args(flags)
         .arg(repo_root().join("tests/runtime/deprecated/main.nova"))
