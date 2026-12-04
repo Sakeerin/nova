@@ -120,6 +120,7 @@ fn lsp_diagnostic(locator: &Locator, d: &Diagnostic) -> Option<lsp::Diagnostic> 
         code: Some(lsp::NumberOrString::String(d.code.clone())),
         source: Some("nova".to_string()),
         message: convert::message(d, None),
+        tags: convert::tags(d),
         ..Default::default()
     })
 }
@@ -151,5 +152,48 @@ fn capitalised(title: &str) -> String {
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An E0106, as both conversions give it, the code actions' and the
+    /// published diagnostics', carries the `DEPRECATED` tag, through one
+    /// `convert::tags`; another warning carries none (6.3).
+    #[test]
+    fn an_e0106_is_tagged_deprecated_in_both_conversions() {
+        let dir = std::env::temp_dir().join("nova-deprecated-test-tags");
+        let main = dir.join("main.nova");
+        let overlay = crate::workspace::Overlay::default()
+            .with(
+                &main,
+                "import old::{old_add}\n\nfn main() {\n    let v = old_add(1, 2)\n    match v {\n        \
+                 _ => println(\"a\")\n        1 => println(\"b\")\n    }\n}\n"
+                    .to_string(),
+            )
+            .with(
+                &dir.join("old.nova"),
+                "@deprecated(\"use add\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n"
+                    .to_string(),
+            );
+        let options = crate::analysis::options(None, false);
+        let answer = crate::analysis::answering(&main, &overlay, &options).expect("an answer");
+        let a = &answer.analysis;
+        let codes: Vec<&str> = a.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["E0106", "E0021"]);
+        let uri_of = |p: &std::path::Path| format!("file://{}", p.display());
+        let locator = Locator::new(a, &uri_of);
+        let deprecated = Some(vec![lsp::DiagnosticTag::DEPRECATED]);
+        let tags: Vec<_> = a
+            .diagnostics
+            .iter()
+            .map(|d| lsp_diagnostic(&locator, d).expect("placed").tags)
+            .collect();
+        assert_eq!(tags, [deprecated.clone(), None]);
+        let published = convert::diagnostics_for(a, answer.file, answer.file, None, &uri_of);
+        let tags: Vec<_> = published.iter().map(|d| d.tags.clone()).collect();
+        assert_eq!(tags, [deprecated, None]);
     }
 }

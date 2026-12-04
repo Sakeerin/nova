@@ -92,6 +92,7 @@ pub fn diagnostics_for(
             source: Some("nova".to_string()),
             message: message(d, shown.suffix.as_deref()),
             related_information: (!related.is_empty()).then_some(related),
+            tags: tags(d),
             ..Default::default()
         });
     }
@@ -195,6 +196,12 @@ fn span_range(
         .entry(span.file)
         .or_insert_with(|| LineIndex::new(analysis.db.get_source(span.file).unwrap_or("")));
     range(index, span.start, span.end)
+}
+
+/// `d`'s tags: `DEPRECATED` on an E0106, so an editor strikes the use
+/// through (6.3); none on any other.
+pub(crate) fn tags(d: &Diagnostic) -> Option<Vec<lsp::DiagnosticTag>> {
+    (d.code == "E0106").then(|| vec![lsp::DiagnosticTag::DEPRECATED])
 }
 
 pub(crate) fn severity(s: Severity) -> lsp::DiagnosticSeverity {

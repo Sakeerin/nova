@@ -19,6 +19,10 @@ pub fn hover(answer: &Answer, offset: u32) -> Option<lsp::Hover> {
         .as_ref()?
         .at(a.definitions.as_ref()?, answer.file, offset)?;
     let mut value = format!("```nova\n{}\n```", declaration(a, &o.target)?);
+    if let Some(note) = deprecation_of(a, &o.target) {
+        value.push_str("\n\n**Deprecated:** ");
+        value.push_str(&note);
+    }
     let docs = docs_of(a, &o.target);
     if !docs.is_empty() {
         value.push_str("\n\n");
@@ -33,6 +37,69 @@ pub fn hover(answer: &Answer, offset: u32) -> Option<lsp::Hover> {
         }),
         range: Some(range),
     })
+}
+
+/// `target`'s `@deprecated` note (6.3), from the merged AST the analysis
+/// keeps: a definition's item by its `item_index`, a method by its
+/// `method_index` into its impl's functions or its trait's items, as the
+/// resolver numbers them, and a trait's method by the trait's methods, as
+/// the checker numbers them (its associated types left out).
+fn deprecation_of(a: &Analysis, target: &Target) -> Option<String> {
+    use nova_ast::item::TraitItem;
+    use nova_ast::Item;
+    let file = a.file.as_ref()?;
+    let defs = a.definitions.as_ref()?;
+    let item = |i: usize| file.items.get(i).map(|it| &it.value);
+    let attrs = match target {
+        Target::Def(id) => match (&defs.def(*id).kind, item(def_item(defs, *id)?)?) {
+            (DefKind::Fn { .. }, Item::Function(f)) => &f.attrs,
+            (DefKind::Const { .. }, Item::Const(c)) => &c.attrs,
+            (DefKind::Record { .. }, Item::Record(r)) => &r.attrs,
+            (DefKind::Sum { .. }, Item::Type(t)) => &t.attrs,
+            (DefKind::Trait { .. }, Item::Trait(t)) => &t.attrs,
+            (DefKind::Method { method_index, .. }, Item::Impl(i)) => {
+                &i.functions.get(*method_index)?.attrs
+            }
+            (DefKind::Method { method_index, .. }, Item::Trait(t)) => {
+                match t.items.get(*method_index)? {
+                    TraitItem::Provided(f) => &f.attrs,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        },
+        Target::TraitMethod(t, i) => {
+            let Item::Trait(decl) = item(def_item(defs, *t)?)? else {
+                return None;
+            };
+            let method = decl
+                .items
+                .iter()
+                .filter(|m| !matches!(m, TraitItem::AssocType { .. }))
+                .nth(*i as usize)?;
+            match method {
+                TraitItem::Required(sig) => &sig.attrs,
+                TraitItem::Provided(f) => &f.attrs,
+                TraitItem::AssocType { .. } => return None,
+            }
+        }
+        _ => return None,
+    };
+    nova_ast::deprecation(attrs).map(str::to_string)
+}
+
+/// The merged AST's index of definition `id`'s item: a method's is its
+/// impl's or its trait's.
+fn def_item(defs: &nova_resolver::Definitions, id: nova_resolver::DefId) -> Option<usize> {
+    match &defs.def(id).kind {
+        DefKind::Fn { item_index }
+        | DefKind::Const { item_index }
+        | DefKind::Record { item_index }
+        | DefKind::Sum { item_index, .. }
+        | DefKind::Trait { item_index }
+        | DefKind::Method { item_index, .. } => Some(*item_index),
+        DefKind::ExternFn { .. } | DefKind::AssocType { .. } => None,
+    }
 }
 
 /// The one line hover shows for `target` (spec §5.1's table).
@@ -204,6 +271,49 @@ fn docs_above(text: &str, at: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A deprecated function's, inherent method's and trait method's hover
+    /// shows `**Deprecated:** NOTE` after the declaration, before the docs;
+    /// another's none (6.3).
+    #[test]
+    fn a_deprecated_items_hover_shows_its_note() {
+        let text = "/// Adds.\n@deprecated(\"use `add`\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n\n\
+                    pub fn add(a: Int, b: Int) -> Int { a + b }\n\npub record C { n: Int }\n\n\
+                    impl C {\n    @deprecated(\"use bump\")\n    pub fn incr(self) -> C { C { n: self.n + 1 } }\n}\n\n\
+                    pub trait Shape {\n    type Item\n    @deprecated(\"use size\")\n    fn area(self) -> Int\n}\n\n\
+                    impl Shape for C {\n    type Item = Int\n    fn area(self) -> Int { self.n }\n}\n\n\
+                    fn main() {\n    let c = C { n: 1 }\n    println(\"${old_add(1, add(2, 3))} ${c.incr().area()}\")\n}\n";
+        let path = std::env::temp_dir()
+            .join("nova-deprecated-test-hover")
+            .join("main.nova");
+        let overlay = crate::workspace::Overlay::default().with(&path, text.to_string());
+        let options = crate::analysis::options(None, true);
+        let answer = crate::analysis::answering(&path, &overlay, &options).expect("an answer");
+        let shown = |what: &str| {
+            let at = text.rfind(what).expect("the use") as u32;
+            let lsp::HoverContents::Markup(found) = hover(&answer, at).expect("a hover").contents
+            else {
+                panic!("not Markdown");
+            };
+            found.value
+        };
+        assert_eq!(
+            shown("old_add(1"),
+            "```nova\npub fn old_add(a: Int, b: Int) -> Int\n```\n\n**Deprecated:** use `add`\n\nAdds."
+        );
+        assert_eq!(
+            shown("incr()"),
+            "```nova\npub fn incr(self) -> C\n```\n\n**Deprecated:** use bump"
+        );
+        assert_eq!(
+            shown("area()"),
+            "```nova\nfn area(self) -> Int\n```\n\n**Deprecated:** use size"
+        );
+        assert_eq!(
+            shown("add(2"),
+            "```nova\npub fn add(a: Int, b: Int) -> Int\n```"
+        );
+    }
 
     #[test]
     fn docs_above_skip_attributes_and_stop_at_code() {

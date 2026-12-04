@@ -213,6 +213,7 @@ fn item_html(out: &mut String, item: &Item) {
         n = escape(&item.name),
         s = item.signature
     ));
+    deprecation(out, item.deprecated.as_deref());
     docs(out, &item.docs);
     for kind in [
         MemberKind::Field,
@@ -246,8 +247,20 @@ fn member_html(out: &mut String, m: &Member) {
         "<div class=\"member\" id=\"{}\">\n<pre class=\"signature\"><code>{}</code></pre>\n",
         m.anchor, m.signature
     ));
+    deprecation(out, m.deprecated.as_deref());
     docs(out, &m.docs);
     out.push_str("</div>\n");
+}
+
+/// A deprecated item's or member's note, escaped, after its signature and
+/// before its docs (6.3).
+fn deprecation(out: &mut String, note: Option<&str>) {
+    if let Some(note) = note {
+        out.push_str(&format!(
+            "<p class=\"note\">Deprecated: {}</p>\n",
+            escape(note)
+        ));
+    }
 }
 
 fn impl_html(out: &mut String, i: &Impl) {

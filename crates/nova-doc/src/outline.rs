@@ -69,7 +69,11 @@ fn module(m: &Module) -> String {
     let mut items: Vec<&Item> = m.items.iter().collect();
     items.sort_by(|a, b| (&a.name, a.kind.word()).cmp(&(&b.name, b.kind.word())));
     for item in items {
-        line(&mut out, 0, &plain(&item.signature));
+        line(
+            &mut out,
+            0,
+            &marked(item.deprecated.is_some(), plain(&item.signature)),
+        );
         // Fields and variants in their order; a trait's associated types,
         // then its methods, each sorted.
         let of = |kind: MemberKind| item.members.iter().filter(move |m| m.kind == kind);
@@ -90,8 +94,20 @@ fn module(m: &Module) -> String {
     out
 }
 
+/// `line` starting `@deprecated ` for a deprecated item or member, its
+/// note left out: a reworded note is docs, which the outline leaves out
+/// (6.3).
+fn marked(deprecated: bool, line: String) -> String {
+    if deprecated {
+        format!("@deprecated {line}")
+    } else {
+        line
+    }
+}
+
 /// `members`' signatures, sorted by name, then signature; a provided
-/// method's ends ` { ... }`, read as Nova with its body left out (6.3).
+/// method's ends ` { ... }`, read as Nova with its body left out, and a
+/// deprecated one's starts `@deprecated ` (6.3).
 fn sorted<'m>(members: impl Iterator<Item = &'m Member>) -> Vec<String> {
     let mut named: Vec<(&str, String)> = members
         .map(|m| {
@@ -101,7 +117,7 @@ fn sorted<'m>(members: impl Iterator<Item = &'m Member>) -> Vec<String> {
             } else {
                 signature
             };
-            (m.name.as_str(), line)
+            (m.name.as_str(), marked(m.deprecated.is_some(), line))
         })
         .collect();
     named.sort();
@@ -344,6 +360,60 @@ mod tests {
             "a default body in a page: {html}"
         );
         assert!(!html.contains("[Int]"), "a binding in a page: {html}");
+    }
+
+    /// A library deprecating a function, a record, an inherent method and
+    /// a provided trait method, with a note to escape (6.3).
+    const DEPRECATING: &str = "/// Adds.\n@deprecated(\"use `add` <now> & \\\"then\\\"\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n\n\
+         pub fn add(a: Int, b: Int) -> Int { a + b }\n\n\
+         @deprecated(\"use Pair\")\npub record Point { pub x: Int }\n\n\
+         pub record Counter { pub n: Int }\n\n\
+         impl Counter {\n    pub fn bump(self) -> Counter { self }\n    \
+         @deprecated(\"use bump\")\n    pub fn incr(self) -> Counter { self }\n}\n\n\
+         pub trait Shape {\n    fn size(self) -> Int\n    \
+         @deprecated(\"use size\")\n    fn area(self) -> Int { 0 }\n}\n\n\
+         impl Shape for Counter {\n    fn size(self) -> Int { self.n }\n}\n";
+
+    /// A deprecated item's or member's line starts `@deprecated `, the note
+    /// left out, so a reworded note leaves the outline as it was; the page
+    /// shows "Deprecated: NOTE" after the signature, before the docs, the
+    /// note escaped (6.3).
+    #[test]
+    fn a_deprecated_items_line_is_marked_and_its_page_shows_the_note() {
+        let dir = fresh("deprecated");
+        let site = site_of(&dir, DEPRECATING);
+        let outline = page(&site.outline(), "shapes").to_string();
+        assert_eq!(
+            outline,
+            "pub record Counter\n  pub n: Int\n  impl Counter\n    \
+             pub fn bump(self) -> Counter\n    @deprecated pub fn incr(self) -> Counter\n  \
+             impl Shape for Counter\n    fn size(self) -> Int\n\
+             @deprecated pub record Point\n  pub x: Int\n\
+             pub trait Shape\n  @deprecated fn area(self) -> Int { ... }\n  \
+             fn size(self) -> Int\n  impl Shape for Counter\n\
+             pub fn add(a: Int, b: Int) -> Int\n\
+             @deprecated pub fn old_add(a: Int, b: Int) -> Int\n"
+        );
+        let reworded = DEPRECATING.replace("use bump", "call bump");
+        assert_eq!(page(&outline_of(&dir, &reworded), "shapes"), outline);
+        let html: String = crate::render::pages(&site)
+            .into_iter()
+            .filter(|(path, _)| path.starts_with("shapes/"))
+            .map(|(_, html)| html)
+            .collect();
+        let note =
+            "<p class=\"note\">Deprecated: use `add` &lt;now&gt; &amp; &quot;then&quot;</p>\n";
+        let at = html.find(note).unwrap_or_else(|| panic!("no note: {html}"));
+        let signature = html.find("old_add</span>").expect("the signature");
+        let docs = html.find("Adds.").expect("the docs");
+        assert!(signature < at && at < docs, "{html}");
+        for n in ["use Pair", "use bump", "use size"] {
+            assert!(
+                html.contains(&format!("Deprecated: {n}</p>")),
+                "{n}: {html}"
+            );
+        }
+        assert_eq!(html.matches("Deprecated: ").count(), 4, "{html}");
     }
 
     #[test]
