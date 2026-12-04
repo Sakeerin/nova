@@ -151,10 +151,11 @@ is built with it.
 
 A public item, command, flag or `nova.toml` key that is to go is first
 deprecated:
-- a std item is marked `@deprecated` (which arrives before `1.0.0`) with
-  a note saying what to use instead; each use outside its own module
-  warns, on every target, and std's documentation and the language
-  server show it; a deprecated command, flag or key warns when used;
+- a std item is marked `@deprecated("...")` with a note saying what to
+  use instead; each use outside its own module gives the warning E0106,
+  which quotes the note, on every target, and std's documentation and
+  the language server show it; a deprecated command, flag or key warns
+  when used;
 - the CHANGELOG lists each deprecation under "Deprecated", and each
   removal under "Removed";
 - at least two minor releases carry the warning before the release that
