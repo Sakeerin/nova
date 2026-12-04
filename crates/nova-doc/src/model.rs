@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use nova_ast::item::{
-    ConstDecl, ExternItem, ImplBlock, Record, TraitDecl, TraitItem, TypeDecl, TypeDef, Visibility,
-    WhereBound,
+    Attribute, ConstDecl, ExternItem, ImplBlock, Record, TraitDecl, TraitItem, TypeDecl, TypeDef,
+    Visibility, WhereBound,
 };
 use nova_ast::{Item as Ast, Type};
 use nova_diagnostics::{Diagnostic, FileDb, FileId, Severity, Span, Spanned};
@@ -128,6 +128,9 @@ pub(crate) struct Item {
     pub hidden_fields: bool,
     /// A record's or sum type's impls; a trait's, by their headers.
     pub impls: Vec<Impl>,
+    /// Its `@deprecated` note (6.3): the page shows it, the outline marks
+    /// the line.
+    pub deprecated: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +173,8 @@ pub(crate) struct Member {
     /// Whether it is a trait's method with a default body, which only the
     /// outline reads (6.3): its line ends ` { ... }`.
     pub provided: bool,
+    /// Its `@deprecated` note (6.3), as an item's.
+    pub deprecated: Option<String>,
 }
 
 /// An impl: its header, its docs and its documented methods (spec §5.2).
@@ -746,6 +751,7 @@ impl<'a> Ctx<'a> {
                         &page,
                         &f.name,
                         &f.docs,
+                        &f.attrs,
                         f.return_ty.as_ref(),
                         &f.where_clause,
                     ))
@@ -758,6 +764,7 @@ impl<'a> Ctx<'a> {
                             &page,
                             &sig.name,
                             &sig.docs,
+                            &sig.attrs,
                             sig.return_ty.as_ref(),
                             &sig.where_clause,
                         ));
@@ -797,12 +804,14 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn function(
         &self,
         ft: &FileText,
         page: &str,
         name: &Spanned<String>,
         docs: &[Spanned<String>],
+        attrs: &[Attribute],
         ret: Option<&Spanned<Type>>,
         wheres: &[WhereBound],
     ) -> Item {
@@ -817,6 +826,7 @@ impl<'a> Ctx<'a> {
             members: Vec::new(),
             hidden_fields: false,
             impls: Vec::new(),
+            deprecated: note(attrs),
         }
     }
 
@@ -841,6 +851,7 @@ impl<'a> Ctx<'a> {
                 signature: self.sig(ft, page, start, f.ty.span.end as usize, Some(f.name.span)),
                 docs: docs_of(&f.docs, 4),
                 provided: false,
+                deprecated: None,
             });
         }
         Item {
@@ -852,6 +863,7 @@ impl<'a> Ctx<'a> {
             members,
             hidden_fields: hidden,
             impls: Vec::new(),
+            deprecated: note(&r.attrs),
         }
     }
 
@@ -884,6 +896,7 @@ impl<'a> Ctx<'a> {
                         ),
                         docs: docs_of(&v.docs, 4),
                         provided: false,
+                        deprecated: None,
                     }
                 })
                 .collect(),
@@ -898,6 +911,7 @@ impl<'a> Ctx<'a> {
             members,
             hidden_fields: false,
             impls: Vec::new(),
+            deprecated: note(&t.attrs),
         }
     }
 
@@ -921,6 +935,7 @@ impl<'a> Ctx<'a> {
                         signature: self.sig(ft, page, start, end, Some(name.span)),
                         docs: docs_of(docs, 4),
                         provided: false,
+                        deprecated: None,
                     });
                 }
                 TraitItem::Required(s) => methods.push(self.method(
@@ -929,6 +944,7 @@ impl<'a> Ctx<'a> {
                     &format!("{anchor}.method"),
                     &s.name,
                     &s.docs,
+                    &s.attrs,
                     s.return_ty.as_ref(),
                     &s.where_clause,
                 )),
@@ -940,6 +956,7 @@ impl<'a> Ctx<'a> {
                         &format!("{anchor}.method"),
                         &f.name,
                         &f.docs,
+                        &f.attrs,
                         f.return_ty.as_ref(),
                         &f.where_clause,
                     )
@@ -956,6 +973,7 @@ impl<'a> Ctx<'a> {
             members: types,
             hidden_fields: false,
             impls: Vec::new(),
+            deprecated: note(&t.attrs),
         }
     }
 
@@ -968,6 +986,7 @@ impl<'a> Ctx<'a> {
         prefix: &str,
         name: &Spanned<String>,
         docs: &[Spanned<String>],
+        attrs: &[Attribute],
         ret: Option<&Spanned<Type>>,
         wheres: &[WhereBound],
     ) -> Member {
@@ -980,6 +999,7 @@ impl<'a> Ctx<'a> {
             signature: self.sig(ft, page, start, end, Some(name.span)),
             docs: docs_of(docs, 4),
             provided: false,
+            deprecated: note(attrs),
         }
     }
 
@@ -1000,8 +1020,15 @@ impl<'a> Ctx<'a> {
             members: Vec::new(),
             hidden_fields: false,
             impls: Vec::new(),
+            deprecated: note(&c.attrs),
         }
     }
+}
+
+/// An item's or a member's `@deprecated` note, by `nova_ast::deprecation`
+/// (6.3).
+fn note(attrs: &[Attribute]) -> Option<String> {
+    nova_ast::deprecation(attrs).map(str::to_string)
 }
 
 impl<'a> Ctx<'a> {
@@ -1086,6 +1113,7 @@ impl<'a> Ctx<'a> {
                         &prefix,
                         &f.name,
                         &f.docs,
+                        &f.attrs,
                         f.return_ty.as_ref(),
                         &f.where_clause,
                     );
@@ -1115,6 +1143,7 @@ impl<'a> Ctx<'a> {
                         ),
                         docs: docs_of(&b.docs, 4),
                         provided: false,
+                        deprecated: None,
                     });
                 }
                 for f in &block.functions {
@@ -1124,6 +1153,7 @@ impl<'a> Ctx<'a> {
                         &format!("{prefix}.method"),
                         &f.name,
                         &f.docs,
+                        &f.attrs,
                         f.return_ty.as_ref(),
                         &f.where_clause,
                     ));
@@ -1319,9 +1349,11 @@ pub(crate) fn sample_site() -> Site {
                 .to_string(),
             docs: docs("Across \"x\"."),
             provided: false,
+            deprecated: None,
         }],
         hidden_fields: true,
         impls: Vec::new(),
+        deprecated: None,
     };
     let module = |name: &str, qual: &str, page: &str, root: bool, items: Vec<Item>| Module {
         name: name.to_string(),

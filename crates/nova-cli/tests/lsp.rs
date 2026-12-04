@@ -278,6 +278,42 @@ fn a_secondary_label_becomes_related_information() {
     );
 }
 
+/// A two-file program's E0106 is published tagged `DEPRECATED`, and hover
+/// on the use shows the declaration, then the note (6.3).
+#[test]
+fn an_e0106_is_tagged_and_its_hover_shows_the_note() {
+    let dir = std::env::temp_dir().join("nova-deprecated-test-lsp");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "import old::{old_add}\n\nfn main() {\n    println(\"${old_add(1, 2)}\")\n}\n";
+    std::fs::write(dir.join("main.nova"), text).unwrap();
+    std::fs::write(
+        dir.join("old.nova"),
+        "/// Adds.\n@deprecated(\"use `add` instead\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n",
+    )
+    .unwrap();
+    let uri = file_uri(&dir.join("main.nova"));
+    let mut client = Client::start(&dir, false);
+    open(&mut client, &uri, text);
+    let params = client.diagnostics(&uri, nonempty);
+    assert_eq!(codes(&params), ["E0106"], "{params}");
+    let d = &params["diagnostics"][0];
+    assert_eq!(d["tags"], json!([2]), "{params}");
+    assert_eq!(d["severity"], 2, "{params}");
+    let at = text.find("old_add(1").unwrap();
+    let line = text[..at].matches('\n').count();
+    let character = at - text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let hover = client.request(
+        "textDocument/hover",
+        json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }),
+    );
+    assert_eq!(
+        hover["result"]["contents"]["value"],
+        "```nova\npub fn old_add(a: Int, b: Int) -> Int\n```\n\n**Deprecated:** use `add` instead\n\nAdds.",
+        "{hover}"
+    );
+}
+
 #[test]
 fn a_diagnostic_with_no_place_goes_on_the_entrys_first_line() {
     // MIR's E0601 has no label (spec §6.3's fallback). A project's entry is a
