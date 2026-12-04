@@ -547,6 +547,33 @@ this entry's 600 to 1,000 of prose and 200 to 400 of tests. This plan's
   warning's code; whether std deprecates anything now; what the impls
   fix changes; which libm symbols the JIT lacks.
 
+**Amended 2026-12-04 (6.3, branch `claude/loving-archimedes-frtf5q-63`,
+ADR 0065; spec
+`docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md`):**
+built in S0 and N where both have the part. `@deprecated("note")` goes
+on a public function, record, sum type, trait or constant, an inherent
+method and a trait's method; a misplaced or malformed one is E0107, from
+the resolver; each use outside the item's module is the warning E0106,
+with the note, on every backend, never inside std; the language server
+tags it and shows the note on hover, `nova doc` shows "Deprecated: note"
+and the outline prefixes the line; std deprecates nothing. The outline's
+two blind spots are closed, 67 lines added and 8 changed in 8 of std's
+snapshots. std's bodies see std's impls alone in both type checkers, and
+the fallback is gone: in the prototype's first part 88 roots took it,
+and the guard ran about 11 s faster without it. Float `%` works on every
+backend, as C's `fmod`, not only in the two `.ll` emitters (the user's
+D11, departing from this entry's scope), and on Linux the JIT finds
+libm, which fixes issue #3. By the user's rulings of 2026-12-02, the
+refusal of a float `%` beside a program's own `fmod` of another
+signature stays, a known limit (P1); one pull request, though code and
+tests are 3,813 lines added against this entry's 1,000 to 2,000 (P2);
+and two of the attribute's parse errors say "in" once (P3). Locally the
+suite passes 2,903 tests (2,860 before), `selfhost.rs` 73, and the
+bootstrap holds; of the 6.3 plan's 38 mutants, 31 are caught, five of
+them by the check the user's ruling P4 added (two by it alone), 5 are
+equivalent, as ADR 0065 records (P5), and the one that must pass and
+the one that may both pass. This plan's `path:line`s stay `4fe11d55`'s.
+
 ### 6.4 — `std/regex`
 - **Goal:** the std module P9 adds beside the client.
 - **Scope (recommended):** written in Nova, so it runs on both targets

@@ -391,6 +391,9 @@ needs it, and the list promises no date, no phase and no order.
 - **S0's bugs, kept:** std's bodies see a program's impls, worked around
   by the fallback (ADR 0056 `:1220-1221`); float `%` type-checks and
   fails in `build --release` (ADR 0058 `:885-886`).
+  **Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+  0065):** both are fixed in 6.3, in S0 and N, the fallback gone and
+  float `%` compiling on every backend (ADR 0062 decision 10).
 - **Mapped elsewhere, to Phase 6 alone** (R5): N built for WASM, for the
   playground (`nova-spec/00-MASTER-SPEC.md:940`).
   **Amended 2026-11-27 (branch `claude/loving-archimedes-frtf5q-60`):**

@@ -992,6 +992,18 @@ part of item 1's in-repository hardening, asks for reports through
 GitHub's private reporting, which the user switches on. The freeze holds
 from `1.0.0`.
 
+**Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
+0065):** item 2's freeze has its remedy
+(`docs/superpowers/specs/2026-12-01-phase-6-3-before-the-freeze-design.md`):
+`@deprecated("note")` marks a public item that is to go, each use
+outside its module gives the warning E0106, with the note, on every
+target, and `nova doc` and the language server show it, so std can
+deprecate an item for two minor releases before a major version or an
+edition removes it, as `docs/stability.md` says. Before the freeze the
+two bugs ADR 0061 kept are fixed in both compilers, std's bodies seeing
+a program's impls and float `%` failing on every backend, and so is
+issue #3: `nova run` finds libm's functions on Linux.
+
 ---
 
 ## 4. Files in This Spec Bundle

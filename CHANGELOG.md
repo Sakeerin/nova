@@ -55,6 +55,28 @@ changes yet.
   with `INSTA_UPDATE=always cargo test -p nova-cli --test stability`,
   and the change shows in review. `nova-doc`'s `Site::outline` gives
   each page's public signatures as plain text (6.2, ADR 0064).
+- **`@deprecated("note")`** marks a public function, record, sum type,
+  trait or constant, an inherent method or associated function, or a
+  trait's method. Each use outside the item's own module gives the
+  warning E0106, "`old_add` is deprecated: use `add` instead", the note
+  quoted, under every command and on every target; std's own code never
+  gives it, and a registry dependency's own uses stay hidden, as its
+  other warnings do. A misplaced or malformed one is the error E0107: on
+  an impl block, an import, a module, an extern block, an associated
+  constant or a trait impl's method, twice, on an item that is not
+  public, or without one non-empty string as its note. Attributes now go
+  on methods, an impl's constants and a trait's methods too, and an
+  attribute's argument may be a string. std deprecates nothing yet
+  (6.3, ADR 0065).
+- **The language server tags E0106 `DEPRECATED`,** so an editor strikes
+  the use through, and its hover shows the note; **`nova doc`** shows
+  "Deprecated: note" on the item's page, and the outline starts its line
+  `@deprecated` (6.3, ADR 0065).
+- **The stability snapshots hold a trait impl's body and a default
+  body:** a trait impl's associated types and methods under its header,
+  and a provided method's line ending ` { ... }`, so changing either
+  fails until the snapshots are updated; a std deprecation shows there
+  too (6.3, ADR 0065).
 
 ### Changed
 
@@ -66,6 +88,24 @@ changes yet.
   of it, privately, to the maintainer. The README links them all, and
   the issue and pull request templates and the crates' READMEs point to
   the promise, the RFC process and `SECURITY.md` (6.2, ADR 0064).
+- **`docs/stability.md`'s deprecation rule** names the form,
+  `@deprecated("...")`, and the warning, E0106, which 6.3 brings;
+  **E0082's list** of the known attributes names `deprecated`; and two of
+  an attribute's parse errors say "in" once (6.3, ADR 0065).
+
+### Fixed
+
+- **std's code no longer sees a program's impls.** A program that
+  implemented a trait of its own on a std type, with a method std's code
+  calls on that type, failed with an error inside std (E0015) and now
+  compiles; a program's inherent method on a std type no longer takes
+  over std's call, as it took `ui::ssr`'s `stdout().flush()`
+  (6.3, ADR 0065).
+- **Float `%`** works under `nova run`, `nova build`, `nova build
+  --release` and `--target wasm`, as C's `fmod`, where it was an internal
+  compiler error on every backend (6.3, ADR 0065).
+- **`nova run` finds libm's functions on Linux,** `sqrt`, `pow`, `fmod`
+  and the rest, where each was E0902. Fixes issue #3 (6.3, ADR 0065).
 
 ## [0.5.0] - 2026-11-24
 
