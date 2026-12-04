@@ -3,9 +3,10 @@
 // annotation, a type argument and a literal, a sum's variants bare and
 // qualified in an expression and a pattern, a trait as a bound, in a
 // `where` clause and an impl's header, `Type::f` of an associated function
-// inherent and a trait's, inherent and trait methods on a concrete type
-// and through a bound, a provided method, a generic impl's and an array
-// impl's method: one E0106 each, at the use (6.3).
+// inherent and a trait's, a deprecated type qualifying `Type::f`, inherent
+// and trait methods on a concrete type and through a bound, a provided
+// method, a generic impl's and an array impl's method: one E0106 each, at
+// the use (6.3).
 import old::{old_add, MAX, Point, Shade, Light, Dark, Old, Shape, Counter, Box}
 
 record Mine { n: Int }
@@ -27,10 +28,16 @@ fn main() {
         Light => 0
         Shade::Dark(k) => k
     }
+    let o = Point::origin()
+    let d = Shade::Dark(4)
+    let e = match d {
+        Shade::Light => 1
+        _ => 2
+    }
     let c = Counter::start()
     let m = Counter::make()
     let b = Box { v: 1 }
     let arr = [1, 2]
     let _ = (q, t, bound(Mine { n: 1 }), wh(c), via(c))
-    println("${p.x + n + c.incr().n + c.area() + m.n + c.label().len() + b.get() + arr.total()}")
+    println("${p.x + n + o.x + e + c.incr().n + c.area() + m.n + c.label().len() + b.get() + arr.total()}")
 }

@@ -204,7 +204,10 @@ segment without arguments (`Counter::incr`, `Box::get`, `[T]::total`);
 `Trait::name` for a trait's method. Every command prints it, `check`,
 `run`, `build`, `build --release`, `--target wasm` and `test`, and none
 fails by it; N's `build` and `check` print it. E0106 joins the
-differential's item and body codes.
+differential's item and body codes. The review found three of N's sites
+that no case held, `Type::Variant(…)` as an expression, a deprecated
+type qualifying `Type::f()` and a qualified unit variant in a pattern;
+the differential's case `deprecated_uses` now holds all three (§12).
 
 ### 4. The language server, `nova doc` and the outline (D5, D6)
 
@@ -237,13 +240,15 @@ trait impl's type-side copy, and `Member` gains `provided`
 (`crates/nova-doc/src/model.rs:175`, `:190-193`), read by the outline
 alone: under each impl's header a trait impl's bindings, then its
 methods, each sorted, and a provided method's line ends ` { ... }`.
-The HTML pages do not change: std's (34 files) and the blog example's
-(45) are identical under `diff -r`, the base's own binary's against the
-tip's. **The snapshots,** counted with `Site::outline` itself: 67 lines
-added in 8 files (`std` 43, `std_collections` 6, `std_core` 4, `std_fs`
-4, `std_http` 1, `std_io` 5, `std_net` 3, `std_strings` 1; 5 bindings
-and 62 methods) and 8 changed (`std_core` 7, `std_io` 1), exactly the
-spec's count.
+The HTML pages do not change: in the prototype's part 1, std's (34
+files) and the blog example's (45) were identical under `diff -r`, the
+base's own binary's against part 1's, and in its part 2, after the one
+later change to the pages' code, the note's paragraph (§4), they were
+part 1's again. **The snapshots,** counted with `Site::outline` itself:
+67 lines added in 8 files (`std` 43, `std_collections` 6, `std_core` 4,
+`std_fs` 4, `std_http` 1, `std_io` 5, `std_net` 3, `std_strings` 1; 5
+bindings and 62 methods) and 8 changed (`std_core` 7, `std_io` 1),
+exactly the spec's count.
 
 ### 7. std's bodies see std's impls alone (D10)
 
@@ -376,8 +381,8 @@ Cranelift and WASM, not only the `.ll` emitters (D11); the outline in
 
 **From the prototype,** each in the spec's dated amendment:
 - **The size** (P2): code and tests 3,813 lines added (S0 2,954, N 856,
-  the workflow's comment 3), cases 510, goldens 169, snapshots 76,
-  against 1,500 to 2,900.
+  the workflow's comment 3), cases 519 (510 before the review's fixes),
+  goldens 169, snapshots 76, against 1,500 to 2,900.
 - **The fmod corner** (P1, §8), which the spec's §3.4 covered for the
   same signature only.
 - **P3's words** (§1), which the spec changed only for the argument.
@@ -416,12 +421,13 @@ segment; `nova_resolver::parse_std_from`, for the std test.
 Locally, on one Linux machine (glibc 2.39, `clang-18` 18.1.3, Node
 required), each suite run once, at `f9fba95e` and at the tip (the tree
 this pull request's tasks end with, before the review, as the plan's
-replay ran it); a figure from a part of the prototype says so:
+replay ran it); a figure from a part of the prototype or from this
+branch's own runs says so:
 
 | Measure | Figure |
 |---|---|
 | The suite, `cargo test --workspace` | 2,860 passed, 1 failed, 10 ignored at `f9fba95e`; 2,903, 1, 9 at the tip, 116 result lines; the failure the IPv6 test (no IPv6 on this machine); `extern_ffi_run` no longer ignored |
-| `selfhost.rs` | 71 passed, 3 ignored, 208.63 s at `f9fba95e` (the prototype's run; 210.93 s in the plan's replay); 73 passed, 3 ignored, 188.72 s at the tip, P4's check among them (the prototype's: 174.69 s, 182.24 s and 190.66 s after its parts 1, 2 and 3, 195.99 s at its end); N's own tests 120 to 124 |
+| `selfhost.rs` | 71 passed, 3 ignored, at `f9fba95e`: 208.63 s in the prototype's run, 210.93 s in the plan's replay, 208.26 s in this branch's own; 73 passed, 3 ignored, at the tip, P4's check among them: 188.72 s in the plan's replay, 206.05 s and 224.90 s in this branch's own before and after the review's fixes, one run each on one machine (the prototype's: 174.69 s, 182.24 s and 190.66 s after its parts 1, 2 and 3, 195.99 s at its end); the fallback's removal saves time and the new cases spend it again; N's own tests 120 to 124 |
 | The guard, the fallback | the prototype's part 1: 88 roots took the fallback before (86 native, 1 for WASM, 1 under test mode; ADR 0056 says 78), none after; the guard 86.9 and 88.5 s before, 75.6 and 77.9 s after, about 11 s saved |
 | The impls fix's reach | the prototype's part 1: 5 of the 14 cases' dumps change, 67 diagnostics to 9 (58 inside std gone); at the tip, against the base's own binary (built from `f9fba95e`): of the 159 goldens with a `.stdout`, 155 print the same under `nova run` and 4 differ as meant (`extern_ffi`, `extern_libm`, `float_remainder`, `std_bodies_keep_their_impls`: the base exits 1), and the 9 examples build the same, with the same MIR |
 | The differential's cases | AST 279 to 287; resolution 131 to 145, test mode 92 to 93, WASM 30; HIR 825 to 829, test mode 5 to 6, WASM 2 to 3; MIR and `.ll` 102 to 103 |
@@ -431,11 +437,12 @@ replay ran it); a figure from a part of the prototype says so:
 | `dist/` | of 224 WASM candidates, 166 byte-identical with the base's own binary, 56 failing on both, 2 differing as meant, `float_remainder` and `deprecated/` (the base refuses, the tip builds) (§8) |
 | The size | §11 |
 
-**The mutants,** the plan's 38, each a throwaway edit run at the tip by
-the plan's own commands, `nova` rebuilt after applying and after
-restoring it, the tree clean after each: 31 are caught, each by exactly
-its expected tests; 5 are equivalent (P5); the one that must pass and
-the one that may pass both pass:
+**The mutants,** the plan's 38 and the three the review added after
+them, 41, each a throwaway edit run at the tip by the plan's own
+commands, `nova` rebuilt after applying and after restoring it, the tree
+clean after each: 34 are caught, each by exactly its expected tests; 5
+are equivalent (P5); the one that must pass and the one that may pass
+both pass:
 
 | Mutant | Caught by |
 |---|---|
@@ -449,6 +456,7 @@ the one that may pass both pass:
 | A secondary label at the item | the checker's unit tests, `deprecated/`, the HIR differential; not the registry tests, all three passing |
 | A registry dependency's warnings shown, the red of the registry's hiding test (not 6.3's code, which passes before E0106 exists) | the registry's `a_dependencys_own_deprecated_use_is_neither_shown_nor_counted` |
 | The note dropped from N's words | the HIR differential, N's own test and its harness test on a std copy |
+| N's E0106 dropped at `Type::Variant(…)` as an expression, at a deprecated type qualifying `Type::f()`, at a qualified unit variant in a pattern, one at a time (the review's three) | the HIR differential, on `deprecated_uses`, which held none of the three forms before the review's fixes |
 | E0107's rule 3 removed | the resolver's unit test, the resolution differential |
 | An attribute before an associated type dropped silently | the parser's unit test, the AST differential |
 | A string argument printed from its value | the formatter's test |
@@ -516,8 +524,9 @@ inside std.
 - **6.6's `unsafe` inventory** gains `jit.rs`'s `dlopen` and `dlsym`.
 - **6.7a's error index** gains E0106 and E0107.
 - **std's bodies check alike in every program,** so the shared path
-  serves all of them, and the guard and the Selfhost job's dumps run
-  faster.
+  serves all of them, and the guard ran about 11 s faster without the
+  fallback (§12, the prototype's part 1); the Selfhost job's time, with
+  the new cases, is about what it was (§12, this branch's runs).
 - **Every filtered lookup a command can reach is held by a test,** N's
   last two by P4's check; the five that none reaches keep the filter,
   recorded as equivalent mutants (P5, §12).

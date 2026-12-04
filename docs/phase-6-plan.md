@@ -569,10 +569,11 @@ signature stays, a known limit (P1); one pull request, though code and
 tests are 3,813 lines added against this entry's 1,000 to 2,000 (P2);
 and two of the attribute's parse errors say "in" once (P3). Locally the
 suite passes 2,903 tests (2,860 before), `selfhost.rs` 73, and the
-bootstrap holds; of the 6.3 plan's 38 mutants, 31 are caught, five of
-them by the check the user's ruling P4 added (two by it alone), 5 are
-equivalent, as ADR 0065 records (P5), and the one that must pass and
-the one that may both pass. This plan's `path:line`s stay `4fe11d55`'s.
+bootstrap holds; of 41 mutants, the 6.3 plan's 38 and the review's 3,
+34 are caught, five of them by the check the user's ruling P4 added
+(two by it alone), 5 are equivalent, as ADR 0065 records (P5), and the
+one that must pass and the one that may both pass. This plan's
+`path:line`s stay `4fe11d55`'s.
 
 ### 6.4 — `std/regex`
 - **Goal:** the std module P9 adds beside the client.
