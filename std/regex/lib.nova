@@ -26,11 +26,22 @@
 //! do. Every index, a `Match`'s `start` and `end` as an error's `at`, counts
 //! characters, not bytes.
 //!
-//! A search takes time proportional to the pattern's compiled size times
-//! the text's length, whatever the pattern: no path is ever retried, so
-//! there is no backtracking to explode. Groups nest at most 128 deep, a
-//! count such as `{1000}` is at most 1,000, and a pattern compiles to at
-//! most 10,000 instructions.
+//! Matching takes time linear in the text: one search, as `is_match`,
+//! `find` or `captures` runs, takes time proportional to the pattern's
+//! compiled size times the text's length, whatever the pattern, since no
+//! path through the pattern is ever tried twice, so a pattern such as
+//! `(a+)+$`, which makes an engine that backtracks take time exponential
+//! in the text, cannot. `find_all`, `captures_all`, `split` and
+//! `replace_all` run one search per match, and a search may read to the
+//! text's end before it settles on a match near its start (in
+//! `.*[^A-Z]|[A-Z]` on `AAAA`), so they can take time proportional to the
+//! number of matches times the text's length. `captures` keeps two
+//! positions per group for each path it follows, so on a pattern with
+//! many groups it costs more than `find`, up to about 12 times at the
+//! largest programs. This is how the engine behaves, not a promise of any
+//! speed. Groups nest at most 128 deep, a count such as `{1000}` is at
+//! most 1,000, and a pattern compiles to at most 10,000 instructions: a
+//! pattern past a limit is an error that names it.
 //!
 //! ```
 //! import regex
@@ -290,7 +301,9 @@ impl Regex {
     ///
     /// The match is `find`'s. A group that took part holds where it last
     /// matched, so in `(a)*` on `aa` group 1 is the second `a`; a group
-    /// that did not is `None`.
+    /// that did not is `None`. It takes time linear in the text, as `find`
+    /// does, but keeps two positions per group for each path it follows:
+    /// with many groups it can take up to about 12 times as long.
     ///
     /// ```
     /// import regex::{Regex}

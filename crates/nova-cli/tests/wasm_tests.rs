@@ -1374,6 +1374,49 @@ fn an_allocation_over_1_gb_is_out_of_memory() {
     }
 }
 
+/// `std/regex` in a synchronous `main`, which WASM never collects in (ADR
+/// 0040), on a text of 2,000,000 characters (6.4 spec §5 item 3): one
+/// search with 61 threads alive at each step, 60 of them taking each
+/// character, then 200 searches that each end at the text's first
+/// character. The engine allocates nothing in its step loop and walks the
+/// text's bytes, so the program keeps to about the memory it has without
+/// them (67 MB peak, 9 s, on Linux in the prototype). The smallest
+/// allocation, a `Some` of an `Int`, 16 bytes, made once per thread per
+/// step would take about 1.9 GB, and decoding the text with `chars()` on
+/// each call 3.2 GB, past the memory's 1 GB: the prototype's two mutants
+/// doing so ran out of memory. With 31 threads the first took 0.96 GB, and
+/// fitted.
+#[test]
+fn regex_searches_a_long_text_in_a_synchronous_main_within_memory() {
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join("nova-regex-test-wasm-memory");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create the test directory");
+    write(&dir, &[("main.nova", REGEX_MEMORY)]);
+    let dist = build_wasm(&dir, Path::new("main.nova"));
+    let a = run_wasm(node, &dist).success();
+    assert_eq!(stdout(&a), "false\n200\n");
+}
+
+/// The program [`regex_searches_a_long_text_in_a_synchronous_main_within_memory`]
+/// runs.
+const REGEX_MEMORY: &str = "import regex::{Regex}
+
+fn main() {
+    let text = \"a\".repeat(2000000)
+    // 61 threads at each step: one at each of the 60 optional copies, and
+    // one at the `!`, which never comes.
+    let wide = Regex::new(\"a{0,60}!\").unwrap()
+    println(\"${wide.is_match(text)}\")
+    let first = Regex::new(\"a\").unwrap()
+    let mut n = 0
+    for i in 0..200 {
+        if first.is_match(text) { n = n + 1 }
+    }
+    println(\"${n}\")
+}
+";
+
 /// A program in `tests/wasm/` that needs the collector: natively, then
 /// built for WASM and run with `env`, it prints the same. Returns what the
 /// WASM build wrote on stderr, the collector's lines among it.
@@ -2172,6 +2215,8 @@ mod gate {
         // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
         regex_api,
         regex_errors,
+        regex_limits,
+        regex_linear,
         regex_replace,
         regex_semantics,
         regex_syntax,

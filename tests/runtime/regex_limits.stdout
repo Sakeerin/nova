@@ -1,0 +1,30 @@
+-- nesting: 128 levels, and the 129th refused at its (
+128 nested ( => ok
+  129 groups, group 128 at 1
+129 nested ( => groups nest too deeply: the limit is 128 at 128
+128 nested (?: => ok
+  matches a: true
+129 nested (?: => groups nest too deeply: the limit is 128 at 384
+128 nested (?i: => ok
+129 nested (?i: => groups nest too deeply: the limit is 128 at 512
+128 nested (, then a group beside them => ok
+-- counts: 1,000, and 1,001 refused at its first digit
+a{1000} => ok
+  1,000 a: true, 999 a: false
+a{1001} => repetition count too large: the limit is 1,000 at 2
+a{0,1000} => ok
+a{1000,} => ok
+a{1000,1000}? => ok
+a{2,1001} => repetition count too large: the limit is 1,000 at 4
+a{1001,} => repetition count too large: the limit is 1,000 at 2
+a{99999999999999999999999} => repetition count too large: the limit is 1,000 at 2
+-- the program: 10,000 instructions, and one more refused
+(?:a{1000}){10} => ok
+  matches aaaaaaaaaab: false
+(?:a{1000}){10}a => the pattern is too large: it compiles to more than 10,000 instructions at 0
+(?:.{0,1000}){5} => ok
+(?:.{0,1000}){5}. => the pattern is too large: it compiles to more than 10,000 instructions at 0
+a{1000}(?:b{1000}){9} => ok
+a{1000}(?:b{1000}){9}c => the pattern is too large: it compiles to more than 10,000 instructions at 0
+x|(?:a{1000}){10} => the pattern is too large: it compiles to more than 10,000 instructions at 0
+(?:(?:(?:a{1000}){1000}){1000}) => the pattern is too large: it compiles to more than 10,000 instructions at 6
