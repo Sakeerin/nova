@@ -178,6 +178,16 @@ call reaches counts as an addition, and the CHANGELOG names it. A new
 std module that programs `import` reserves its name, so it needs an RFC;
 a new keyword comes only with a new edition.
 
+**Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+0066):** `docs/stability.md`'s paragraphs on additions and imported
+modules changed with `std/regex`, in the words of the 6.4 spec's §3.7.4:
+a new public name in a std module that programs `import` counts as an
+addition the CHANGELOG names, since a module that imports all of it and
+has an item or another import of that name stops building, with E0002,
+while one that imports only the names it uses does not; and `regex`
+joins `dom` and `ui` among the imported modules, its name reserved, the
+spec's §3.1 and ADR 0066 §5 weighing it.
+
 **The exceptions** (`:126-130`): a soundness fix, when Nova accepted a
 program its rules refuse, and a security fix, when keeping the old
 behaviour would leave users exposed, may break a program in a minor or

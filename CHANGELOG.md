@@ -77,6 +77,21 @@ changes yet.
   and a provided method's line ending ` { ... }`, so changing either
   fails until the snapshots are updated; a std deprecation shows there
   too (6.3, ADR 0065).
+- **`std/regex`,** regular expressions written in Nova, imported with
+  `import regex` or `import regex::{Regex}`: `Regex::new`, which returns
+  a `RegexError` saying what is wrong and where, its `message` and its
+  `at`; `is_match`, `find`, `find_all`, `captures`, `captures_all`,
+  `replace` and `replace_all` with `$1`, `$name`, `${1}`, `${name}` and
+  `$$`, `split` and `Regex::escape`; a `Match` gives its offsets, in
+  characters, and its text. The syntax is a documented subset of Perl's,
+  as Rust's `regex` crate reads it, without backreferences or
+  look-around, each form it leaves out an error that names it; `\d`,
+  `\w`, `\s`, `\b` and `(?i)` are ASCII; matching takes time linear in
+  the text, within three limits the documentation declares. It runs on
+  both targets and in the playground, whose ninth example it is. The
+  name `regex` is std's: a project module that an `import` reaches, a
+  dependency and a package of that name are refused, as for `ui`
+  (6.4, ADR 0066).
 
 ### Changed
 
@@ -92,6 +107,12 @@ changes yet.
   `@deprecated("...")`, and the warning, E0106, which 6.3 brings;
   **E0082's list** of the known attributes names `deprecated`; and two of
   an attribute's parse errors say "in" once (6.3, ADR 0065).
+- **`docs/stability.md`, on names added to an imported std module:** a
+  new public name in a std module that programs `import` counts as an
+  addition the CHANGELOG names, since a module that imports all of it
+  and has an item of that name stops building, while one that imports
+  only the names it uses does not; and `regex` joins `dom` and `ui`
+  among the imported modules whose names are std's (6.4, ADR 0066).
 
 ### Fixed
 

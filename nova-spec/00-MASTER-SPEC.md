@@ -1004,6 +1004,19 @@ two bugs ADR 0061 kept are fixed in both compilers, std's bodies seeing
 a program's impls and float `%` failing on every backend, and so is
 issue #3: `nova run` finds libm's functions on Linux.
 
+**Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+0066):** the plan's P9 has `std/regex`
+(`docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md`):
+regular expressions written in Nova, a Pike VM on both targets and in
+the playground, imported with `import regex`. In place of the module
+index's "PCRE-compatible" it reads a documented subset of Perl's syntax,
+as Rust's `regex` crate reads it, without backreferences or look-around,
+each left-out form an error that names it; its classes and `(?i)` are
+ASCII, its offsets count characters, and matching takes time linear in
+the text. Its answers equal the `regex` crate's on a fixed-seed corpus,
+natively and under Node, and the name `regex` is std's, as `dom` and
+`ui` are.
+
 ---
 
 ## 4. Files in This Spec Bundle
