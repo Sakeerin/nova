@@ -1303,3 +1303,283 @@ CI green on it and on `main`'s merged commit, and:
   S1 == S2 == S3;
 - **ADR 0066 and §8's notes are merged.** Then 6.5 waits for the user's
   word.
+
+## Amendment (2026-12-06)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-05-phase-6-4-std-regex.md`, after the
+prototype's four parts, of 2026-12-05; the user's rulings P1 and P2 on
+its second part, of 2026-12-05; the main session's rulings (a) to (f) on
+the records and the split, of 2026-12-05, which the plan carries out
+(items 25 to 29); the plan's split, replay and rehearsal, of
+2026-12-05 (items 30 and 31); the plan's fact-check, of 2026-12-05,
+with its fixes, of 2026-12-05 and 2026-12-06 (items 32 to 34); and its
+second fact-check, with its fixes, of 2026-12-06 (item 35). Where
+this section and the text above
+differ, this section holds; ADR 0066 records each point. It names
+`main`'s commits only. Line numbers are this spec's own, as approved.
+
+### Wrong
+
+1. **A dependency named `regex`** (§3.1, :274-277: "a project module
+   `regex.nova` that an `import` reaches, or a dependency named `regex`,
+   is E0093"). Holds for a module only. A dependency named `regex` is
+   refused by the package manager on the manifest, M0003, as for `ui`
+   today; a path dependency whose package is named otherwise is M0008.
+   ADR 0066 §5 and `20-STDLIB.md` §20 say "refused".
+2. **N's `.ll`** (§3.9, :839-842, and §6 item 7, :1063-1065: "N's `.ll`
+   does not change", "equal to `594bed59`'s"): the main session's ruling
+   (e). N's `.ll` changes, because §3.1 item 4 changes N's own source,
+   `selfhost/src/builtins.nova`'s tables: 13,023,224 bytes at `594bed59`,
+   13,026,170 with the module's entries (+2,946), the same 2,107
+   functions, `STD_MODULES`'s body and the string constants' numbering
+   after it. What holds: the module adds nothing to N's `.ll`, the base's
+   S0 and the tip's giving byte-identical `.ll`s for each of N's two
+   sources; and S1 == S2 == S3. Read: "N's `.ll` changes by its tables
+   alone; the module adds nothing to it". The plan's Expected is the
+   replay's figure, 13,026,170 bytes.
+3. **Leftmost-first: the user's ruling P1,** "ตามลำดับ Perl/PCRE (แนะนำ)" ("in Perl's
+   and PCRE's order", recommended) (§3.3, :437-441: "in the order a
+   backtracking engine would try them. Perl's, RE2's and Rust's rule").
+   Rust's crate departs from that order: `Hir::alternation` lifts a prefix
+   common to every branch (`lift_common_prefix`, regex-syntax
+   `src/hir/mod.rs:3027`), so `a?ab|a?bc` on `abc` is `0..3` there and
+   `0..2` in Perl's order. Nova keeps Perl's and PCRE's order; the oracle's
+   generator never writes an alternation whose branches share a first part
+   that can match in more than one way (item 10); `regex_semantics` states
+   Nova's results for three such patterns; §3.10 item 5 gains the
+   difference; mutant S25 emulates the crate's lift and is caught by those
+   three lines.
+4. **The WASM memory test's size** (§5 item 3, :994-997: "sized in the
+   prototype so that one allocation per thread per step would run out of
+   memory"). At its first size, `a{0,30}!` (31 threads, 30 taking each
+   character) on 2,000,000 `a`s, one `Some` of an `Int` (16 bytes) per
+   thread per step asked 0.96 GB and fitted in WASM's 1 GiB: the mutant
+   survived. The test now uses `a{0,60}!` (61 threads): the engine stays
+   at 67 MB, about 9 s under Node, and the mutant runs out of memory. Read:
+   sized for the smallest allocation, 16 bytes, with a margin.
+5. **Five of §5's mutants** (:1018-1035), as the prototype ran them:
+   "the empty-match rule dropped" literally loops forever, so it ran as
+   the empty match kept and the next search one character later, and is
+   caught; "`(?i)` folding by `to_lower`" folds nothing alone, so it ran
+   with `to_upper` and `to_lower`, caught by `(?i)é` on `É`; "`escape`
+   without `#`" survived every test until `regex_api` escaped `a.b*c (d)
+   #&-~`, caught after; "the second capture run not anchored at the
+   match's start" is equivalent as `search(start, false)`, the first
+   run's match starting at `start` and every thread from a later start
+   having a lower priority, so it is replaced by the run anchored at the
+   text's start, caught; and "**One must pass:** the other text walk" is
+   caught by the WASM memory test (`chars()` on each call takes 16 MB on
+   2,000,000 characters, 201 calls). "The size computed only after
+   emitting" needs a bound to run safely: natively under a 4 GiB
+   address-space limit, the allocation fails at once; on WASM it runs out
+   of memory. N's two table mutants are caught by more tests than §5
+   names: the CRLF copies of the differentials and
+   `both_sides_take_test_in_every_position_alike`, which dumps the WASM
+   std part.
+
+### Incomplete
+
+6. **The counts that change** (§3.1, :218-266). Four more counts change:
+   `crates/nova-cli/tests/selfhost.rs`'s std heads (21, 16 and 22
+   modules to 22, 17 and 23, two places), `crates/nova-resolver/src/dump.rs`'s
+   (the same, and `$std.test` Module 21 to 22) and
+   `crates/nova-driver/tests/index_complete.rs`'s corpus (188 programs and
+   222 files to 196 and 231, each task that adds a golden moving them).
+7. **The error table** (§3.2, :383-427) has 43 rows; the spec states no
+   count. `regex_errors` holds all 43, the 43rd, the program size, from
+   the compiler's task.
+8. **`regex_api`** (§5 item 1, :955) has no commit in §7 (:1075-1100):
+   it is the replacements' (Task 4). `Regex::new("").split("")` is `["",
+   ""]`, the crate's and Nova's (the empty match's piece, then the last):
+   §3.3's `split` examples gain it.
+9. **`regex_linear`'s sizes** (§5, :965-967: "`(a+)+$` on 20,000 `a`s
+   ... sizes fixed in the prototype"): 100,000 characters; `(a|a)*b`,
+   `(a*)*b`, `^(\w+\s?)*$`, `(x+x+)+y`, a `captures` and a `replace_all`
+   line added; a 60 s bound, `REGEX_LINEAR_BOUND`, about 70 times what
+   `nova run` takes on the prototype's machine; the WASM gate's Node run
+   killed after a minute.
+10. **The oracle's generator** (§5 item 2, :969-993: "draws patterns from
+    §3.2's grammar") follows P1's rule: an alternation of two or more
+    branches has at least one plain branch (empty, or pieces each
+    matching one way: a literal, an escape, `.`, a class, a Perl class,
+    an anchor, a capturing group or a flag group, none quantified), its
+    last branch drawn again until one is; a soup pattern holding `|` and
+    any of `* + ? {` is drawn again. Without the rule a targeted run found
+    33 disagreements, all of the lifted class; with it, none. The program
+    is an `async fn main` that yields (a synchronous one ran WASM out of
+    memory at 20,000 patterns); a replacement's `$` is written as a
+    backslash-u escape in the Nova text; the seeds are
+    `0x0006_0004_5EED_0001` and `_0002`, 1,000 patterns and 4 texts each,
+    16 non-ASCII patterns on 4 texts, 500 soup patterns on 2, two
+    replacements a case (one of twenty fixed, one drawn from a second
+    stream); about 10 s in the suite.
+11. **The `Cargo.lock` delta** (§4, :886-891, and §6 item 6,
+    :1060-1062) is the one line, `"regex",`; but `cargo metadata
+    --offline` fails before any edit (it wants every platform's
+    packages), so the prototype made the line with one offline `cargo
+    build`, and the plan applies it as a patch with the dev-dependency,
+    checking the lock's sha256. The package gate's script fetches, so it
+    did not run offline; the oracle's own Rust on 1.78 is not checkable
+    offline (the MSRV job compiles no dev-dependency).
+12. **The dev-dependency's features** (§4, :887: "default features, which
+    need no package `Cargo.lock` lacks"): true, and in a `cargo test`
+    build its default features unify into `regex-automata`, which `nova`
+    links through `tracing-subscriber`, so the test build's `nova` grew
+    by 4.3 MB; the shipped binary did not change by it (release +333,648
+    bytes, the module).
+13. **"gzipped after `wasm-opt`"** (§6 item 2, :1049): `wasm-opt` is not
+    on the machines that built and replayed the prototype; their figures
+    are raw and gzipped, and CI's Playground job gives the optimised one.
+14. **The text's walk: the user's ruling P2,** "เดินทีละ byte (แนะนำ)" ("walk byte
+    by byte", recommended) (§3.6, :663-667, and §6 item 3, :1053, with
+    recommendation 9, :1265: "the byte walk within 10%", which was
+    ambiguous: 7% summed over six configurations, 20 to 24% slower
+    natively on multibyte text, equal on WASM). The byte walk, allocating
+    nothing that grows with the text.
+15. **The cap** (§3.6, :633-635: "about 10,000 ... fixed in the
+    prototype"): exactly 10,000 instructions, the program's `SAVE 0`,
+    `SAVE 1` and `MATCH` aside.
+16. **The snapshot** (§5 item 4, :998-1006: "about 27 lines") has 33.
+17. **No mutant held P1's order** (§5, :1018-1035): mutant S25 does.
+18. **The records' days** (§8, :1110-1147): each own date, ADR 0066's
+    Status and every dated note, in the records and in `20-STDLIB.md`,
+    takes the day of the commit that writes it, as :1146 says, set and
+    checked in that commit's task by the plan's script (item 26); ADR
+    0025's three notes stand after the inventory table, inside the rows'
+    bullet and under the backlog item.
+
+### Decisions the spec did not make, taken in the prototype's third part
+
+19. The text-walk mutant is caught by the WASM memory test, not "must
+    pass" (item 5).
+20. `regex_api` is the replacements' commit's, every public item once,
+    its `split("")` line the crate's (item 8).
+21. P1's generator rule (item 10) and three golden lines in
+    `regex_semantics`, with a comment saying why the crate differs.
+22. `regex_linear`'s sizes, patterns and bound (item 9).
+23. The WASM memory test's shape: 2,000,000 `a`s, one wide search then 200
+    `is_match` that end at once, a fixed directory
+    `nova-regex-test-wasm-memory` (resized in the fourth part, item 4).
+24. `docs/stability.md`'s words copied by script from the spec and checked
+    byte for byte; `index_complete`'s counts in each commit (item 6).
+
+### The main session's rulings, and the plan's cut
+
+25. **ADR 0064's note:** the main session's ruling (a). §3.7.4 edits the
+    page ADR 0064 wrote, so ADR 0064 gains a short dated note, what
+    changed and where (ADR 0066, §3.7.4), as 6.3 added one there for its
+    bullet; §8's list of dated notes gains ADR 0064's, in the records'
+    commit.
+26. **The records' own dates:** ruling (b). The prototype's records held a
+    placeholder day; each place now holds its commit's day, set and
+    checked with `--check` against that day by the plan's script, found
+    by its words, never by the date alone: four places of `20-STDLIB.md`
+    in the docs' task (Task 7), nine in the records' (Task 8). History
+    keeps its dates: R1 to R12, this spec's approval, P1 and P2 and the
+    research, of 2026-12-05.
+27. **The plan's path:** ruling (c). ADR 0066 names the plan's path in its
+    Status and its References, as this section's opening does.
+28. **No pending CI section:** ruling (d), as 6.3's. ADR 0066 §13 keeps
+    what this pull request's CI is the first run of (macOS and Windows;
+    the Release workflow's run on a pull request that changes
+    `crates/nova-cli/Cargo.toml` and `Cargo.lock`; the Selfhost job's
+    lines with the module) and says its figures are the pull request's,
+    not the record's.
+29. **The cut** (§7, :1075-1110): ruling (f). Items 3 to 10 are the
+    plan's Tasks 1 to 8, each test first, one commit each. P1's generator
+    rule and P2's comment are the oracle's and the VM's item (4); P1's
+    three golden lines the semantics' last part (5), since they call
+    `captures`; `regex_api`, with its escape line, the replacements' item
+    (6); the memory test at `a{0,60}!` the limits' item (7); each item's
+    `index_complete` counts and snapshot its own. Where a test cannot
+    fail before its code in a meaningful way, the task says so and a
+    mutant shows its red: the differential's new cases (items 3, 5 and
+    6, both compilers refusing alike before the module, mutants S23, S24,
+    S28 and S29, item 33), P1's lines (S25), and item 7's tests, which
+    pass at their tests commit, the limits being the parser's and the
+    compiler's of items 3 and 4 and the engine linear from item 4, item
+    7's code adding the module's words on linear time (S12 to S16, S26).
+    The dev-dependency
+    and `Cargo.lock`'s line come in item 4's tests, applied as a patch.
+
+### The replay
+
+30. **What the plan's replay found** (the split of the fixed prototype,
+    replayed commit by commit on one Linux machine): the suite at the
+    base `2903 1 9` and after each item `2906 1 9` (3), `2911 1 9` (4
+    and 5), `2915 1 9` (6), `2920 1 9` (7) and `2922 1 9` (8, 9 and at
+    the last commit), the IPv6 test the one failure; `selfhost.rs` 73 passed each
+    time, its time varying from 166 to 212 s on one machine; S1's golden
+    suite 158 passed, 9 excluded; the bootstrap S1 == S2 == S3 with N's
+    `.ll` 13,026,170 bytes; the 28 mutants as the prototype found them (26
+    caught, one equivalent, one that may pass passing), and the two of
+    item 33 caught. Two of ADR 0066's
+    citations of the Phase 6 plan, of 6.6's fuzzing and of §5's rule on
+    dependencies, gave the lines those passages have at `594bed59`, which
+    the plan's own 6.4 note, in the same commit, moves by 36 lines: they
+    give the merged lines. The check cost measured again beside the base's
+    own binaries: S0's check of hello world 0.085 s to 0.117 s (the tip's
+    `nova` the one a test build left; with `cargo build`'s, as the base's
+    was built, 0.100 s to 0.113 s, then 0.101 s to 0.123 s), N's 0.467 s
+    to 0.663 s, the playground's compile of it 47.5 ms to 53.4 ms (median
+    of five), on a busier machine than the prototype's part 4,
+    whose +31%, +30% and 37.8 ms to 47.5 ms ADR 0066 keeps. The disk's
+    rule before the suite's third run is 8,950 MiB free, since that run
+    takes up to 2,464 MiB here.
+31. **CI** (§4, :879-930): each Test job counts 19 tests and one result
+    line more (`2923/0/9`, `2920/0/9` and `2897/0/9` expected, from
+    #157's); the Selfhost job's times, scaled from #157's by the local
+    ratio, stay under the 80, 100 and 110 s lines; the Playground job's
+    sizes grow by about 7.8% raw and 6.1% gzipped, far under 5,000,000
+    bytes; and the Release workflow runs on the pull request, its four
+    builds, the `.vsix`, std's documentation site and `prepare` expected
+    green, `publish` skipped, since it runs only on a tag's push, so
+    nothing is published.
+
+### The plan's fact-check
+
+32. **The other std snapshots** (§5 item 4, :1005-1006: "The other 22
+    std snapshots and the help snapshots do not change"): `594bed59`
+    has 21 `stability__std_*.snap`, 22 with `std_regex`. Read: "The
+    other 21 std snapshots". ADR 0066 §12 says 22 of std's, one new.
+33. **Two mutants on N's tables** (§5, :1018-1035): no mutant of §5's
+    touches N's `IMPORTED_STD` or `STD_MODULES` entries, so nothing
+    showed the differential's native new cases but the E0093 one (the
+    check, MIR and three resolution cases) failing, since they pass on
+    both sides alike before the module (item 29). The list gains two:
+    N's `IMPORTED_STD` without `regex`, which then is glob-imported into
+    every program, so 20 tests of `selfhost.rs` fail, the resolution, HIR
+    and MIR differentials and their copies with Windows line endings
+    among them; and N's `STD_MODULES` without the module, the native std
+    part then lacking it, 14 failing, the same six differentials among
+    them. Each is caught by exactly the tests its first run found: 30
+    mutants, 28 caught, one equivalent and one that may pass passing. A
+    failing test's report names only the first file whose dumps differ:
+    of the five, both mutants' reports name the check case, and the
+    second's the glob import's E0002 case (the first's MIR comparison
+    names the golden `regex_api` first); the other three, item 35.
+34. **The Release workflow's smoke tests** (§4, :915-918: "the four
+    builds and smoke tests"): three of the four builds are smoke-tested;
+    `x86_64-apple-darwin` is cross-built on an Apple Silicon runner with
+    `smoke: false` (`.github/workflows/release.yml:50-52`), so it is
+    built but not run.
+
+### The plan's second fact-check
+
+35. **The three new cases no mutant's report names** (§5, :1018-1035,
+    and item 33): `cases/resolve/a_list_import_of_regex.nova`,
+    `cases/resolve/regex_is_seen_only_through_an_import.nova` and
+    `cases/mir/regex_find.nova`. Each was run alone through S0 and
+    through N built, as `selfhost.rs` builds it, from a copy of
+    `selfhost/` with item 33's first edit, then with its second, and
+    compared as the resolution and the MIR differentials compare them,
+    the dumps byte for byte and both sides exiting 0: each differs
+    under both edits (N refuses `import regex`, E0001 under the first
+    and E0092 under the second, so its MIR dump of `regex_find` stops
+    at `checked=false`), and agrees with N built from an unedited copy,
+    with Windows line endings too. So every new case of the
+    differential is shown failing by a mutant: the WASM ones by S23's
+    reports, the E0093 one by S24's, the check case and the glob
+    import's by item 33's, and these three by these runs. ADR 0066 §12
+    says so.
