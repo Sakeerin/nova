@@ -1,0 +1,148 @@
+// std/regex's syntax (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.2):
+// every form the grammar accepts, one line each, with `is_match` and `find`
+// on a text it matches in. Each line prints the pattern between slashes,
+// the text, whether it matches, and the first match's offsets in characters
+// and its text; a character outside printable ASCII prints as `\u{hex}`.
+
+import regex::{Regex}
+
+// `s` with `\`, `"` and each character outside printable ASCII but a
+// letter of another script escaped, so every line stays one line.
+fn esc(s: String) -> String {
+    let mut out = ""
+    for c in s.chars() {
+        let v = c.to_int()
+        if c == '\\' {
+            out = out + "\\\\"
+        } else if c == '"' {
+            out = out + "\\\""
+        } else if v < 32 || v == 127 {
+            out = out + "\\u{" + hex(v) + "}"
+        } else {
+            out = out + string_from_chars([c])
+        }
+    }
+    out
+}
+
+fn hex(v: Int) -> String {
+    let digits = "0123456789abcdef".chars()
+    if v < 16 { return string_from_chars([digits[v]]) }
+    hex(v / 16) + string_from_chars([digits[v % 16]])
+}
+
+fn show(p: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            let found = match re.find(t) {
+                Some(m) => "${m.start()}..${m.end()} \"${esc(m.text())}\""
+                None => "none"
+            }
+            println("/${esc(p)}/ \"${esc(t)}\": ${re.is_match(t)}, ${found}")
+        }
+    }
+}
+
+fn main() {
+    // Literals, whitespace and `#` among them; `]` and `}` outside a class.
+    show(r"a", "cab")
+    show(r"a b#c", "xa b#c")
+    show(r"]}", "a]}")
+    show(r"é中😀", "aé中😀")
+    show("\n", "a\nb")
+    // `.`, never `\n` without `s`.
+    show(r".", "\nab")
+    // Alternation, empty branches allowed.
+    show(r"a|b", "cb")
+    show(r"a|", "b")
+    show(r"|a", "a")
+    show(r"|", "x")
+    show(r"", "x")
+    // Escapes.
+    show(r"\a\f\t\n\r\v", "x\u{7}\u{c}\t\n\r\u{b}")
+    show(r"\x7F\x00", "\u{7f}\u{0}")
+    show(r"\x{10FFFF}\x{0}\x{00000041}", "\u{10ffff}\u{0}A")
+    show(r"\x61\x{62}", "ab")
+    show(r"\.\\\ \#\-\&\~\+\*\?\(\)\|\[\]\{\}\^\$", r"a.\ #-&~+*?()|[]{}^$")
+    show(r"\/\!\%\'\,\:\;\=\@\_\`", r"/!%',:;=@_`")
+    show(r#"\""#, r#"a""#)
+    // Perl classes, ASCII.
+    show(r"\d\D\w\W\s\S", "1a_ \tx")
+    show(r"\d+", "ab123c")
+    show(r"\W", "ab-")
+    show(r"\S\s", "a b")
+    // Anchors.
+    show(r"^a", "ab")
+    show(r"b$", "ab")
+    show(r"^$", "")
+    show(r"\Aa", "ab")
+    show(r"b\z", "ab")
+    show(r"\bb", "a b")
+    show(r"a\B", "ab")
+    // A quantifier after an anchor.
+    show(r"^*a", "ba")
+    show(r"\b+a", "a")
+    show(r"\b{5}a", "a")
+    // Quantifiers, greedy and lazy.
+    show(r"ba*", "baaa")
+    show(r"ba+", "baaa")
+    show(r"ba?", "baaa")
+    show(r"ba*?", "baaa")
+    show(r"ba+?", "baaa")
+    show(r"ba??", "baaa")
+    // Counted repetition.
+    show(r"ba{0}", "baaa")
+    show(r"ba{1}", "baaa")
+    show(r"a{3}", "aaaa")
+    show(r"ba{0,}", "baaa")
+    show(r"a{2,}", "aaaa")
+    show(r"a{1,3}", "aaaa")
+    show(r"a{0,1000}", "aaaa")
+    show(r"a{01}", "aa")
+    show(r"a{2}?", "aaaa")
+    show(r"a{2,}?", "aaaa")
+    show(r"a{2,3}?", "aaaa")
+    // Groups: capturing, named either way, not capturing, empty.
+    show(r"(a)(?:b)(?P<name>c)(?<_a1>d)", "xabcd")
+    show(r"(ab)*(?:c)+(?<n>d){2}", "ababcdd")
+    show(r"()(|)(?:)", "x")
+    // Flags: set to the group's end, scoped, set and cleared.
+    show(r"(?i)ab", "xAB")
+    show(r"(?i)a(?-i)a", "AA aA Aa")
+    show(r"(?i:a)b", "Ab AB")
+    show(r"(?i-s:a.)", "A\nAx")
+    show(r"(?ims)^a.", "x\nA\n")
+    show(r"(?i-ms:a)", "A")
+    show(r"(?s-i:.)", "\n")
+    show(r"(?m)^b$", "a\nb\nc")
+    show(r"(?s)a.b", "a\nb")
+    // Classes.
+    show(r"[a]", "ba")
+    show(r"[abc]+", "xcab")
+    show(r"[^a]", "aab")
+    show(r"[a-z]+", "Abc1")
+    show(r"[a-zA-Z0-9_]+", "-aZ_9-")
+    show(r"[]a]+", "x]a]")
+    show(r"[^]a]", "]ab")
+    show(r"[-a]+", "x-a-")
+    show(r"[a-]+", "x-a-")
+    show(r"[--a]+", "x-a-")
+    show(r"[^-a]", "-ab")
+    show(r"[a\-z]+", "b-za")
+    show(r"[\d_]+", "a1_2b")
+    show(r"[\D\W\S]", "1")
+    show(r"[\x41-\x5A]+", "aBCd")
+    show(r"[\n\t]", "a\tb")
+    show(r"[.$^(){}|*+?]+", "a.$^(){}|*+?b")
+    show(r"[a&b~c]+", "x&~b")
+    show(r"[a-b-c]+", "x-cab")
+    show(r"[\]]", "a]")
+    show(r"[\[]", "a[")
+    show(r"[\x00-\x{10FFFF}]", "😀")
+    show(r"[^\x00-\x{10FFFF}]", "abc")
+    show(r"(?i)[a-c]+", "xAbC")
+    show(r"(?i)[^a]", "aAb")
+    show(r"[é-ü]+", "aéü")
+}

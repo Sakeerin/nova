@@ -78,3 +78,8 @@ base64 = { workspace = true }
 # docs/superpowers/specs/2026-10-14-phase-4-0-foundations-design.md §9.5);
 # already a build dependency, so the lockfile does not change.
 flate2 = { workspace = true }
+# The oracle `std/regex`'s matches are compared with (spec
+# docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §4, §5),
+# pinned exactly, as nova-index pins ureq, so no update moves it; default
+# features. Already in the lockfile through criterion: no package is added.
+regex = "=1.13.1"

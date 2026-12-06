@@ -13050,6 +13050,22 @@ fn regex_errors_runs() {
     golden_three_ways("regex_errors", false);
 }
 
+/// `std/regex`'s syntax (6.4 spec §3.2): every form the grammar accepts,
+/// with `is_match` and `find` on a text it matches in, also under GC stress.
+#[test]
+fn regex_syntax_runs() {
+    golden_three_ways("regex_syntax", true);
+}
+
+/// `std/regex`'s semantics (6.4 spec §3.3): leftmost-first, greedy and lazy,
+/// `$` with and without `m`, ASCII `(?i)`, `\w` and `\b`, `.` and `s`,
+/// offsets in characters, flags across `|`, and Rust's shapes for an operand
+/// that can match the empty text.
+#[test]
+fn regex_semantics_runs() {
+    golden_three_ways("regex_semantics", false);
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]

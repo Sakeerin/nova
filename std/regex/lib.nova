@@ -3,11 +3,11 @@
 //!
 //! A program imports this module, as it imports `ui`. `import
 //! regex::{Regex}` binds the names it lists, and is the form to prefer: a
-//! module that writes `import regex` binds every public name, `Regex` and
-//! `RegexError`, and stops building, with E0002, if it has an item or
-//! another import of one of those names, or of a name a later release adds.
-//! The name `regex` is std's, so no module or dependency of a project may
-//! take it.
+//! module that writes `import regex` binds every public name, `Regex`,
+//! `Match` and `RegexError`, and stops building, with E0002, if it has an
+//! item or another import of one of those names, or of a name a later
+//! release adds. The name `regex` is std's, so no module or dependency of a
+//! project may take it.
 //!
 //! The syntax is a subset of Perl's as Rust's `regex` crate reads it,
 //! described in full in `nova-spec/20-STDLIB.md` §20: literals and escapes,
@@ -20,16 +20,29 @@
 //! `\` as written: a normal string knows no `\d`, and reads `${` as the
 //! start of an interpolation.
 //!
-//! Groups nest at most 128 deep, and a count such as `{1000}` is at most
-//! 1,000. Every index, such as an error's `at`, counts characters, not
-//! bytes.
+//! `\d`, `\w`, `\s` and `\b` are ASCII, and `(?i)` folds the ASCII letters
+//! alone: `\w` does not match `é`. Of the matches that start leftmost,
+//! `find` gives the one the pattern prefers, as Perl's and Rust's engines
+//! do. Every index, a `Match`'s `start` and `end` as an error's `at`, counts
+//! characters, not bytes.
+//!
+//! A search takes time proportional to the pattern's compiled size times
+//! the text's length, whatever the pattern: no path is ever retried, so
+//! there is no backtracking to explode. Groups nest at most 128 deep, a
+//! count such as `{1000}` is at most 1,000, and a pattern compiles to at
+//! most 10,000 instructions.
 //!
 //! ```
 //! import regex
 //!
 //! // A date, its parts named. A raw string keeps each `\` as written.
 //! let re = Regex::new(r"(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})").unwrap()
-//! assert_eq(re.as_str(), r"(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})")
+//! let text = "from 2026-12-05 to 2027-01-31"
+//!
+//! let first = re.find(text).unwrap()
+//! assert_eq(first.start(), 5) // counted in characters
+//! assert_eq(first.text(), "2026-12-05")
+//! assert(re.is_match(text), "a date")
 //!
 //! // A pattern Regex::new refuses: what is wrong, and where.
 //! match Regex::new(r"(\d+") {
@@ -54,9 +67,22 @@
 // flags it began with at its `)`, so a `(?i)` holds to the end of its
 // group, across later `|` branches. A class is resolved to sorted, merged
 // ranges of scalar values, folded under `i`, then negated.
+//
+// The parse is then compiled to a flat program, its size known and checked
+// against the cap before anything is emitted, and run by a Pike VM, which
+// keeps every thread in step through the text, so a search never
+// backtracks (THE COMPILER and THE PIKE VM, below).
 
 /// A compiled pattern, checked once, then matched against any number of texts.
-pub record Regex { pattern: String, node: RxNode, groups: Int, names: [String] }
+pub record Regex {
+    pattern: String,
+    groups: Int,
+    names: [String],
+    op: [Int],
+    x: [Int],
+    y: [Int],
+    ranges: [Int],
+}
 
 /// The error `Regex::new` returns for a pattern it does not accept.
 pub record RegexError {
@@ -106,16 +132,38 @@ impl Regex {
         let node = p.parse_alt()
         if !p.failed() && !p.at_end() { p.fail("unopened group", p.pos) }
         match p.err {
-            Some(e) => Err(e)
-            None => Ok(
-                Regex {
-                    pattern: pattern,
-                    node: node,
-                    groups: p.names.len() - 1,
-                    names: p.names.to_array(),
+            Some(e) => return Err(e)
+            None => {}
+        }
+        // The program's size is known before anything is emitted, so a
+        // pattern past the cap allocates no program (§3.6).
+        let mut lower = RxLower { ranges: Vec::new(), min: 0, zero: true }
+        let ir = lower.lower(node)
+        if ir_size(ir) > PROGRAM_LIMIT {
+            return Err(
+                RegexError {
+                    message: "the pattern is too large: it compiles to more than 10,000 instructions",
+                    at: too_large_at(ir),
                 },
             )
         }
+        let size = ir_size(ir) + 3
+        let mut e = RxEmit { op: [0; size], x: [0; size], y: [0; size], pc: 0 }
+        e.put(OP_SAVE, 0, 0)
+        e.emit(ir)
+        e.put(OP_SAVE, 1, 0)
+        e.put(OP_MATCH, 0, 0)
+        Ok(
+            Regex {
+                pattern: pattern,
+                groups: p.names.len() - 1,
+                names: p.names.to_array(),
+                op: e.op,
+                x: e.x,
+                y: e.y,
+                ranges: lower.ranges.to_array(),
+            },
+        )
     }
 
     /// `text` with every character a pattern gives a meaning escaped.
@@ -149,6 +197,64 @@ impl Regex {
 
     /// The pattern this `Regex` was compiled from, as given.
     pub fn as_str(self) -> String { self.pattern }
+
+    /// Whether the pattern matches anywhere in `text`.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"^\d+$").unwrap()
+    /// assert(re.is_match("2026"), "digits alone")
+    /// assert(!re.is_match("20x6"), "a letter among them")
+    /// ```
+    pub fn is_match(self, text: String) -> Bool {
+        let mut vm = RxVm::new(self, text, 0)
+        vm.search(0, false)
+    }
+
+    /// The first match in `text`, or `None`.
+    ///
+    /// Of the matches that start leftmost, it is the one the pattern
+    /// prefers, as Perl's and Rust's engines choose: an alternation's first
+    /// branch that matches, a greedy quantifier's longest repetition and a
+    /// lazy one's shortest. Its offsets count characters.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"a+|b").unwrap()
+    /// let m = re.find("ébaaa").unwrap()
+    /// assert_eq(m.start(), 1) // `é` is one character
+    /// assert_eq(m.end(), 2)
+    /// assert_eq(m.text(), "b")
+    /// assert(re.find("xyz").is_none(), "no match")
+    /// ```
+    pub fn find(self, text: String) -> Option<Match> {
+        let mut vm = RxVm::new(self, text, 2)
+        if !vm.search(0, false) { return None }
+        let start = chars_between(vm.bytes, 0, vm.found[0])
+        Some(
+            Match {
+                start: start,
+                end: start + chars_between(vm.bytes, vm.found[0], vm.found[1]),
+                text: text.byte_slice(vm.found[0], vm.found[1]),
+            },
+        )
+    }
+}
+
+/// A match: where it starts and ends, in characters, and the text it covers.
+pub record Match { start: Int, end: Int, text: String }
+
+impl Match {
+    /// The index of the match's first character in the text, from 0.
+    pub fn start(self) -> Int { self.start }
+
+    /// The index just past the match's last character.
+    pub fn end(self) -> Int { self.end }
+
+    /// The text the match covers.
+    pub fn text(self) -> String { self.text }
 }
 
 // The characters `escape` puts a `\` before: Rust's `is_meta_character`
@@ -1031,3 +1137,670 @@ fn negate_ranges(ranges: [Int]) -> [Int] {
 fn smaller(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
 fn larger(a: Int, b: Int) -> Int { if a > b { a } else { b } }
+
+// THE COMPILER (§3.6). A parse is lowered to `RxIr`, normalised as Rust's
+// HIR is (crate `regex-syntax/src/hir/mod.rs:378-397`) and sized bottom up,
+// then emitted as a flat program in three arrays, `op`, `x` and `y`, the
+// classes' ranges in a fourth. Each repetition takes the shape Rust's
+// Thompson compiler gives it (crate
+// `regex-automata/src/nfa/thompson/compiler.rs:1166-1360`), so the threads'
+// priorities, and with them the matches and the groups, are Rust's.
+
+// The instructions: `op[pc]` is one of these, `x[pc]` and `y[pc]` its
+// operands.
+// `CHAR`: the character whose scalar value is `x`.
+const OP_CHAR: Int = 0
+
+// `CLASS`: a character in the class whose ranges are `ranges[x..y]`.
+const OP_CLASS: Int = 1
+
+// `ANY`: any character (`.` under `s`).
+const OP_ANY: Int = 2
+
+// `ANY_NL`: any character but `\n`.
+const OP_ANY_NL: Int = 3
+
+// `SPLIT`: go on at `x`, then, at a lower priority, at `y`.
+const OP_SPLIT: Int = 4
+
+// `JMP`: go on at `x`.
+const OP_JMP: Int = 5
+
+// `SAVE`: record the position in slot `x`, group `g`'s start in `2g`, its
+// end in `2g + 1`.
+const OP_SAVE: Int = 6
+
+// `ASSERT`: go on only if the assertion `x`, an `ASSERT_` kind, holds.
+const OP_ASSERT: Int = 7
+
+// `MATCH`: a match.
+const OP_MATCH: Int = 8
+
+// The program-size cap (§3.6, R11): a pattern whose program, the three
+// instructions around it aside, passes it is refused before anything is
+// emitted. It bounds a search's memory and time when counts are stacked
+// through groups, as `(?:(?:a{1000}){1000}){1000}`.
+const PROGRAM_LIMIT: Int = 10000
+
+// A lowered parse: each node of the program, with its size in instructions,
+// saturated just past the cap. `IrSave` is a capture group (its pattern
+// index, its group, its inside); `IrRepeat` a repetition already normalised
+// (its operand, the least and most counts, -1 for no most, whether greedy,
+// and whether its operand cannot match the empty text, which picks the
+// shape of `x*`). Each composite keeps where its part of the pattern starts,
+// for the size error's `at`.
+type RxIr =
+    | IrEmpty
+    | IrChar(Int)
+    | IrClass(Int, Int)
+    | IrAny(Bool)
+    | IrAssert(Int)
+    | IrSave(Int, Int, RxIr, Int)
+    | IrRepeat(Int, RxIr, Int, Int, Bool, Bool, Int)
+    | IrCat(Int, [RxIr], Int)
+    | IrAlt(Int, [RxIr], Int)
+
+// A node's size in instructions.
+fn ir_size(n: RxIr) -> Int {
+    match n {
+        IrEmpty => 0
+        IrChar(_) => 1
+        IrClass(_, _) => 1
+        IrAny(_) => 1
+        IrAssert(_) => 1
+        IrSave(_, _, _, size) => size
+        IrRepeat(_, _, _, _, _, _, size) => size
+        IrCat(_, _, size) => size
+        IrAlt(_, _, size) => size
+    }
+}
+
+// `n`, or just past the cap if it passes it, so no size overflows however
+// counts are stacked.
+fn saturate(n: Int) -> Int { smaller(n, PROGRAM_LIMIT + 1) }
+
+// Where the smallest part of a program past the cap starts: the first part
+// past the cap none of whose own parts is (§3.2's last row).
+fn too_large_at(n: RxIr) -> Int {
+    match n {
+        IrSave(at, _, inside, _) => {
+            if ir_size(inside) > PROGRAM_LIMIT { return too_large_at(inside) }
+            at
+        }
+        IrRepeat(at, operand, _, _, _, _, _) => {
+            if ir_size(operand) > PROGRAM_LIMIT { return too_large_at(operand) }
+            at
+        }
+        IrCat(at, items, _) => {
+            for item in items { if ir_size(item) > PROGRAM_LIMIT { return too_large_at(item) } }
+            at
+        }
+        IrAlt(at, branches, _) => {
+            for branch in branches {
+                if ir_size(branch) > PROGRAM_LIMIT { return too_large_at(branch) }
+            }
+            at
+        }
+        _ => 0
+    }
+}
+
+// The lowering's state: the classes' ranges, gathered once per class of the
+// pattern however often a repetition emits it, and two facts about the node
+// just lowered, as Rust's HIR keeps them (crate `regex-syntax/src/hir/mod.rs`,
+// `Properties`): `min`, whether it needs a character, 1, can match the empty
+// text, 0, or can match nothing at all, -1 (an empty class); and `zero`,
+// whether it can match only the empty text.
+record RxLower { ranges: Vec<Int>, min: Int, zero: Bool }
+
+impl RxLower {
+    fn lower(mut self, n: RxNode) -> RxIr {
+        match n {
+            RxEmpty(_) => {
+                self.min = 0
+                self.zero = true
+                IrEmpty
+            }
+            RxChar(_, c, fold) => {
+                self.min = 1
+                self.zero = false
+                if !fold { return IrChar(c) }
+                // An ASCII letter under `i`: a class of its two cases.
+                let upper = if c >= 97 { c - 32 } else { c }
+                let lo = self.ranges.len()
+                self.ranges.push(upper)
+                self.ranges.push(upper)
+                self.ranges.push(upper + 32)
+                self.ranges.push(upper + 32)
+                IrClass(lo, self.ranges.len())
+            }
+            RxAny(_, dotall) => {
+                self.min = 1
+                self.zero = false
+                IrAny(dotall)
+            }
+            RxClass(_, rs) => {
+                self.min = if rs.len() == 0 { -1 } else { 1 }
+                self.zero = false
+                let lo = self.ranges.len()
+                for v in rs { self.ranges.push(v) }
+                IrClass(lo, self.ranges.len())
+            }
+            RxAssert(_, kind) => {
+                self.min = 0
+                self.zero = true
+                IrAssert(kind)
+            }
+            RxGroup(at, index, inside) => {
+                let ir = self.lower(inside)
+                if index == 0 { return ir }
+                IrSave(at, index, ir, saturate(ir_size(ir) + 2))
+            }
+            RxRepeat(at, x, least, most, greedy) => self.lower_repeat(at, x, least, most, greedy)
+            RxCat(at, items) => {
+                let mut out = Vec::new()
+                let mut min = 0
+                let mut zero = true
+                let mut size = 0
+                for item in items {
+                    let ir = self.lower(item)
+                    if self.min < 0 || min < 0 { min = -1 } else if self.min > 0 { min = 1 }
+                    zero = zero && self.zero
+                    size = saturate(size + ir_size(ir))
+                    out.push(ir)
+                }
+                self.min = min
+                self.zero = zero
+                IrCat(at, out.to_array(), size)
+            }
+            RxAlt(at, branches) => {
+                let mut out = Vec::new()
+                let mut min = 1
+                let mut zero = true
+                let mut size = 2 * (branches.len() - 1)
+                for branch in branches {
+                    let ir = self.lower(branch)
+                    if self.min < 0 || min < 0 { min = -1 } else if self.min == 0 { min = 0 }
+                    zero = zero && self.zero
+                    size = saturate(size + ir_size(ir))
+                    out.push(ir)
+                }
+                self.min = min
+                self.zero = zero
+                IrAlt(at, out.to_array(), size)
+            }
+        }
+    }
+
+    // A repetition, normalised as Rust's `Hir::repetition` does: an operand
+    // that can match only the empty text has its counts cut to at most 1;
+    // `x{0}` is nothing, though the groups inside keep their numbers; `x{1}`
+    // is `x`.
+    fn lower_repeat(
+        mut self,
+        at: Int,
+        operand: RxNode,
+        least: Int,
+        most: Int,
+        greedy: Bool,
+    ) -> RxIr {
+        let ir = self.lower(operand)
+        let mut min = least
+        let mut max = most
+        if self.zero {
+            min = smaller(min, 1)
+            max = if max < 0 { 1 } else { smaller(max, 1) }
+        }
+        if min == 0 && max == 0 {
+            self.min = 0
+            self.zero = true
+            return IrEmpty
+        }
+        if min == 1 && max == 1 { return ir }
+        let simple = self.min > 0
+        if self.min > 0 && min == 0 { self.min = 0 }
+        let s = ir_size(ir)
+        let size = if min == 0 && max == 1 {
+            1 + s
+        } else if max < 0 {
+            if min <= 1 { s + 2 - min } else { saturate(min * s) + 1 }
+        } else if min == max {
+            min * s
+        } else {
+            min * s + (max - min) * (s + 1)
+        }
+        IrRepeat(at, ir, min, max, greedy, simple, saturate(size))
+    }
+}
+
+// The emitter's state: the program's three arrays, sized exactly, and the
+// next instruction's index.
+record RxEmit { op: [Int], x: [Int], y: [Int], pc: Int }
+
+impl RxEmit {
+    fn put(mut self, op: Int, x: Int, y: Int) {
+        self.op[self.pc] = op
+        self.x[self.pc] = x
+        self.y[self.pc] = y
+        self.pc = self.pc + 1
+    }
+
+    // A `SPLIT` that prefers `first` when greedy, `second` when lazy.
+    fn split(mut self, first: Int, second: Int, greedy: Bool) {
+        if greedy { self.put(OP_SPLIT, first, second) } else { self.put(OP_SPLIT, second, first) }
+    }
+
+    fn emit(mut self, n: RxIr) {
+        match n {
+            IrEmpty => {}
+            IrChar(c) => self.put(OP_CHAR, c, 0)
+            IrClass(lo, hi) => self.put(OP_CLASS, lo, hi)
+            IrAny(dotall) => {
+                if dotall { self.put(OP_ANY, 0, 0) } else { self.put(OP_ANY_NL, 0, 0) }
+            }
+            IrAssert(kind) => self.put(OP_ASSERT, kind, 0)
+            IrSave(_, group, inside, _) => {
+                self.put(OP_SAVE, 2 * group, 0)
+                self.emit(inside)
+                self.put(OP_SAVE, 2 * group + 1, 0)
+            }
+            IrRepeat(_, operand, min, max, greedy, simple, size) => {
+                self.emit_repeat(operand, min, max, greedy, simple, size)
+            }
+            IrCat(_, items, _) => { for item in items { self.emit(item) } }
+            IrAlt(_, branches, size) => {
+                // Each branch but the last behind a `SPLIT` preferring it,
+                // then a jump to the end: the branches in order.
+                let end = self.pc + size
+                let last = branches.len() - 1
+                let mut i = 0
+                while i < last {
+                    let branch = branches[i]
+                    let at = self.pc
+                    self.put(OP_SPLIT, at + 1, at + 2 + ir_size(branch))
+                    self.emit(branch)
+                    self.put(OP_JMP, end, 0)
+                    i = i + 1
+                }
+                self.emit(branches[last])
+            }
+        }
+    }
+
+    // Rust's shapes: `x?` is `SPLIT x, next`; `x*` is `L: SPLIT x, next`
+    // with `x` jumping back to `L` when `x` cannot match the empty text, and
+    // `(x+)?` when it can (Rust's issue 779); `x+` is `x` then `SPLIT back,
+    // next`; `x{n,}` is `n - 1` copies then `x+`; `x{n}` is `n` copies;
+    // `x{n,m}` is `n` copies, then `m - n` optional copies nested, each
+    // one's skip going to one shared end. Lazy forms swap each `SPLIT`.
+    fn emit_repeat(mut self, x: RxIr, min: Int, max: Int, greedy: Bool, simple: Bool, size: Int) {
+        let s = ir_size(x)
+        let start = self.pc
+        if min == 0 && max == 1 {
+            self.split(start + 1, start + 1 + s, greedy)
+            self.emit(x)
+        } else if max < 0 {
+            if min == 0 {
+                self.split(start + 1, start + 2 + s, greedy)
+                self.emit(x)
+                if simple {
+                    self.put(OP_JMP, start, 0)
+                } else {
+                    let back = self.pc
+                    self.split(start + 1, back + 1, greedy)
+                }
+            } else {
+                let mut k = 1
+                while k < min {
+                    self.emit(x)
+                    k = k + 1
+                }
+                let body = self.pc
+                self.emit(x)
+                let back = self.pc
+                self.split(body, back + 1, greedy)
+            }
+        } else {
+            let mut k = 0
+            while k < min {
+                self.emit(x)
+                k = k + 1
+            }
+            let end = start + size
+            while k < max {
+                let at = self.pc
+                self.split(at + 1, end, greedy)
+                self.emit(x)
+                k = k + 1
+            }
+        }
+    }
+}
+
+// THE PIKE VM (§3.6; Russ Cox's design, as Rust's PikeVM). Two thread
+// lists, each a sparse set over the program (`dense` in priority order,
+// `sparse` its index, cleared by a count) with a row of capture slots per
+// program counter; a step takes the current list's threads in order, and a
+// consuming instruction that matches the character adds its successor to the
+// next list, following `JMP`, `SPLIT`, `SAVE` and `ASSERT` at once with an
+// explicit stack, each program counter at most once per position. A `MATCH`
+// records the match and drops every thread after it. A new thread starts at
+// each position until a match is found. -1 marks a slot not set.
+//
+// Every array is allocated once per call, before the first step, and the
+// step loop makes no `Some`, `Ok`, tuple, record, closure or string: each
+// would be boxed, and on WASM a synchronous `main` never collects, so
+// garbage per step would grow with the text's length.
+//
+// The text is walked by its UTF-8 bytes, a character decoded at each step;
+// positions are byte offsets, turned into character offsets only for a
+// `Match`. The walk allocates nothing that grows with the text, where
+// `chars()` would take 8 bytes a character on each call, never collected
+// in WASM's synchronous `main`; natively it is about a fifth slower on
+// multibyte text, and as fast on WASM (the user's ruling P2). The assertions read single bytes: every one of them asks about
+// `\n` or an ASCII word character, and no byte of a longer character is
+// either.
+
+// A stack entry that explores a program counter rather than restoring a
+// slot.
+const EXPLORE: Int = -2
+
+record RxVm {
+    op: [Int],
+    x: [Int],
+    y: [Int],
+    ranges: [Int],
+    bytes: Bytes,
+    n: Int,
+    // The slots kept per thread, and the program's first slot kept: a run
+    // keeps slots `base..base + slots`.
+    slots: Int,
+    base: Int,
+    cur_dense: [Int],
+    cur_sparse: [Int],
+    cur_len: Int,
+    cur_rows: [Int],
+    next_dense: [Int],
+    next_sparse: [Int],
+    next_len: Int,
+    next_rows: [Int],
+    stack: [Int],
+    scratch: [Int],
+    // The match's slots, after a search that found one.
+    found: [Int],
+    // The successive searches' state (§3.3): where the next search starts,
+    // and where the last match ended, -1 before the first.
+    from: Int,
+    last_end: Int,
+}
+
+impl RxVm {
+    fn new(re: Regex, text: String, slots: Int) -> RxVm {
+        let len = re.op.len()
+        let bytes = str_as_bytes(text)
+        RxVm {
+            op: re.op,
+            x: re.x,
+            y: re.y,
+            ranges: re.ranges,
+            bytes: bytes,
+            n: bytes_len(bytes),
+            slots: slots,
+            base: 0,
+            cur_dense: [0; len],
+            cur_sparse: [0; len],
+            cur_len: 0,
+            cur_rows: [-1; len * slots],
+            next_dense: [0; len],
+            next_sparse: [0; len],
+            next_len: 0,
+            next_rows: [-1; len * slots],
+            stack: [0; 2 * len + 2],
+            scratch: [-1; slots],
+            found: [-1; slots],
+            from: 0,
+            last_end: -1,
+        }
+    }
+
+    // One search from byte `from`, anchored there or not: whether a match
+    // was found, its slots in `found`. With no slots kept, the first match
+    // reached ends it, which is all `is_match` asks.
+    fn search(mut self, from: Int, anchored: Bool) -> Bool {
+        let mut matched = false
+        let mut at = from
+        self.next_len = 0
+        self.start_thread(at)
+        self.swap()
+        let mut going = true
+        while going {
+            // The character at `at`, its scalar value and its width, or -1
+            // at the end.
+            let mut c = -1
+            let mut width = 0
+            if at < self.n {
+                let b0 = bytes_at(self.bytes, at)
+                if b0 < 128 {
+                    c = b0
+                    width = 1
+                } else if b0 < 224 {
+                    c = (b0 & 31) * 64 + (bytes_at(self.bytes, at + 1) & 63)
+                    width = 2
+                } else if b0 < 240 {
+                    c = ((b0 & 15) * 64 + (bytes_at(self.bytes, at + 1) & 63)) * 64
+                        + (bytes_at(self.bytes, at + 2) & 63)
+                    width = 3
+                } else {
+                    c = (((b0 & 7) * 64 + (bytes_at(self.bytes, at + 1) & 63)) * 64
+                        + (bytes_at(self.bytes, at + 2) & 63))
+                        * 64
+                        + (bytes_at(self.bytes, at + 3) & 63)
+                    width = 4
+                }
+            }
+            self.next_len = 0
+            let mut i = 0
+            while i < self.cur_len {
+                let pc = self.cur_dense[i]
+                let op = self.op[pc]
+                if op == OP_MATCH {
+                    if self.slots == 0 { return true }
+                    let row = pc * self.slots
+                    let mut j = 0
+                    while j < self.slots {
+                        self.found[j] = self.cur_rows[row + j]
+                        j = j + 1
+                    }
+                    matched = true
+                    // Every thread after this one has a lower priority.
+                    i = self.cur_len
+                } else {
+                    if op <= OP_ANY_NL && c >= 0 && self.takes(op, pc, c) {
+                        let row = pc * self.slots
+                        let mut j = 0
+                        while j < self.slots {
+                            self.scratch[j] = self.cur_rows[row + j]
+                            j = j + 1
+                        }
+                        self.follow(pc + 1, at + width)
+                    }
+                    i = i + 1
+                }
+            }
+            if at >= self.n {
+                going = false
+            } else {
+                at = at + width
+                if !matched && !anchored { self.start_thread(at) }
+                self.swap()
+                if self.cur_len == 0 && (matched || anchored) { going = false }
+            }
+        }
+        matched
+    }
+
+    // A new thread at `at`, every slot unset, at the lowest priority.
+    fn start_thread(mut self, at: Int) {
+        let mut j = 0
+        while j < self.slots {
+            self.scratch[j] = -1
+            j = j + 1
+        }
+        self.follow(0, at)
+    }
+
+    fn swap(mut self) {
+        let dense = self.cur_dense
+        self.cur_dense = self.next_dense
+        self.next_dense = dense
+        let sparse = self.cur_sparse
+        self.cur_sparse = self.next_sparse
+        self.next_sparse = sparse
+        let rows = self.cur_rows
+        self.cur_rows = self.next_rows
+        self.next_rows = rows
+        self.cur_len = self.next_len
+        self.next_len = 0
+    }
+
+    // Whether the consuming instruction at `pc` takes the character `c`.
+    fn takes(self, op: Int, pc: Int, c: Int) -> Bool {
+        if op == OP_CHAR { return self.x[pc] == c }
+        if op == OP_ANY_NL { return c != 10 }
+        if op == OP_ANY { return true }
+        // A class: its ranges, sorted and disjoint, searched by halves.
+        let base = self.x[pc]
+        let mut lo = 0
+        let mut hi = (self.y[pc] - base) / 2
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            let k = base + 2 * mid
+            if c < self.ranges[k] {
+                hi = mid
+            } else if c > self.ranges[k + 1] {
+                lo = mid + 1
+            } else {
+                return true
+            }
+        }
+        false
+    }
+
+    // Adds the thread at `start` to the next list at byte `at`, with the
+    // slots in `scratch`, following every instruction that consumes nothing
+    // at once, in priority order, each program counter once. A `SAVE`
+    // pushes the slot's old value, restored once the path through it is
+    // explored, so `scratch` is as it was when this returns.
+    fn follow(mut self, start: Int, at: Int) {
+        self.stack[0] = start
+        self.stack[1] = EXPLORE
+        let mut sp = 2
+        while sp > 0 {
+            sp = sp - 2
+            let a = self.stack[sp]
+            let b = self.stack[sp + 1]
+            if b != EXPLORE {
+                self.scratch[a] = b
+            } else {
+                let mut pc = a
+                let mut going = true
+                while going {
+                    let k = self.next_sparse[pc]
+                    if k < self.next_len && self.next_dense[k] == pc {
+                        going = false
+                    } else {
+                        self.next_dense[self.next_len] = pc
+                        self.next_sparse[pc] = self.next_len
+                        self.next_len = self.next_len + 1
+                        let op = self.op[pc]
+                        if op == OP_JMP {
+                            pc = self.x[pc]
+                        } else if op == OP_SPLIT {
+                            self.stack[sp] = self.y[pc]
+                            self.stack[sp + 1] = EXPLORE
+                            sp = sp + 2
+                            pc = self.x[pc]
+                        } else if op == OP_SAVE {
+                            let slot = self.x[pc] - self.base
+                            if slot >= 0 && slot < self.slots {
+                                self.stack[sp] = slot
+                                self.stack[sp + 1] = self.scratch[slot]
+                                sp = sp + 2
+                                self.scratch[slot] = at
+                            }
+                            pc = pc + 1
+                        } else if op == OP_ASSERT {
+                            if self.holds(self.x[pc], at) { pc = pc + 1 } else { going = false }
+                        } else {
+                            // A consuming instruction or `MATCH`: a thread,
+                            // with its slots.
+                            let row = pc * self.slots
+                            let mut j = 0
+                            while j < self.slots {
+                                self.next_rows[row + j] = self.scratch[j]
+                                j = j + 1
+                            }
+                            going = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Whether the assertion `kind` holds at byte `at`.
+    fn holds(self, kind: Int, at: Int) -> Bool {
+        if kind == ASSERT_TEXT_START { return at == 0 }
+        if kind == ASSERT_TEXT_END { return at == self.n }
+        if kind == ASSERT_LINE_START { return at == 0 || bytes_at(self.bytes, at - 1) == 10 }
+        if kind == ASSERT_LINE_END { return at == self.n || bytes_at(self.bytes, at) == 10 }
+        let before = at > 0 && is_word_byte(bytes_at(self.bytes, at - 1))
+        let after = at < self.n && is_word_byte(bytes_at(self.bytes, at))
+        if kind == ASSERT_WORD { return before != after }
+        before == after
+    }
+
+    // The width of the character at byte `at`, from its first byte.
+    fn width_at(self, at: Int) -> Int {
+        let b0 = bytes_at(self.bytes, at)
+        if b0 < 128 { return 1 }
+        if b0 < 224 { return 2 }
+        if b0 < 240 { return 3 }
+        4
+    }
+
+    // The next of the successive matches (§3.3, Rust's rule, crate
+    // `regex-automata/src/util/iter.rs:422-443`, `:644-680`): each search
+    // starts where the last match ended; an empty match ending where the
+    // last one ended is dropped, and the search runs again one character
+    // later. Whether there was one, its slots in `found`.
+    fn next_match(mut self) -> Bool {
+        if self.from > self.n || !self.search(self.from, false) { return false }
+        if self.found[0] == self.found[1] && self.found[1] == self.last_end {
+            if self.from >= self.n { return false }
+            self.from = self.from + self.width_at(self.from)
+            if !self.search(self.from, false) { return false }
+        }
+        self.from = self.found[1]
+        self.last_end = self.found[1]
+        true
+    }
+}
+
+// Whether the byte `b` is an ASCII word character, `[0-9A-Za-z_]` (R5).
+fn is_word_byte(b: Int) -> Bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || b == 95 || (b >= 97 && b <= 122)
+}
+
+// The characters in the bytes `from..to` of `bytes`, both on a character's
+// first byte: every byte that does not continue a character starts one.
+fn chars_between(bytes: Bytes, from: Int, to: Int) -> Int {
+    let mut count = 0
+    let mut i = from
+    while i < to {
+        let b = bytes_at(bytes, i)
+        if b < 128 || b >= 192 { count = count + 1 }
+        i = i + 1
+    }
+    count
+}
