@@ -144,7 +144,7 @@ fn examples() -> Vec<Example> {
 }
 
 #[test]
-fn the_fixed_list_holds_eight_examples_each_path_there() {
+fn the_fixed_list_holds_nine_examples_each_path_there() {
     let examples = examples();
     let names: Vec<&str> = examples.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(
@@ -156,6 +156,7 @@ fn the_fixed_list_holds_eight_examples_each_path_there() {
             "json_round_trip",
             "collections",
             "iterator",
+            "regex",
             "counter",
             "type_error",
         ]

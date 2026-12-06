@@ -13091,6 +13091,13 @@ fn regex_limits_run() {
     golden_three_ways("regex_limits", false);
 }
 
+/// The playground's ninth example (6.4 spec §3.8): `std/regex`'s tour, a
+/// synchronous `main` with WASM's std alone.
+#[test]
+fn regex_tour_runs() {
+    golden_three_ways("regex_tour", false);
+}
+
 /// The bound on each run of `tests/runtime/regex_linear.nova`: a wide
 /// margin over what it takes, 0.85 s under `nova run` and 0.4 s built, on
 /// Linux in the 6.4 prototype, and far short of what an engine that
