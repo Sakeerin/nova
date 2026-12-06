@@ -3,12 +3,15 @@
 // leftmost-first, greedy and lazy, `$` with and without `m` before a final
 // `\n`, ASCII `(?i)`, `\w` and `\b` (R5), `.` and `s`, offsets in
 // characters (R6), flags across `|`, and Rust's shapes where an operand can
-// match the empty text. Each line prints the pattern between slashes, the
-// text, whether it matches, and the first match's offsets in characters and
-// its text; a character outside printable ASCII prints as `\u{hex}`. Where
-// Nova departs from Rust's crate (R5), the line says so.
+// match the empty text; then captures, in loops and past the first run's
+// 32 groups (§3.6), the successive matches of `find_all` and `captures_all`
+// with Rust's rule for empty ones, and `split` beside `String::split`. Each
+// line prints the pattern between slashes and the text, then what the
+// method gives, offsets in characters; a character outside printable ASCII
+// prints as `\u{hex}`. Where Nova departs from Rust's crate (R5, and
+// `Captures::len`, which counts every group), the line says so.
 
-import regex::{Regex}
+import regex::{Captures, Regex}
 
 // `s` with `\`, `"` and each control character escaped, so every line stays
 // one line.
@@ -46,6 +49,78 @@ fn show(p: String, t: String) {
             println("/${esc(p)}/ \"${esc(t)}\": ${re.is_match(t)}, ${found}")
         }
     }
+}
+
+// Each group of the first match: its offsets, or `-` if it took no part.
+fn groups(c: Captures) -> String {
+    let mut out = ""
+    for i in 0..c.len() {
+        let g = match c.get(i) {
+            Some(m) => "${m.start()}..${m.end()}"
+            None => "-"
+        }
+        out = out + " " + g
+    }
+    out
+}
+
+fn caps(p: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            match re.captures(t) {
+                Some(c) => println("/${esc(p)}/ \"${esc(t)}\": ${c.len()} groups:${groups(c)}")
+                None => println("/${esc(p)}/ \"${esc(t)}\": none")
+            }
+        }
+    }
+}
+
+fn names(p: String, t: String, name: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            let found = match re.captures(t) {
+                Some(c) => {
+                    match c.name(name) {
+                        Some(m) => "${m.start()}..${m.end()} \"${esc(m.text())}\""
+                        None => "-"
+                    }
+                }
+                None => "none"
+            }
+            println("/${esc(p)}/ \"${esc(t)}\" ${name}: ${found}")
+        }
+    }
+}
+
+fn all(p: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            let mut spans = ""
+            for m in re.find_all(t) { spans = spans + " ${m.start()}..${m.end()}" }
+            let mut each = ""
+            for c in re.captures_all(t) { each = each + " [" + groups(c).trim() + "]" }
+            println("/${esc(p)}/ \"${esc(t)}\": find_all${spans}; captures_all${each}")
+        }
+    }
+}
+
+fn pieces(p: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => println("/${esc(p)}/ \"${esc(t)}\": split ${quoted(re.split(t))}")
+    }
+}
+
+fn quoted(parts: [String]) -> String {
+    let mut out = "["
+    for i in 0..parts.len() {
+        if i > 0 { out = out + ", " }
+        out = out + "\"" + esc(parts[i]) + "\""
+    }
+    out + "]"
 }
 
 fn main() {
@@ -122,4 +197,61 @@ fn main() {
     show(r"x*", "")
     show(r"a", "")
     show(r"(a+)+$", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+    println("-- captures, in loops")
+    caps(r"(a)*", "aa")
+    caps(r"(a|b)*", "ab")
+    caps(r"(?:(a)|b)*", "ab")
+    caps(r"(a)|(b)", "b")
+    caps(r"(a*)+", "b")
+    caps(r"(a*)*", "b")
+    caps(r"(a?){3}", "aa")
+    caps(r"(a|)*", "aaa")
+    caps(r"()*", "")
+    caps(r"(a){0}(b)", "b")
+    // Rust's crate counts 2 groups here, dropping a last group under {0};
+    // Nova's `len` counts every group (§3.4).
+    caps(r"(b)(a){0}", "b")
+    caps(r"(é)(中)?(😀)", "aé😀")
+    caps(r"(x)", "abc")
+    names(r"(?<y>\d{4})-(?<m>\d{2})", "on 2026-12", "m")
+    names(r"(?P<y>\d{4})|(?<m>\d{2})", "12", "y")
+    names(r"(?<y>\d{4})", "2026", "z")
+    names(r"(a)", "a", "")
+    println("-- 40 groups: a second run, anchored at the match")
+    caps("x" + "(?:(a)|(b))".repeat(20), "xxabbaabbaabbaabbaabbaz")
+    println("-- successive matches")
+    all(r"a*", "baaa")
+    all(r"", "ab")
+    all(r"\b", "ab cd")
+    all(r"a|", "ab")
+    all(r"x*", "é中")
+    all(r"^", "a\nb")
+    all(r"(?m)^", "a\nb")
+    all(r"\d+", "1 22 333")
+    all(r"(\w)(\d)?", "a1 b c2")
+    all(r"a", "")
+    println("-- split, beside String::split")
+    pieces(r"\s*,\s*", "a , b,")
+    pieces(r",", "")
+    pieces(r"", "ab")
+    pieces(r"x", "axbx")
+    pieces(r"é", "aéb")
+    pieces(r"\d", "a1b22")
+    println(
+        "String::split: ${quoted("a , b,".split(","))} ${quoted("ab".split(""))} ${quoted("".split(""))}",
+    )
+    // Leftmost-first in the order a backtracking engine tries the paths, as
+    // Perl and PCRE do (the user's ruling P1 of 2026-12-05). Here Rust's
+    // crate differs: its `Hir::alternation` factors a prefix common to every
+    // branch out of the alternation (`lift_common_prefix`, regex-syntax
+    // `src/hir/mod.rs:3027`), reading `a?ab|a?bc` as `a?(?:ab|bc)`, so it
+    // tries `a?` taking the `a` with both branches before `a?` taking
+    // nothing: 0..3 on `abc`, where Nova gives 0..2; group 1 unset and group
+    // 2 at 1..2 for the second line, where Nova gives 0..1 and unset; and
+    // 0..3 for the third, where Nova gives 0..0. The oracle never writes such
+    // an alternation.
+    println("-- leftmost-first in Perl's order, where the crate lifts a common prefix")
+    show(r"a?ab|a?bc", "abc")
+    caps(r"a?(a)b|a?(b)", "ab")
+    show(r"a?\A|a?.+", "a1a")
 }

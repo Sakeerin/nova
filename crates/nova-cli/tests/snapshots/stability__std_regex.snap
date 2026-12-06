@@ -2,6 +2,12 @@
 source: crates/nova-cli/tests/stability.rs
 description: "std::regex"
 ---
+pub record Captures
+  (private fields)
+  impl Captures
+    pub fn get(self, i: Int) -> Option<Match>
+    pub fn len(self) -> Int
+    pub fn name(self, name: String) -> Option<Match>
 pub record Match
   (private fields)
   impl Match
@@ -12,10 +18,14 @@ pub record Regex
   (private fields)
   impl Regex
     pub fn as_str(self) -> String
+    pub fn captures(self, text: String) -> Option<Captures>
+    pub fn captures_all(self, text: String) -> [Captures]
     pub fn escape(text: String) -> String
     pub fn find(self, text: String) -> Option<Match>
+    pub fn find_all(self, text: String) -> [Match]
     pub fn is_match(self, text: String) -> Bool
     pub fn new(pattern: String) -> Result<Regex, RegexError>
+    pub fn split(self, text: String) -> [String]
 pub record RegexError
   pub message: String
   pub at: Int
