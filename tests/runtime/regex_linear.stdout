@@ -1,0 +1,10 @@
+/(a+)+$/ on 100,000 a and !: false, none
+/(a|a)*b/ on 100,000 a: false, none
+/(a|aa)*b/ on 100,000 a: false, none
+/(a*)*b/ on 100,000 a: false, none
+/(?:a?){30}a{30}/ on 30 a: true, 0..30
+/(?:a?){30}a{30}/ on 100,000 a: true, 0..60
+/^(\w+\s?)*$/ on 50,000 a and space, and !: false, none
+/(x+x+)+y/ on 100,000 x: false, none
+captures of /(a+)+$/ on 100,000 a: 2 groups, group 1 0..100000
+replace_all of /(a|aa)*/ on 100,000 a and b, by -: -b-

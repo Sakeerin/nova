@@ -1,0 +1,73 @@
+// std/regex's limits (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.6,
+// R11): groups nest at most 128 deep, a count is at most 1,000, and a
+// pattern compiles to at most 10,000 instructions. Each limit is met and
+// passed by one, and each answer is `Regex::new`'s result, never a panic:
+// a pattern past a limit is an error that says which, and where. A count
+// too large to fit an `Int`, and counts stacked through groups to a
+// thousand million, are refused at once, nothing allocated for them.
+
+import regex::{Regex}
+
+fn new(label: String, p: String) -> Option<Regex> {
+    match Regex::new(p) {
+        Ok(re) => {
+            println("${label} => ok")
+            Some(re)
+        }
+        Err(e) => {
+            println("${label} => ${e.message} at ${e.at}")
+            None
+        }
+    }
+}
+
+fn nested(open: String, depth: Int) -> String { open.repeat(depth) + "a" + ")".repeat(depth) }
+
+fn main() {
+    println("-- nesting: 128 levels, and the 129th refused at its (")
+    match new("128 nested (", nested("(", 128)) {
+        Some(re) => {
+            let c = re.captures("xa").unwrap()
+            println("  ${c.len()} groups, group 128 at ${c.get(128).unwrap().start()}")
+        }
+        None => {}
+    }
+    let _ = new("129 nested (", nested("(", 129))
+    match new("128 nested (?:", nested("(?:", 128)) {
+        Some(re) => println("  matches a: ${re.is_match("a")}")
+        None => {}
+    }
+    let _ = new("129 nested (?:", nested("(?:", 129))
+    let _ = new("128 nested (?i:", nested("(?i:", 128))
+    let _ = new("129 nested (?i:", nested("(?i:", 129))
+    let _ = new("128 nested (, then a group beside them", nested("(", 128) + "(b)")
+    println("-- counts: 1,000, and 1,001 refused at its first digit")
+    match new(r"a{1000}", r"a{1000}") {
+        Some(re) => {
+            let full = re.is_match("a".repeat(1000))
+            let short = re.is_match("a".repeat(999))
+            println("  1,000 a: ${full}, 999 a: ${short}")
+        }
+        None => {}
+    }
+    let _ = new(r"a{1001}", r"a{1001}")
+    let _ = new(r"a{0,1000}", r"a{0,1000}")
+    let _ = new(r"a{1000,}", r"a{1000,}")
+    let _ = new(r"a{1000,1000}?", r"a{1000,1000}?")
+    let _ = new(r"a{2,1001}", r"a{2,1001}")
+    let _ = new(r"a{1001,}", r"a{1001,}")
+    let _ = new(r"a{99999999999999999999999}", r"a{99999999999999999999999}")
+    println("-- the program: 10,000 instructions, and one more refused")
+    match new(r"(?:a{1000}){10}", r"(?:a{1000}){10}") {
+        Some(re) => println("  matches aaaaaaaaaab: ${re.is_match("aaaaaaaaaab")}")
+        None => {}
+    }
+    let _ = new(r"(?:a{1000}){10}a", r"(?:a{1000}){10}a")
+    let _ = new(r"(?:.{0,1000}){5}", r"(?:.{0,1000}){5}")
+    let _ = new(r"(?:.{0,1000}){5}.", r"(?:.{0,1000}){5}.")
+    let _ = new(r"a{1000}(?:b{1000}){9}", r"a{1000}(?:b{1000}){9}")
+    let _ = new(r"a{1000}(?:b{1000}){9}c", r"a{1000}(?:b{1000}){9}c")
+    let _ = new(r"x|(?:a{1000}){10}", r"x|(?:a{1000}){10}")
+    let _ = new(r"(?:(?:(?:a{1000}){1000}){1000})", r"(?:(?:(?:a{1000}){1000}){1000})")
+}

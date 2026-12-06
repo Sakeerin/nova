@@ -13081,6 +13081,68 @@ fn regex_api_runs() {
     golden_three_ways("regex_api", true);
 }
 
+/// `std/regex`'s limits (6.4 spec §3.6, R11): 128 nested groups and the
+/// 129th refused, a count of 1,000 and 1,001 refused, a program of 10,000
+/// instructions and one past it refused, counts stacked through groups to a
+/// thousand million refused at once, each `Regex::new`'s result and never a
+/// panic.
+#[test]
+fn regex_limits_run() {
+    golden_three_ways("regex_limits", false);
+}
+
+/// The bound on each run of `tests/runtime/regex_linear.nova`: a wide
+/// margin over what it takes, 0.85 s under `nova run` and 0.4 s built, on
+/// Linux in the 6.4 prototype, and far short of what an engine that
+/// backtracks would take, which would not finish.
+const REGEX_LINEAR_BOUND: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `std/regex`'s linear time (6.4 spec §3.6, R12): `(a+)+$`, `(a|a)*b`,
+/// `(a|aa)*b`, `(a*)*b`, `(?:a?){30}a{30}`, `^(\w+\s?)*$` and `(x+x+)+y` on
+/// texts of 100,000 characters, under `nova run` and `nova build`, each run
+/// within [`REGEX_LINEAR_BOUND`]; `release_golden_suite` builds it with
+/// `--release`, and the WASM gate runs it under Node, killed after a minute.
+#[test]
+fn regex_linear_runs_within_its_bound() {
+    let source = repo_root().join("tests/runtime/regex_linear.nova");
+    let expected = std::fs::read_to_string(source.with_extension("stdout"))
+        .expect("expected-output fixture exists")
+        .replace("\r\n", "\n");
+    nova()
+        .arg("run")
+        .arg(&source)
+        .timeout(REGEX_LINEAR_BOUND)
+        .assert()
+        .success()
+        .stdout(expected.clone());
+    let dir = std::env::temp_dir().join("nova-regex-test-linear");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create the test directory");
+    let exe = dir.join(format!("regex_linear{}", std::env::consts::EXE_SUFFIX));
+    nova()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .assert()
+        .success();
+    let out = Command::new(&exe)
+        .timeout(REGEX_LINEAR_BOUND)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        String::from_utf8(out)
+            .expect("program output is UTF-8")
+            .replace("\r\n", "\n"),
+        expected,
+        "nova build"
+    );
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]

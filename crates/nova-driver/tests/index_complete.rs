@@ -256,8 +256,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // 186 after 6.3 added `extern_libm`, 187 after `float_remainder`, 188
     // after `std_bodies_keep_their_impls`; 189 after 6.4 added
     // `regex_errors`, 191 after `regex_syntax` and `regex_semantics`, 193
-    // after `regex_replace` and `regex_api`.
-    assert_eq!(programs.len(), 193, "{programs:#?}");
+    // after `regex_replace` and `regex_api`, 195 after `regex_limits` and
+    // `regex_linear`.
+    assert_eq!(programs.len(), 195, "{programs:#?}");
     let mut files = 0;
     let mut failures: Vec<String> = Vec::new();
     for (k, path) in programs.iter().enumerate() {
@@ -291,8 +292,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // `extern_libm`, 221 after `float_remainder`, 222 after
     // `std_bodies_keep_their_impls`; 223 after 6.4's `std/regex`, 224 after
     // `regex_errors`, 226 after `regex_syntax` and `regex_semantics`, 228
-    // after `regex_replace` and `regex_api`.
-    assert_eq!(files, 228);
+    // after `regex_replace` and `regex_api`, 230 after `regex_limits` and
+    // `regex_linear`.
+    assert_eq!(files, 230);
     failures.sort();
     failures.dedup();
     assert!(

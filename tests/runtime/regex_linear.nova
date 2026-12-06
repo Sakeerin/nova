@@ -1,0 +1,38 @@
+// std/regex's linear time (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.6,
+// R12): patterns on which an engine that backtracks takes time exponential
+// in the text, each on a long run of one character with no match, or with
+// a match it must choose among exponentially many paths to, finishing with
+// its answer. One search takes time proportional to the pattern's compiled
+// size times the text's length: no thread is ever retried. `run_tests.rs`
+// runs this program under a time bound; the WASM gate runs it under Node.
+
+import regex::{Regex}
+
+fn run(p: String, t: String, label: String) {
+    let re = Regex::new(p).unwrap()
+    let found = match re.find(t) {
+        Some(m) => "${m.start()}..${m.end()}"
+        None => "none"
+    }
+    println("/${p}/ on ${label}: ${re.is_match(t)}, ${found}")
+}
+
+fn main() {
+    let a = "a".repeat(100000)
+    run(r"(a+)+$", a + "!", "100,000 a and !")
+    run(r"(a|a)*b", a, "100,000 a")
+    run(r"(a|aa)*b", a, "100,000 a")
+    run(r"(a*)*b", a, "100,000 a")
+    run(r"(?:a?){30}a{30}", "a".repeat(30), "30 a")
+    run(r"(?:a?){30}a{30}", a, "100,000 a")
+    run(r"^(\w+\s?)*$", "a ".repeat(50000) + "!", "50,000 a and space, and !")
+    run(r"(x+x+)+y", "x".repeat(100000), "100,000 x")
+    let c = Regex::new(r"(a+)+$").unwrap().captures(a).unwrap()
+    let g = c.get(1).unwrap()
+    println(
+        "captures of /(a+)+$/ on 100,000 a: ${c.len()} groups, group 1 ${g.start()}..${g.end()}",
+    )
+    let r = Regex::new(r"(a|aa)*").unwrap().replace_all(a + "b", "-")
+    println("replace_all of /(a|aa)*/ on 100,000 a and b, by -: ${r}")
+}
