@@ -1,0 +1,125 @@
+// std/regex's semantics (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.3):
+// leftmost-first, greedy and lazy, `$` with and without `m` before a final
+// `\n`, ASCII `(?i)`, `\w` and `\b` (R5), `.` and `s`, offsets in
+// characters (R6), flags across `|`, and Rust's shapes where an operand can
+// match the empty text. Each line prints the pattern between slashes, the
+// text, whether it matches, and the first match's offsets in characters and
+// its text; a character outside printable ASCII prints as `\u{hex}`. Where
+// Nova departs from Rust's crate (R5), the line says so.
+
+import regex::{Regex}
+
+// `s` with `\`, `"` and each control character escaped, so every line stays
+// one line.
+fn esc(s: String) -> String {
+    let mut out = ""
+    for c in s.chars() {
+        let v = c.to_int()
+        if c == '\\' {
+            out = out + "\\\\"
+        } else if c == '"' {
+            out = out + "\\\""
+        } else if v < 32 || v == 127 {
+            out = out + "\\u{" + hex(v) + "}"
+        } else {
+            out = out + string_from_chars([c])
+        }
+    }
+    out
+}
+
+fn hex(v: Int) -> String {
+    let digits = "0123456789abcdef".chars()
+    if v < 16 { return string_from_chars([digits[v]]) }
+    hex(v / 16) + string_from_chars([digits[v % 16]])
+}
+
+fn show(p: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            let found = match re.find(t) {
+                Some(m) => "${m.start()}..${m.end()} \"${esc(m.text())}\""
+                None => "none"
+            }
+            println("/${esc(p)}/ \"${esc(t)}\": ${re.is_match(t)}, ${found}")
+        }
+    }
+}
+
+fn main() {
+    println("-- leftmost-first")
+    show(r"a|ab", "ab")
+    show(r"ab|a", "ab")
+    show(r"(?:a|ab)(?:c|bcd)", "abcd")
+    show(r"b+", "abbb")
+    show(r"x*", "ab")
+    show(r"a+b|b", "cab")
+    println("-- greedy and lazy")
+    show(r"a+", "aaa")
+    show(r"a+?", "aaa")
+    show(r"a{2,4}?", "aaaaa")
+    show(r"a*?b", "aab")
+    show(r"<.+>", "<a><b>")
+    show(r"<.+?>", "<a><b>")
+    show(r"(?:a?){3}", "aa")
+    println("-- $ and ^, with and without m")
+    show(r"a$", "a\n")
+    show(r"(?m)a$", "a\n")
+    show(r"$", "a\n")
+    show(r"(?m)$", "a\n")
+    show(r"^a", "x\na")
+    show(r"(?m)^a", "x\na")
+    show(r"(?m)\Aa", "x\na")
+    show(r"(?m)a\z", "a\nx")
+    println("-- (?i), ASCII")
+    show(r"(?i)a", "bA")
+    show(r"(?i)[^a]", "A")
+    show(r"(?i)[^a]", "Ab")
+    // Rust's crate matches each of these three; Nova's (?i) folds A-Z and
+    // a-z only (R5).
+    show(r"(?i)é", "É")
+    show(r"(?i)k", "\u{212a}")
+    show(r"(?i)s", "\u{17f}")
+    println("-- \\w, \\d, \\s and \\b, ASCII")
+    // Rust's crate reads `é` as a word character, so its \w matches it and
+    // its a\b fails before it, and its \d and \s take U+0663 and U+00A0.
+    // Nova's \w is [0-9A-Za-z_], its \d [0-9], its \s [\t\n\v\f\r ] (R5).
+    show(r"\w", "é")
+    show(r"\w+", "éa_1é")
+    show(r"\b", "é")
+    show(r"a\b", "aé")
+    show(r"\d", "\u{663}1")
+    show(r"\s", "\u{a0} ")
+    println("-- . and s")
+    show(r".", "\n")
+    show(r"(?s).", "\n")
+    show(r"a.c", "a\nc")
+    show(r".+", "ab\ncd")
+    println("-- offsets in characters")
+    show(r"中+", "a中中b")
+    show(r".", "😀x")
+    show(r"x", "é😀x")
+    show(r"é", "aé")
+    show(r"😀.", "a😀b")
+    show(r"$", "é中😀")
+    println("-- flags across |")
+    show(r"a(?i)b|c", "C")
+    show(r"a(?i)b|c", "aB")
+    show(r"(?i:a)b", "AB")
+    show(r"(?i)a(?-i:b)|c", "AB")
+    println("-- an operand that can match the empty text")
+    show(r"(?:|a)*", "aaa")
+    show(r"(?:|a)+", "aaa")
+    show(r"(?:a|)*", "aaa")
+    show(r"(?:a*)*b", "aab")
+    show(r"(?:a?)+?b", "aab")
+    show(r"(?:\b)*a", "a")
+    println("-- empty patterns and texts")
+    show(r"", "")
+    show(r"", "abc")
+    show(r"x*", "")
+    show(r"a", "")
+    show(r"(a+)+$", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+}

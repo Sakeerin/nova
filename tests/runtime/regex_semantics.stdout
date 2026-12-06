@@ -1,0 +1,68 @@
+-- leftmost-first
+/a|ab/ "ab": true, 0..1 "a"
+/ab|a/ "ab": true, 0..2 "ab"
+/(?:a|ab)(?:c|bcd)/ "abcd": true, 0..4 "abcd"
+/b+/ "abbb": true, 1..4 "bbb"
+/x*/ "ab": true, 0..0 ""
+/a+b|b/ "cab": true, 1..3 "ab"
+-- greedy and lazy
+/a+/ "aaa": true, 0..3 "aaa"
+/a+?/ "aaa": true, 0..1 "a"
+/a{2,4}?/ "aaaaa": true, 0..2 "aa"
+/a*?b/ "aab": true, 0..3 "aab"
+/<.+>/ "<a><b>": true, 0..6 "<a><b>"
+/<.+?>/ "<a><b>": true, 0..3 "<a>"
+/(?:a?){3}/ "aa": true, 0..2 "aa"
+-- $ and ^, with and without m
+/a$/ "a\u{a}": false, none
+/(?m)a$/ "a\u{a}": true, 0..1 "a"
+/$/ "a\u{a}": true, 2..2 ""
+/(?m)$/ "a\u{a}": true, 1..1 ""
+/^a/ "x\u{a}a": false, none
+/(?m)^a/ "x\u{a}a": true, 2..3 "a"
+/(?m)\\Aa/ "x\u{a}a": false, none
+/(?m)a\\z/ "a\u{a}x": false, none
+-- (?i), ASCII
+/(?i)a/ "bA": true, 1..2 "A"
+/(?i)[^a]/ "A": false, none
+/(?i)[^a]/ "Ab": true, 1..2 "b"
+/(?i)é/ "É": false, none
+/(?i)k/ "K": false, none
+/(?i)s/ "ſ": false, none
+-- \w, \d, \s and \b, ASCII
+/\\w/ "é": false, none
+/\\w+/ "éa_1é": true, 1..4 "a_1"
+/\\b/ "é": false, none
+/a\\b/ "aé": true, 0..1 "a"
+/\\d/ "٣1": true, 1..2 "1"
+/\\s/ "  ": true, 1..2 " "
+-- . and s
+/./ "\u{a}": false, none
+/(?s)./ "\u{a}": true, 0..1 "\u{a}"
+/a.c/ "a\u{a}c": false, none
+/.+/ "ab\u{a}cd": true, 0..2 "ab"
+-- offsets in characters
+/中+/ "a中中b": true, 1..3 "中中"
+/./ "😀x": true, 0..1 "😀"
+/x/ "é😀x": true, 2..3 "x"
+/é/ "aé": true, 1..2 "é"
+/😀./ "a😀b": true, 1..3 "😀b"
+/$/ "é中😀": true, 3..3 ""
+-- flags across |
+/a(?i)b|c/ "C": true, 0..1 "C"
+/a(?i)b|c/ "aB": true, 0..2 "aB"
+/(?i:a)b/ "AB": false, none
+/(?i)a(?-i:b)|c/ "AB": false, none
+-- an operand that can match the empty text
+/(?:|a)*/ "aaa": true, 0..0 ""
+/(?:|a)+/ "aaa": true, 0..0 ""
+/(?:a|)*/ "aaa": true, 0..3 "aaa"
+/(?:a*)*b/ "aab": true, 0..3 "aab"
+/(?:a?)+?b/ "aab": true, 0..3 "aab"
+/(?:\\b)*a/ "a": true, 0..1 "a"
+-- empty patterns and texts
+// "": true, 0..0 ""
+// "abc": true, 0..0 ""
+/x*/ "": true, 0..0 ""
+/a/ "": false, none
+/(a+)+$/ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab": false, none
