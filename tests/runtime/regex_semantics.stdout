@@ -60,6 +60,8 @@
 /(?:a*)*b/ "aab": true, 0..3 "aab"
 /(?:a?)+?b/ "aab": true, 0..3 "aab"
 /(?:\\b)*a/ "a": true, 0..1 "a"
+/(a*|b)*/ "aab": true, 0..3 "aab"
+/(a|)*/ "aa": 2 groups: 0..2 1..2
 -- empty patterns and texts
 // "": true, 0..0 ""
 // "abc": true, 0..0 ""

@@ -23,9 +23,12 @@
 //!
 //! `\d`, `\w`, `\s` and `\b` are ASCII, and `(?i)` folds the ASCII letters
 //! alone: `\w` does not match `é`. Of the matches that start leftmost,
-//! `find` gives the one the pattern prefers, as Perl's and Rust's engines
-//! do. Every index, a `Match`'s `start` and `end` as an error's `at`, counts
-//! characters, not bytes.
+//! `find` gives the one the pattern prefers, trying alternatives and
+//! repetitions in Perl's order, except that an iteration of a repetition
+//! that matches the empty text is skipped and the next alternative tried,
+//! as Rust's crate and RE2 do: `(a*|b)*` on `aab` matches `0..3` here and
+//! `0..2` in Perl and PCRE. Every index, a `Match`'s `start` and `end` as an
+//! error's `at`, counts characters, not bytes.
 //!
 //! Matching takes time linear in the text: one search, as `is_match`,
 //! `find` or `captures` runs, takes time proportional to the pattern's
@@ -251,9 +254,12 @@ impl Regex {
     /// The first match in `text`, or `None`.
     ///
     /// Of the matches that start leftmost, it is the one the pattern
-    /// prefers, as Perl's and Rust's engines choose: an alternation's first
-    /// branch that matches, a greedy quantifier's longest repetition and a
-    /// lazy one's shortest. Its offsets count characters.
+    /// prefers, in Perl's order: an alternation's first branch that matches,
+    /// a greedy quantifier's longest repetition and a lazy one's shortest,
+    /// except that an iteration of a repetition that matches the empty text
+    /// is skipped and the next alternative tried, as Rust's crate and RE2
+    /// do, so `(a*|b)*` on `aab` matches `0..3` here and `0..2` in Perl and
+    /// PCRE. Its offsets count characters.
     ///
     /// ```
     /// import regex::{Regex}
@@ -425,8 +431,8 @@ impl Regex {
     /// The text before the first match, between each two, and after the
     /// last, each kept even when empty, as Rust's `split` gives them. It
     /// differs from `String::split` on an empty separator: an empty pattern
-    /// splits `"ab"` into `""`, `"a"`, `"b"` and `""`, and `""` into one
-    /// empty piece, where `"ab".split("")` gives the characters alone and
+    /// splits `"ab"` into `""`, `"a"`, `"b"` and `""`, and `""` into two
+    /// empty pieces, where `"ab".split("")` gives the characters alone and
     /// `"".split("")` gives no piece.
     ///
     /// ```
@@ -439,6 +445,7 @@ impl Regex {
     /// assert_eq(parts[1], "b")
     /// assert_eq(parts[2], "")
     /// assert_eq(Regex::new("").unwrap().split("ab").len(), 4)
+    /// assert_eq(Regex::new("").unwrap().split("").len(), 2)
     /// ```
     pub fn split(self, text: String) -> [String] {
         let mut vm = RxVm::new(self, text, 2)
@@ -1388,7 +1395,12 @@ fn larger(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 // classes' ranges in a fourth. Each repetition takes the shape Rust's
 // Thompson compiler gives it (crate
 // `regex-automata/src/nfa/thompson/compiler.rs:1166-1360`), so the threads'
-// priorities, and with them the matches and the groups, are Rust's.
+// priorities, and with them the matches and the groups, are Rust's but
+// where the crate lifts a prefix common to an alternation's branches,
+// which this module does not (P1). They follow Perl's order, except that
+// an iteration of a repetition that matches the empty text is skipped and
+// the next alternative tried, as in Rust's crate and RE2: `(a*|b)*` on
+// `aab` matches `0..3` here and `0..2` in Perl and PCRE.
 
 // The instructions: `op[pc]` is one of these, `x[pc]` and `y[pc]` its
 // operands.

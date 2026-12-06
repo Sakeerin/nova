@@ -191,6 +191,12 @@ fn main() {
     show(r"(?:a*)*b", "aab")
     show(r"(?:a?)+?b", "aab")
     show(r"(?:\b)*a", "a")
+    // An iteration of a repetition that matches the empty text is skipped
+    // and the next alternative tried, as Rust's crate and RE2 do, where Perl
+    // and PCRE end the repetition (the user's ruling P3 of 2026-12-06): Perl
+    // gives 0..2 for the first line, and group 1 at 2..2 for the second.
+    show(r"(a*|b)*", "aab")
+    caps(r"(a|)*", "aa")
     println("-- empty patterns and texts")
     show(r"", "")
     show(r"", "abc")
