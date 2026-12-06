@@ -1583,3 +1583,18 @@ differ, this section holds; ADR 0066 records each point. It names
     reports, the E0093 one by S24's, the check case and the glob
     import's by item 33's, and these three by these runs. ADR 0066 §12
     says so.
+
+36. **The review's V2: an iteration that matches the empty text** (§3.3,
+    :437-441: "in the order a backtracking engine would try them. Perl's,
+    RE2's and Rust's rule"; item 3), of 2026-12-06. Where an iteration of
+    a repetition matches the empty text, Nova, like Rust's crate and RE2,
+    skips it and tries the next alternative, where Perl and PCRE end the
+    repetition: `(a*|b)*` on `aab` is `0..3` here and in the crate, `0..2`
+    in Perl and PCRE; in `(a|)*` on `aa` group 1 is `1..2` here, `2..2` in
+    Perl. The docs and the records said "as Perl and PCRE do" without it.
+    The user's ruling P3, of 2026-12-06, "แก้ถ้อยคำให้ตรงจริง (แนะนำ)" ("correct the
+    wording to the facts", recommended): no engine change; §20, the
+    module's docs, ADR 0066 (§3, §10) and the Phase 6 plan's note say so,
+    and `regex_semantics` states both. Item 3's "Perl's and PCRE's order"
+    holds but for this class, which §3.10 item 1 gains as a departure
+    from "PCRE-compatible".

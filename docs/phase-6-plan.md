@@ -599,7 +599,7 @@ one that must pass and the one that may both pass. This plan's
 ADR 0066; spec
 `docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md`):**
 built in Nova, as this entry recommends: `std/regex/lib.nova`, a parser,
-a compiler and a Pike VM, 2,232 lines (1,572 of code), on both targets
+a compiler and a Pike VM, 2,244 lines (1,572 of code), on both targets
 and in the playground, with no runtime function, builtin or crate, and
 imported, `import regex`, the name `regex` std's as `dom` and `ui` are.
 Its syntax is a documented subset of Perl's as Rust's `regex` crate
@@ -613,8 +613,12 @@ decision 12), one `Cargo.toml` edit and one `Cargo.lock` line; on a
 fixed-seed corpus every answer agrees with it, natively and under Node.
 Where the crate departs from leftmost-first in Perl's order, lifting a
 prefix common to an alternation's branches, Nova keeps Perl's order, by
-the user's ruling P1, and the oracle never writes that class; the text
-is walked by its bytes (P2). **The premise corrected:** "a program that
+the user's ruling P1, and the oracle never writes that class. Perl's
+order holds but for one class, by the user's ruling P3 on the review:
+an iteration of a repetition that matches the empty text is skipped and
+the next alternative tried, as the crate and RE2 do, so `(a*|b)*` on
+`aab` matches `0..3` here and `0..2` in Perl and PCRE. The text is
+walked by its bytes (P2). **The premise corrected:** "a program that
 does not use it pays nothing" holds for binaries alone. Every program,
 imported or not, the playground and N's differential among them,
 parses and type-checks every std module of its target, only code
@@ -623,7 +627,7 @@ the prototype, S0's check of hello world went from 0.080 s to 0.105 s
 (+31%), N's from 0.436 s to 0.565 s (+30%), the playground's compile of
 it from 37.8 ms to 47.5 ms, and `selfhost.rs` from 154.97 s (one run) to
 165.67 s and 183.62 s (two); compiling an imported std module only when
-imported goes to the backlog. 3,102 lines of Nova with the goldens,
+imported goes to the backlog. 3,120 lines of Nova with the goldens,
 against this entry's 1,500 to 3,000. Locally the suite passes 2,922
 tests (2,903 before) and `selfhost.rs` 73, S1 builds the regex goldens
 byte for byte, and the bootstrap holds; of 30 mutants, the prototype's

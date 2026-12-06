@@ -3371,9 +3371,13 @@ pub record RegexError {
   one the pattern prefers, an alternation's first branch that matches, a
   greedy quantifier's longest and a lazy one's shortest, in the order an
   engine that backtracks tries them, as Perl and PCRE do, not POSIX's
-  leftmost-longest. Rust's crate departs from that order where an
-  alternation's branches share a first part that can match in more than
-  one way: `a?ab|a?bc` on `abc` gives `0..2` here, `0..3` there.
+  leftmost-longest, but for one class: an iteration of a repetition that
+  matches the empty text is skipped and the next alternative tried, as
+  Rust's crate and RE2 do, where Perl and PCRE end the repetition, so
+  `(a*|b)*` on `aab` matches `0..3` here and `0..2` in Perl and PCRE.
+  Rust's crate departs from that order where an alternation's branches
+  share a first part that can match in more than one way: `a?ab|a?bc` on
+  `abc` gives `0..2` here, `0..3` there.
   **Without `m`, `$` matches only at the text's end,** not before a final
   `\n` as PCRE's does: Rust's and RE2's reading. A group that took part
   holds where it last matched, so in `(a)*` on `aa` group 1 is `1..2`; one

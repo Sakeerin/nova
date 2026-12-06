@@ -84,7 +84,7 @@ premise held for binaries alone (§10).
 
 ### 1. The module and its tables (R1, R3)
 
-`std/regex/lib.nova`, 2,232 lines, 1,572 of code (the count of lines
+`std/regex/lib.nova`, 2,244 lines, 1,572 of code (the count of lines
 neither blank nor `//`), is std's 22nd documented module and its 26th
 file. `import regex` brings `Regex`, `Match`, `Captures` and
 `RegexError`; `import regex::{Regex}` brings those it lists; it is
@@ -149,6 +149,18 @@ crate group 1 unset and group 2 at `1..2`, and Nova group 1 at `0..1`;
 `regex_semantics` states the three, with a comment saying why the crate
 differs. The prototype's part 2 found 14 such cases with a targeted
 generator and none in the plain grammar.
+
+**Perl's order but for one class (P3):** where an iteration of a
+repetition matches the empty text, Nova skips it and tries the next
+alternative, as the `regex` crate and RE2 do, where Perl and PCRE end
+the repetition: `(a*|b)*` on `aab` gives `0..3` here and in the crate,
+`0..2` in Perl and PCRE; in `(a|)*` on `aa` group 1 is `1..2` here and
+`2..2` in Perl. It departs from "PCRE-compatible" (§10). The review
+found that the docs and these records said "as Perl and PCRE do"
+without it; by the user's ruling of 2026-12-06 on the review, **P3,**
+"แก้ถ้อยคำให้ตรงจริง (แนะนำ)" ("correct the wording to the facts", recommended), the
+engine stays, and §20, the module's docs and these records say so,
+`regex_semantics` stating both examples.
 
 **ASCII (R5):** `\d` is `[0-9]`, `\w` `[0-9A-Za-z_]`, `\s` `[\t\n\v\f\r
 ]`, each complement over every character; `\b` asks about ASCII word
@@ -371,7 +383,10 @@ From the spec's §3.10, each as the spec records it:
    a malformed `{` an error, where PCRE reads a literal; `\0` a
    backreference's error, not NUL. The plan foresaw "a subset recorded
    as a departure" (`:582-584`). `20-STDLIB.md`'s dated note under its
-   index says so, the index line left as history.
+   index says so, the index line left as history. Leftmost-first departs
+   from PCRE's in one class: an iteration of a repetition that matches
+   the empty text is skipped for the next alternative, as in the crate
+   and RE2, where Perl and PCRE end the repetition (P3, §3).
 2. **From the plan's "a program that does not use it pays nothing"
    (R4):** true of binaries alone. Every program, the playground and
    N's differential check the module, imported or not, since the
@@ -388,28 +403,30 @@ From the spec's §3.10, each as the spec records it:
 4. **A dev-dependency under plan decision 12 (R2):** the table's
    "test-only oracle" (`docs/phase-6-plan.md:371`; ADR 0062 decision
    12), one `Cargo.toml` edit and one `Cargo.lock` line, which the
-   plan's §5 allows only on the user's word (`:796-799`).
+   plan's §5 allows only on the user's word (`:800-803`).
 5. **From Rust's crate, the oracle:** ASCII classes and folding (R5);
    offsets in characters (R6); a quantifier after a quantifier and
    spaces in a count, which the crate accepts, errors (R9); ASCII
    names; nesting to 128, not 250; and leftmost-first in Perl's order
-   where the crate lifts a common prefix (P1, §3). The oracle compares
-   only where the two agree.
+   where the crate lifts a common prefix (P1, §3), though an iteration
+   that matches the empty text is skipped here as in the crate, not
+   ended as in Perl (P3, §3). The oracle compares only where the two
+   agree.
 6. **The playground's fixed list (R8):** 6.1's B8 chose a small set; it
    grows from eight to nine.
 
 **From the prototype,** each in the spec's dated amendment:
-- **The size:** the module 2,232 lines, 1,572 of code, against the
-  spec's 1,400 to 2,200 and 900 to 1,400; the goldens 870 lines of Nova
-  and 440 of expected output, against 300 to 600; the Rust tests about
-  1,070 lines, the oracle 858 of them, against 300 to 600; 3,102 lines
+- **The size:** the module 2,244 lines, 1,572 of code, against the
+  spec's 1,400 to 2,200 and 900 to 1,400; the goldens 876 lines of Nova
+  and 442 of expected output, against 300 to 600; the Rust tests about
+  1,070 lines, the oracle 858 of them, against 300 to 600; 3,120 lines
   of Nova with the goldens, against the plan's 1,500 to 3,000.
 - **P1 and P2,** the user's rulings (§3, §4, §7).
 - **Facts the spec had wrong:** a dependency named `regex` is M0003,
   not E0093 (§5); four counts beyond the spec's §3.1 (§1); N's `.ll` changes
   by N's tables (§9); the WASM memory test, at its first size, 31
   threads, did not catch one 16-byte allocation per thread per step,
-  which took 0.96 GB and fitted in WASM's 1 GB: it holds 61 (§12, the
+  which took 0.96 GB and fitted in WASM's 1 GiB: it holds 61 (§12, the
   mutants); no test escaped a `#`, so `escape` without it passed every
   test until `regex_api`'s line escaped `#`, `&`, `-` and `~` (§12);
   the spec's §5 mutant "the second capture run not anchored" is
@@ -512,12 +529,12 @@ expected tests; one is equivalent; the one that may pass passes:
 **The two survivors, and their fixes:** the `Some` in the step loop
 passed the WASM memory test at its first size, `a{0,30}!`, whose 30
 threads taking each character asked about 0.96 GB of 16-byte objects,
-under WASM's 1 GB (1,007 MB at its peak under Node); at `a{0,60}!` it
-asks about 1.9 GB and runs out of memory, while the engine keeps to 67
-MB. `escape` without `#` passed every test, no text of the goldens,
+under WASM's 1 GiB (1,007.5 MiB at its peak under Node); at `a{0,60}!`
+it asks about 1.9 GB and runs out of memory, while the engine keeps to
+67 MB. `escape` without `#` passed every test, no text of the goldens,
 the doc tests or the oracle holding a `#`; `regex_api` now escapes
 `a.b*c (d) #&-~`. Both mutants were run again after the fix, caught.
-**My first expectations missed three tests' reach,** each then read
+**The first expectations missed three tests' reach,** each then read
 and the expectation corrected before a second run: `regex_limits`
 reads group 128 of 128 nested groups, from the further capture runs;
 the CRLF copies of both differentials and
@@ -584,7 +601,7 @@ person's name or email, no model identifier.
 
 ## Consequences
 
-- **6.6 fuzzes regex through Nova programs** (`docs/phase-6-plan.md:667-670`),
+- **6.6 fuzzes regex through Nova programs** (`docs/phase-6-plan.md:671-674`),
   the oracle's generator and its P1 rule its starting point.
 - **Compiling an imported std module only when imported,** in both
   compilers, goes to the backlog: the check cost is every program's
