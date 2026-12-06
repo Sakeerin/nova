@@ -2170,7 +2170,9 @@ mod gate {
         // C's `fmod`.
         float_remainder,
         // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
+        regex_api,
         regex_errors,
+        regex_replace,
         regex_semantics,
         regex_syntax,
     );

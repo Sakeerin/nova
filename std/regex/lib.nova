@@ -46,6 +46,7 @@
 //! assert_eq(re.captures(text).unwrap().name("m").unwrap().text(), "12")
 //! assert_eq(re.find_all(text).len(), 2)
 //! assert_eq(re.split(text)[1], " to ")
+//! assert_eq(re.replace_all(text, r"${d}/${m}/${y}"), "from 05/12/2026 to 31/01/2027")
 //!
 //! // A pattern Regex::new refuses: what is wrong, and where.
 //! match Regex::new(r"(\d+") {
@@ -333,6 +334,56 @@ impl Regex {
             out.push(vm.captures(self, text, start))
         }
         out.to_array()
+    }
+
+    /// `text` with its first match replaced by `replacement`, its `$` forms expanded.
+    ///
+    /// In `replacement`, `$1` and `${1}` stand for group 1's text, `$name`
+    /// and `${name}` for the text of the group so named, `$0` for the whole
+    /// match, and `$$` for one `$`. A reference without braces takes the
+    /// longest run of ASCII letters, digits and `_` after the `$`, so `$1a`
+    /// names a group `1a`: write `${1}a` for group 1 then `a`. A group that
+    /// does not exist or took no part gives the empty text, and a `$` that
+    /// starts no reference, such as one before a space or an unclosed `${`,
+    /// stands for itself, so no replacement is an error. These are the rules
+    /// of Rust's `regex` crate. With no match, `text` comes back as it was.
+    ///
+    /// A braced form belongs in a raw string. In a normal string `${` starts
+    /// an interpolation: `"${1}"` is the string `1`, and `"${name}"`
+    /// interpolates a variable `name`, or fails to compile with E0001 if
+    /// there is none. A raw string, `r"${1}"`, keeps it as written; the forms
+    /// without braces, such as `"$1"`, mean the same in either.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"(?<y>\d{4})-(?<m>\d{2})").unwrap()
+    /// let text = "2026-12, 2027-01"
+    /// assert_eq(re.replace(text, r"${m}/${y}"), "12/2026, 2027-01") // raw: kept as written
+    /// assert_eq(re.replace(text, "$2/$1"), "12/2026, 2027-01") // no brace: either string
+    /// assert_eq(re.replace(text, "${1}"), "1, 2027-01") // normal: `${1}` is the string `1`
+    /// assert_eq(re.replace(text, r"$$y"), "$y, 2027-01")
+    /// assert_eq(re.replace("none", "x"), "none")
+    /// ```
+    pub fn replace(self, text: String, replacement: String) -> String {
+        replace_matches(self, text, replacement, false)
+    }
+
+    /// `text` with every match replaced by `replacement`, as `replace` does one.
+    ///
+    /// The matches are `find_all`'s, an empty one among them, each replaced
+    /// with its own groups.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"(?<y>\d{4})-(?<m>\d{2})").unwrap()
+    /// assert_eq(re.replace_all("2026-12, 2027-01", r"${m}/${y}"), "12/2026, 01/2027")
+    /// assert_eq(Regex::new(r"\s+").unwrap().replace_all("a  b \t c", " "), "a b c")
+    /// assert_eq(Regex::new("").unwrap().replace_all("ab", "-"), "-a-b-")
+    /// ```
+    pub fn replace_all(self, text: String, replacement: String) -> String {
+        replace_matches(self, text, replacement, true)
     }
 
     /// The pieces of `text` between the matches, left to right.
@@ -1919,14 +1970,13 @@ impl RxVm {
         before == after
     }
 
-    // The groups of the match in `found`, whose first character is the
-    // text's `index`th, as a `Captures`. A run keeps at most 64 slots, group
-    // 0 and 31 more (§3.6); each further 32 groups take one more run,
-    // anchored at the match's start, keeping their own slots: a thread's
-    // priority never depends on its slots, so each run ends on the thread
-    // the first one did.
-    fn captures(mut self, re: Regex, text: String, index: Int) -> Captures {
-        let total = 2 * (re.groups + 1)
+    // The first `total` slots of the match in `found`, byte offsets, -1 for
+    // a group that took no part. A run keeps at most 64 slots, group 0 and
+    // 31 more (§3.6); each further 32 groups take one more run, anchored at
+    // the match's start, keeping their own slots: a thread's priority never
+    // depends on its slots, so each run ends on the thread the first one
+    // did. `found` holds the last run's slots after.
+    fn group_bytes(mut self, total: Int) -> [Int] {
         let mut bytes = [-1; total]
         let start = self.found[0]
         let mut k = 0
@@ -1951,8 +2001,17 @@ impl RxVm {
             base = base + self.slots
         }
         self.base = 0
+        bytes
+    }
+
+    // The groups of the match in `found`, whose first character is the
+    // text's `index`th, as a `Captures`.
+    fn captures(mut self, re: Regex, text: String, index: Int) -> Captures {
+        let total = 2 * (re.groups + 1)
+        let start = self.found[0]
+        let bytes = self.group_bytes(total)
         let mut chars = [-1; total]
-        k = 0
+        let mut k = 0
         while k < total {
             if bytes[k] >= 0 { chars[k] = index + chars_between(self.bytes, start, bytes[k]) }
             k = k + 1
@@ -2007,4 +2066,133 @@ fn chars_between(bytes: Bytes, from: Int, to: Int) -> Int {
         i = i + 1
     }
     count
+}
+
+// REPLACEMENTS (§3.5, R10): Rust's rules (crate
+// `regex-automata/src/util/interpolate.rs:94-134`, `:260-326`). A
+// replacement is read once, into pieces, each a literal text or a group's
+// number; a reference to a group that does not exist, or to a name no group
+// has, gives nothing and leaves no piece.
+record RxTemplate { texts: [String], groups: [Int], most: Int }
+
+// `replacement` as `RxTemplate`'s pieces, in order: `groups[k]` is the
+// group piece `k` stands for, or -1 for the literal `texts[k]`; `most` is
+// the highest group named, -1 for none.
+fn read_template(re: Regex, replacement: String) -> RxTemplate {
+    let cs = replacement.chars()
+    let n = cs.len()
+    let mut texts = Vec::new()
+    let mut groups = Vec::new()
+    let mut most = -1
+    // The literal characters read since the last piece.
+    let mut lit = Vec::new()
+    let mut i = 0
+    while i < n {
+        if cs[i] != '$' || i + 1 >= n {
+            // A character, or a `$` at the end, which stands for itself.
+            lit.push(cs[i])
+            i = i + 1
+        } else if cs[i + 1] == '$' {
+            lit.push('$')
+            i = i + 2
+        } else {
+            // `${ref}` up to the next `}`, or `$ref`, the longest run of
+            // ASCII letters, digits and `_`; neither, and the `$` stands for
+            // itself.
+            let braced = cs[i + 1] == '{'
+            let from = if braced { i + 2 } else { i + 1 }
+            let mut to = from
+            if braced {
+                while to < n && cs[to] != '}' { to = to + 1 }
+            } else {
+                while to < n && (is_ascii_alnum(cs[to]) || cs[to] == '_') { to = to + 1 }
+            }
+            if (braced && to >= n) || (!braced && to == from) {
+                lit.push('$')
+                i = i + 1
+            } else {
+                let g = template_group(re, cs, from, to)
+                if g >= 0 {
+                    if lit.len() > 0 {
+                        texts.push(string_from_chars(lit.to_array()))
+                        groups.push(-1)
+                        lit.clear()
+                    }
+                    texts.push("")
+                    groups.push(g)
+                    most = larger(most, g)
+                }
+                i = if braced { to + 1 } else { to }
+            }
+        }
+    }
+    if lit.len() > 0 {
+        texts.push(string_from_chars(lit.to_array()))
+        groups.push(-1)
+    }
+    RxTemplate { texts: texts.to_array(), groups: groups.to_array(), most: most }
+}
+
+// The group the reference `cs[from..to]` names, or -1 for none: a number,
+// ASCII digits after at most one `+` (Rust reads `${+1}` as group 1), or a
+// group's name. A number past the groups names none, however many its
+// digits.
+fn template_group(re: Regex, cs: [Char], from: Int, to: Int) -> Int {
+    let mut k = from
+    if k < to && cs[k] == '+' { k = k + 1 }
+    let mut number = k < to
+    let mut value = 0
+    while k < to {
+        if !is_digit(cs[k]) {
+            number = false
+        } else if value <= re.groups {
+            value = value * 10 + char_to_int(cs[k]) - 48
+        }
+        k = k + 1
+    }
+    if number {
+        if value <= re.groups { return value }
+        return -1
+    }
+    let name = string_from_chars(cs.slice(from, to))
+    let mut g = 1
+    while g < re.names.len() {
+        if re.names[g] == name && name != "" { return g }
+        g = g + 1
+    }
+    -1
+}
+
+// `replace` (`all` false) and `replace_all`: `text` with its first match,
+// or each of the successive matches (§3.3), replaced by the replacement's
+// pieces, each group piece the text of that group in that match. The VM
+// keeps only the slots the replacement names, the match's two at least.
+fn replace_matches(re: Regex, text: String, replacement: String, all: Bool) -> String {
+    let t = read_template(re, replacement)
+    let total = 2 * (larger(t.most, 0) + 1)
+    let mut vm = RxVm::new(re, text, smaller(total, 64))
+    let mut going = if all { vm.next_match() } else { vm.search(0, false) }
+    if !going { return text }
+    let mut out = StringBuilder::new()
+    let mut last = 0
+    while going {
+        let start = vm.found[0]
+        let end = vm.found[1]
+        out.push(text.byte_slice(last, start))
+        let slots = if total > vm.slots { vm.group_bytes(total) } else { vm.found }
+        let mut k = 0
+        while k < t.groups.len() {
+            let g = t.groups[k]
+            if g < 0 {
+                out.push(t.texts[k])
+            } else if slots[2 * g] >= 0 {
+                out.push(text.byte_slice(slots[2 * g], slots[2 * g + 1]))
+            }
+            k = k + 1
+        }
+        last = end
+        going = all && vm.next_match()
+    }
+    out.push(text.byte_slice(last, vm.n))
+    out.to_string()
 }

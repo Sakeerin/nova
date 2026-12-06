@@ -13066,6 +13066,21 @@ fn regex_semantics_runs() {
     golden_three_ways("regex_semantics", false);
 }
 
+/// `std/regex`'s replacements (6.4 spec §3.5): `replace` and `replace_all`
+/// with Rust's `$` forms, each rule on its own line, every answer the
+/// crate's, also under GC stress.
+#[test]
+fn regex_replace_runs() {
+    golden_three_ways("regex_replace", true);
+}
+
+/// `std/regex`'s API (6.4 spec §3.4): every public item once, offsets in
+/// characters, and `split` beside `String::split`, also under GC stress.
+#[test]
+fn regex_api_runs() {
+    golden_three_ways("regex_api", true);
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]

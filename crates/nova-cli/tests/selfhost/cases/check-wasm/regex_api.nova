@@ -38,6 +38,8 @@ fn main() {
             }
             println("${re.captures_all(text).len()}")
             println("${re.split(text).len()}")
+            println(re.replace(text, r"${1}/$y"))
+            println(re.replace_all(text, "$2/$1"))
         }
         Err(e) => println(refused(e))
     }
