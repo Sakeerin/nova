@@ -595,6 +595,42 @@ one that must pass and the one that may both pass. This plan's
   crate (native only); the syntax; Unicode classes; the API
   (`Regex::new`, `is_match`, `find`, `captures`, `replace`, `split`).
 
+**Amended 2026-12-06 (6.4, branch `claude/loving-archimedes-frtf5q-64`,
+ADR 0066; spec
+`docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md`):**
+built in Nova, as this entry recommends: `std/regex/lib.nova`, a parser,
+a compiler and a Pike VM, 2,232 lines (1,572 of code), on both targets
+and in the playground, with no runtime function, builtin or crate, and
+imported, `import regex`, the name `regex` std's as `dom` and `ui` are.
+Its syntax is a documented subset of Perl's as Rust's `regex` crate
+reads it, each left-out form an error that names it, the departure from
+"PCRE-compatible" this entry foresaw; `\d`, `\w`, `\s`, `\b` and `(?i)`
+are ASCII, offsets count characters, and matching takes time linear in
+the text, within three declared limits: groups nested 128 deep, counts
+of 1,000, programs of 10,000 instructions. The oracle is the `regex`
+crate 1.13.1, a dev-dependency of `nova-cli` by the user's word (§3
+decision 12), one `Cargo.toml` edit and one `Cargo.lock` line; on a
+fixed-seed corpus every answer agrees with it, natively and under Node.
+Where the crate departs from leftmost-first in Perl's order, lifting a
+prefix common to an alternation's branches, Nova keeps Perl's order, by
+the user's ruling P1, and the oracle never writes that class; the text
+is walked by its bytes (P2). **The premise corrected:** "a program that
+does not use it pays nothing" holds for binaries alone. Every program,
+imported or not, the playground and N's differential among them,
+parses and type-checks every std module of its target, only code
+generation skipping an unused one, so the module costs every check: in
+the prototype, S0's check of hello world went from 0.080 s to 0.105 s
+(+31%), N's from 0.436 s to 0.565 s (+30%), the playground's compile of
+it from 37.8 ms to 47.5 ms, and `selfhost.rs` from 154.97 s (one run) to
+165.67 s and 183.62 s (two); compiling an imported std module only when
+imported goes to the backlog. 3,102 lines of Nova with the goldens,
+against this entry's 1,500 to 3,000. Locally the suite passes 2,922
+tests (2,903 before) and `selfhost.rs` 73, S1 builds the regex goldens
+byte for byte, and the bootstrap holds; of 30 mutants, the prototype's
+28 and the 6.4 plan's two, 28 are caught, two after the tests they found
+short were fixed, one is equivalent, and the one that may pass passes,
+as ADR 0066 records. This plan's `path:line`s stay `4fe11d55`'s.
+
 ### 6.5 — The HTTP client, and handlers that await
 May split into 6.5a (the client over plain HTTP, and the handlers) and
 6.5b (HTTPS), as its spec decides.
@@ -767,6 +803,13 @@ Two pull requests, in order, then the publishes.
   and 110 s (ADR 0061 `:205`); a line crossed is the user's ruling, as
   in Phase 5. The playground's build and tests, the fuzz targets and the
   dependency check add their own time; each spec measures it.
+  **Amended 2026-12-06 (6.4, ADR 0066):** "if regex joins the prelude"
+  is so either way: a std module that programs import is parsed and
+  type-checked with every program, as a prelude module is, only its
+  code generation skipped when it is not used. In 6.4's prototype
+  `std/regex` added 31% to S0's check of hello world and 30% to N's, and
+  in its plan's replay 2.65% to `selfhost.rs`'s time, one run each on
+  one day; the Selfhost job's lines are measured on the pull request.
 - **The release runbook for `1.0.0`:** `docs/releasing.md` as for
   `v0.5.0`, with two steps added, the site's deploy from the tag (a
   [stop]) and the app's `Dockerfile` in the bump; `v0.5.0`'s lessons

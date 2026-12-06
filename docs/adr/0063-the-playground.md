@@ -426,6 +426,16 @@ named `main.nova`, its closing `Error: could not compile due to 1
 previous error` line with it, which the page writes in its own words
 (§7): the tests compare the diagnostics with the file less that line.
 
+**Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+0066):** the fixed list holds nine. `regex | Regular expressions |
+tests/runtime/regex_tour.nova | tests/runtime/regex_tour.stdout` stands
+after `iterator` and before `counter`: a tour of `std/regex`, a golden
+with a synchronous `main` and WASM's std alone. The list's test is
+`the_fixed_list_holds_nine_examples_each_path_there`, and `build.mjs`
+prints "8 files, 9 examples". In 6.4's prototype the compiler was
+715,930 bytes gzipped, without `wasm-opt`, and compiled hello world the
+first time in 120.3 ms in Chromium.
+
 ### 9. The tests
 
 Each was seen to fail first: the unit tests and five equality tests

@@ -127,6 +127,11 @@ of it. "60-EXAMPLES §N" is a section of `nova-spec/60-EXAMPLES.md`. A bare
 | Both backends kept in lockstep | plan §5 | parity unverified | LLVM parity, below; backlog |
 | Sub-phases "independently gated, reviewed, and tagged" | plan §4 | 2.0 to 2.4 gated; 2.5 had no gate; none tagged | decided here |
 
+**Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+0066):** the row `std/regex` is built, in 6.4: imported with `import
+regex`, on both targets, a documented subset of Perl's syntax in place
+of the module index's "PCRE-compatible" (`nova-spec/20-STDLIB.md` §20).
+
 **Status words:**
 - *Shipped:* a `v0.2.0` program can rely on it, within the limits its record
   states.
@@ -296,6 +301,8 @@ These rows have no section above:
 - **`std/process`'s `spawn` and `env`, and `std/regex`:** 2.5 lists those
   modules as optional, "as the server example demands", and §17 records that
   `spawn` and `env` do not exist.
+  **Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+  0066):** `std/regex` is built; `spawn` and `env` still do not exist.
 - **The oneshot channel:** 2.3 names it beside `mpsc`, and its row is its
   record.
 - **`import … as`:** ADR 0003 deferred it, with qualified `m::name` paths,
@@ -336,6 +343,8 @@ the list promises no date, no phase and no order.
 - `std/crypto`: AEAD; BLAKE3, with a backing other than `ring`.
 - `std/process`: `spawn`; `env`.
 - `std/regex`.
+  **Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`, ADR
+  0066):** built in 6.4, so off the backlog.
 - LLVM parity with Cranelift, and a release test that cannot pass without
   running.
 - A benchmark of collection operations.
