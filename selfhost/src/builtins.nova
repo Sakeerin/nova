@@ -463,6 +463,7 @@ pub const STD_MODULES: [(String, String)] = [
     ("$std.ui.backend", "ui/backend/native.nova"),
     ("$std.ui.router", "ui/router/lib.nova"),
     ("$std.ui.ssr", "ui/ssr/lib.nova"),
+    ("$std.regex", "regex/lib.nova"),
 ]
 
 /// The std modules a WASM program compiles, in order (`WASM_STD_MODULES`).
@@ -482,6 +483,7 @@ pub const WASM_STD_MODULES: [(String, String)] = [
     ("$std.ui.html", "ui/html/lib.nova"),
     ("$std.ui.backend", "ui/backend/wasm.nova"),
     ("$std.ui.router", "ui/router/lib.nova"),
+    ("$std.regex", "regex/lib.nova"),
     ("$std.rt", "rt/lib.nova"),
 ]
 
@@ -501,10 +503,11 @@ pub const IMPORTED_STD: [(String, String)] = [
     ("ui::html", "$std.ui.html"),
     ("ui::router", "$std.ui.router"),
     ("ui::ssr", "$std.ui.ssr"),
+    ("regex", "$std.regex"),
 ]
 
 /// The names no module of a program may take (`RESERVED_MODULE_NAMES`).
-pub const RESERVED_MODULE_NAMES: [String] = ["dom", "ui"]
+pub const RESERVED_MODULE_NAMES: [String] = ["dom", "ui", "regex"]
 
 /// The std modules whose names only std's modules see (`STD_INTERNAL`).
 pub const STD_INTERNAL: [String] = ["$std.rt", "$std.ui.backend"]

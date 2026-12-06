@@ -13,7 +13,7 @@ const WINDOWS_DEVICES: [&str; 22] = [
 /// would read as std's: `nova_resolver::RESERVED_MODULE_NAMES` (spec
 /// `docs/superpowers/specs/2026-10-16-phase-4-2-std-dom-and-the-shim-design.md`
 /// §3.2).
-pub const STD_MODULE_NAMES: [&str; 2] = ["dom", "ui"];
+pub const STD_MODULE_NAMES: [&str; 3] = ["dom", "ui", "regex"];
 
 /// Check a package name: ASCII letters, digits, `-` and `_`, starting with
 /// a letter, at most 64 characters, not a Windows device name, and not the

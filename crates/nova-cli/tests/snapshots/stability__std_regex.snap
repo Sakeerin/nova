@@ -1,0 +1,13 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::regex"
+---
+pub record Regex
+  (private fields)
+  impl Regex
+    pub fn as_str(self) -> String
+    pub fn escape(text: String) -> String
+    pub fn new(pattern: String) -> Result<Regex, RegexError>
+pub record RegexError
+  pub message: String
+  pub at: Int

@@ -1,0 +1,7 @@
+// `std/regex`'s names, which a module sees through `import regex` alone
+// (6.4 §3.1): every public name.
+import regex
+
+fn compile(p: String) -> Result<Regex, RegexError> { Regex::new(p) }
+
+fn main() {}

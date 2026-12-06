@@ -1,0 +1,9 @@
+// `import regex::{Regex}` binds `Regex` alone: `RegexError` is unseen
+// (6.4 §3.1).
+import regex::{Regex}
+
+fn compiled(r: Regex) -> String { r.as_str() }
+
+fn refused(e: RegexError) -> Int { e.at }
+
+fn main() {}

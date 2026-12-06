@@ -2821,8 +2821,9 @@ fn missing_names(target: CompileTarget) -> FxHashMap<String, &'static str> {
 
 /// The embedded standard-library modules, compiled as implicit modules and
 /// glob-imported into every user module, but for `std/ui`, `std/ui/html`,
-/// `std/ui/router` and `std/ui/ssr`, which a program imports, and `std/ui`'s
-/// backend, which only std sees (spec 4.3 §3, §7.3; 4.5 §3; 4.6 §8.4). Order is significant
+/// `std/ui/router`, `std/ui/ssr` and `std/regex`, which a program imports,
+/// and `std/ui`'s backend, which only std sees (spec 4.3 §3, §7.3; 4.5 §3;
+/// 4.6 §8.4; 6.4 §3.1). Order is significant
 /// only in that it fixes module indices; user modules always come first,
 /// then these in the order listed here — `std/core` stays first so its
 /// module index is unchanged from when it was the only embedded module.
@@ -2832,7 +2833,7 @@ fn missing_names(target: CompileTarget) -> FxHashMap<String, &'static str> {
 /// self-contained executable and `cargo package` keeps the files. Each name
 /// is `$std.*`, not a valid identifier, so it can never collide with a user
 /// module name or be named in an `import`.
-pub const STD_MODULES: [(&str, &str); 21] = [
+pub const STD_MODULES: [(&str, &str); 22] = [
     ("$std.core", nova_std::CORE),
     ("$std.bytes", nova_std::BYTES),
     ("$std.io", nova_std::IO),
@@ -2854,6 +2855,7 @@ pub const STD_MODULES: [(&str, &str); 21] = [
     ("$std.ui.backend", nova_std::UI_BACKEND_NATIVE),
     ("$std.ui.router", nova_std::UI_ROUTER),
     ("$std.ui.ssr", nova_std::UI_SSR),
+    ("$std.regex", nova_std::REGEX),
 ];
 
 /// What a program is compiled for (spec
@@ -2890,13 +2892,14 @@ impl CompileTarget {
 }
 
 /// The std modules a WASM build compiles (spec 4.0 §3.2, 4.1 §3.1, 4.2
-/// §3.2, 4.3 §3, 4.5 §3): the ten of [`STD_MODULES`] that need no operating
-/// system, in the same order, then `std/dom`, which only an `import`
-/// reaches, then `std/ui`'s four, with the backend's WASM source, then
-/// `std/rt`, the runtime written in Nova. Their names are those of
-/// [`STD_MODULES`], so `std/core` keeps its place first, and the same order
-/// gives a name the same winner in std's glob imports.
-pub const WASM_STD_MODULES: [(&str, &str); 16] = [
+/// §3.2, 4.3 §3, 4.5 §3, 6.4 §3.1): the ten of [`STD_MODULES`] that need no
+/// operating system, in the same order, then `std/dom`, which only an
+/// `import` reaches, then `std/ui`'s four, with the backend's WASM source,
+/// then `std/regex`, after them as in [`STD_MODULES`], then `std/rt`, the
+/// runtime written in Nova. Their names are those of [`STD_MODULES`], so
+/// `std/core` keeps its place first, and the same order gives a name the
+/// same winner in std's glob imports.
+pub const WASM_STD_MODULES: [(&str, &str); 17] = [
     ("$std.core", nova_std::CORE),
     ("$std.bytes", nova_std::BYTES),
     ("$std.collections", nova_std::COLLECTIONS),
@@ -2912,25 +2915,28 @@ pub const WASM_STD_MODULES: [(&str, &str); 16] = [
     ("$std.ui.html", nova_std::UI_HTML),
     ("$std.ui.backend", nova_std::UI_BACKEND_WASM),
     ("$std.ui.router", nova_std::UI_ROUTER),
+    ("$std.regex", nova_std::REGEX),
     ("$std.rt", nova_std::RT),
 ];
 
 /// The std modules a program imports by name instead of finding in its
 /// prelude, by the name an `import` writes, and the module's own name
 /// (spec `docs/superpowers/specs/2026-10-16-phase-4-2-std-dom-and-the-shim-design.md`
-/// §3.2; 4.5 §3). `dom` is WASM's alone and `ui::ssr` native's alone (4.6
-/// §8.4): on the other target the import is E0092.
-pub const IMPORTED_STD: [(&str, &str); 5] = [
+/// §3.2; 4.5 §3; 6.4 §3.1). `dom` is WASM's alone and `ui::ssr` native's
+/// alone (4.6 §8.4): on the other target the import is E0092.
+pub const IMPORTED_STD: [(&str, &str); 6] = [
     ("dom", "$std.dom"),
     ("ui", "$std.ui"),
     ("ui::html", "$std.ui.html"),
     ("ui::router", "$std.ui.router"),
     ("ui::ssr", "$std.ui.ssr"),
+    ("regex", "$std.regex"),
 ];
 
 /// The names a project's module or a dependency may not take: those of
-/// std's imported modules, with 4.3's `ui` (spec 4.2 §3.2).
-pub const RESERVED_MODULE_NAMES: [&str; 2] = ["dom", "ui"];
+/// std's imported modules, with 4.3's `ui` and 6.4's `regex` (spec 4.2
+/// §3.2; 6.4 §3.1).
+pub const RESERVED_MODULE_NAMES: [&str; 3] = ["dom", "ui", "regex"];
 
 /// The std modules whose public names only std's other modules see:
 /// `std/rt`, the runtime, whose functions `std/dom` calls (spec 4.2 §5),
@@ -4690,9 +4696,10 @@ mod tests {
     }
 
     /// A WASM build compiles its own std (spec 4.0 §3.2, 4.1 §3.1, 4.2
-    /// §3.2, 4.3 §3, 4.5 §3): ten of the native modules, in native's order,
-    /// then `std/dom`, `std/ui`'s four and `std/rt`, after the user's. A
-    /// native build has neither `std/dom` nor `std/rt`.
+    /// §3.2, 4.3 §3, 4.5 §3, 6.4 §3.1): ten of the native modules, in
+    /// native's order, then `std/dom`, `std/ui`'s four, `std/regex` and
+    /// `std/rt`, after the user's. A native build has neither `std/dom` nor
+    /// `std/rt`.
     #[test]
     fn a_wasm_build_compiles_wasms_std_modules() {
         let wasm = resolve_for(CompileTarget::Wasm, "fn main() { }\n");
@@ -4718,6 +4725,7 @@ mod tests {
                 "$std.ui.html",
                 "$std.ui.backend",
                 "$std.ui.router",
+                "$std.regex",
                 "$std.rt"
             ]
         );
@@ -4824,6 +4832,35 @@ mod tests {
                 .definitions
                 .resolve_type(ModuleId(0), "Signal")
                 .is_some());
+        }
+    }
+
+    /// `std/regex` globs into no module: a program sees its names through
+    /// `import regex` alone, on either target, and `import regex::{Regex}`
+    /// binds the names it lists (spec 6.4 §3.1).
+    #[test]
+    fn regex_is_seen_only_through_an_import() {
+        for target in [CompileTarget::Native, CompileTarget::Wasm] {
+            let bare = resolve_for(target, "fn main() { }\n");
+            assert!(bare.diagnostics.is_empty(), "{:?}", bare.diagnostics);
+            for name in ["Regex", "RegexError"] {
+                assert!(bare.definitions.resolve_type(ModuleId(0), name).is_none());
+            }
+            let listed = resolve_for(target, "import regex::{Regex}\nfn main() { }\n");
+            assert!(listed.diagnostics.is_empty(), "{:?}", listed.diagnostics);
+            assert!(listed
+                .definitions
+                .resolve_type(ModuleId(0), "Regex")
+                .is_some());
+            assert!(listed
+                .definitions
+                .resolve_type(ModuleId(0), "RegexError")
+                .is_none());
+            let all = resolve_for(target, "import regex\nfn main() { }\n");
+            assert!(all.diagnostics.is_empty(), "{:?}", all.diagnostics);
+            for name in ["Regex", "RegexError"] {
+                assert!(all.definitions.resolve_type(ModuleId(0), name).is_some());
+            }
         }
     }
 

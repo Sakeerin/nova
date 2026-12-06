@@ -957,7 +957,7 @@ mod tests {
         let full = dump_std(CompileTarget::Native, false, &std_labels, &alone);
         assert_eq!(full, std.clone() + "(Diagnostics)\n");
         assert!(
-            std.starts_with("(Std target=native modules=21 "),
+            std.starts_with("(Std target=native modules=22 "),
             "{}",
             &std[..80]
         );
@@ -995,11 +995,11 @@ mod tests {
         let full = dump_std(CompileTarget::Native, true, &labels, &alone);
         assert_eq!(full, std.clone() + "(Diagnostics)\n");
         assert!(
-            std.starts_with("(Std target=native mode=test modules=22 "),
+            std.starts_with("(Std target=native mode=test modules=23 "),
             "{}",
             &std[..80]
         );
-        assert!(std.contains("\n  (Module 21 \"$std.test\" package=None)"));
+        assert!(std.contains("\n  (Module 22 \"$std.test\" package=None)"));
         assert!(!std.contains(" u"), "std's part names a user definition");
     }
 

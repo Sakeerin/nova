@@ -1,0 +1,1033 @@
+//! Regular expressions: a pattern checked once by `Regex::new`, then matched
+//! against any number of texts.
+//!
+//! A program imports this module, as it imports `ui`. `import
+//! regex::{Regex}` binds the names it lists, and is the form to prefer: a
+//! module that writes `import regex` binds every public name, `Regex` and
+//! `RegexError`, and stops building, with E0002, if it has an item or
+//! another import of one of those names, or of a name a later release adds.
+//! The name `regex` is std's, so no module or dependency of a project may
+//! take it.
+//!
+//! The syntax is a subset of Perl's as Rust's `regex` crate reads it,
+//! described in full in `nova-spec/20-STDLIB.md` §20: literals and escapes,
+//! `.`, classes such as `[a-z]` and `[^,]`, the ASCII classes `\d`, `\w`
+//! and `\s`, the anchors `^`, `$`, `\A`, `\z`, `\b` and `\B`, the
+//! quantifiers `*`, `+`, `?` and `{n,m}`, greedy or lazy, groups that
+//! capture, by number or by name, and the flags `i`, `m` and `s`. What it
+//! leaves out, such as backreferences and look-around, is an error that
+//! names it. Write a pattern in a raw string, `r"\d+"`, which keeps each
+//! `\` as written: a normal string knows no `\d`, and reads `${` as the
+//! start of an interpolation.
+//!
+//! Groups nest at most 128 deep, and a count such as `{1000}` is at most
+//! 1,000. Every index, such as an error's `at`, counts characters, not
+//! bytes.
+//!
+//! ```
+//! import regex
+//!
+//! // A date, its parts named. A raw string keeps each `\` as written.
+//! let re = Regex::new(r"(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})").unwrap()
+//! assert_eq(re.as_str(), r"(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})")
+//!
+//! // A pattern Regex::new refuses: what is wrong, and where.
+//! match Regex::new(r"(\d+") {
+//!     Ok(_) => panic("an unclosed group is an error")
+//!     Err(e) => assert_eq(e.at, 0)
+//! }
+//! ```
+
+// Nova standard library -- regular expressions (spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md).
+//
+// `Regex::new` reads a pattern's characters by recursive descent (§3.6),
+// its failure carried in a field with the first one winning, as
+// `std/json`'s parser does, so that a problem found while reading is never
+// replaced by a symptom of it. The words of each error and the character
+// its `at` names are §3.2's table: Rust's words for the mistakes the two
+// share, Nova's own for the forms it leaves out. The words are outside the
+// stability promise; `tests/runtime/regex_errors.stdout` holds them.
+//
+// Flags are resolved as the parser reads: each character, class, `.` and
+// assertion is stored with the flags in force, and a group puts back the
+// flags it began with at its `)`, so a `(?i)` holds to the end of its
+// group, across later `|` branches. A class is resolved to sorted, merged
+// ranges of scalar values, folded under `i`, then negated.
+
+/// A compiled pattern, checked once, then matched against any number of texts.
+pub record Regex { pattern: String, node: RxNode, groups: Int, names: [String] }
+
+/// The error `Regex::new` returns for a pattern it does not accept.
+pub record RegexError {
+    /// What is wrong, such as `unclosed group`; the words may change in any
+    /// release.
+    pub message: String,
+    /// Where in the pattern the problem was found, in characters from 0.
+    pub at: Int,
+}
+
+impl Regex {
+    /// Compiles `pattern`, or returns a `RegexError` saying what is wrong and where.
+    ///
+    /// `Regex::new` stops at the first problem: the error's `message` says
+    /// what it is, in words that may change in any release, and its `at`
+    /// is the index, in characters, of the character it is about, such as
+    /// the `(` of a group never closed.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"\d{4}-\d{2}").unwrap()
+    /// assert_eq(re.as_str(), r"\d{4}-\d{2}")
+    ///
+    /// // `at` counts characters: `é` is one.
+    /// match Regex::new("é(?=x)") {
+    ///     Ok(_) => panic("look-ahead is not supported")
+    ///     Err(e) => {
+    ///         assert_eq(e.message, "look-around, including look-ahead and look-behind, is not supported")
+    ///         assert_eq(e.at, 1)
+    ///     }
+    /// }
+    /// ```
+    pub fn new(pattern: String) -> Result<Regex, RegexError> {
+        let mut p = RxParser {
+            cs: pattern.chars(),
+            pos: 0,
+            err: None,
+            depth: 0,
+            names: Vec::new(),
+            set: Vec::new(),
+            fold: false,
+            multi: false,
+            dotall: false,
+        }
+        p.names.push("")
+        let node = p.parse_alt()
+        if !p.failed() && !p.at_end() { p.fail("unopened group", p.pos) }
+        match p.err {
+            Some(e) => Err(e)
+            None => Ok(
+                Regex {
+                    pattern: pattern,
+                    node: node,
+                    groups: p.names.len() - 1,
+                    names: p.names.to_array(),
+                },
+            )
+        }
+    }
+
+    /// `text` with every character a pattern gives a meaning escaped.
+    ///
+    /// Each of `\ . + * ? ( ) | [ ] { } ^ $ # & - ~` gets a `\` before it,
+    /// as Rust's `regex::escape` does, so the pattern matches `text` alone.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// assert_eq(Regex::escape("1+1=2?"), r"1\+1=2\?")
+    /// let re = Regex::new(Regex::escape("a.b (c)")).unwrap()
+    /// assert_eq(re.as_str(), r"a\.b \(c\)")
+    /// ```
+    pub fn escape(text: String) -> String {
+        let cs = text.chars()
+        let mut n = cs.len()
+        for c in cs { if is_meta(c) { n = n + 1 } }
+        let mut out = [' '; n]
+        let mut k = 0
+        for c in cs {
+            if is_meta(c) {
+                out[k] = '\\'
+                k = k + 1
+            }
+            out[k] = c
+            k = k + 1
+        }
+        string_from_chars(out)
+    }
+
+    /// The pattern this `Regex` was compiled from, as given.
+    pub fn as_str(self) -> String { self.pattern }
+}
+
+// The characters `escape` puts a `\` before: Rust's `is_meta_character`
+// (crate `regex-syntax/src/lib.rs:262-268`).
+fn is_meta(c: Char) -> Bool {
+    c == '\\'
+        || c == '.'
+        || c == '+'
+        || c == '*'
+        || c == '?'
+        || c == '('
+        || c == ')'
+        || c == '|'
+        || c == '['
+        || c == ']'
+        || c == '{'
+        || c == '}'
+        || c == '^'
+        || c == '$'
+        || c == '#'
+        || c == '&'
+        || c == '-'
+        || c == '~'
+}
+
+// A pattern's parse. Each node keeps the index of its first character, as
+// `at` counts it. The variant names are none of the prelude's, which every
+// module sees (`Array`, `Bool`, `Null`, `Number`, `Object` and `String`
+// among them).
+type RxNode =
+    // Nothing: an empty pattern, branch or group.
+    | RxEmpty(Int)
+    // A character: its scalar value, and whether its other case matches
+    // too, an ASCII letter's under `i` (R5).
+    | RxChar(Int, Int, Bool)
+    // `.`, and whether `s` was in force.
+    | RxAny(Int, Bool)
+    // A class: sorted, disjoint ranges of scalar values, each low then
+    // high, already folded and negated; empty, it matches nothing.
+    | RxClass(Int, [Int])
+    // An assertion, one of the `ASSERT_` kinds.
+    | RxAssert(Int, Int)
+    // A group: its capture index, 0 when it does not capture, and its
+    // inside.
+    | RxGroup(Int, Int, RxNode)
+    // A repetition: its operand, the least count, the most (-1 for no
+    // most), and whether it is greedy.
+    | RxRepeat(Int, RxNode, Int, Int, Bool)
+    // A concatenation of two or more nodes.
+    | RxCat(Int, [RxNode])
+    // An alternation of two or more branches, in order.
+    | RxAlt(Int, [RxNode])
+
+// The assertions. `^` and `$` without `m` are `\A` and `\z`.
+const ASSERT_TEXT_START: Int = 0
+
+const ASSERT_TEXT_END: Int = 1
+
+const ASSERT_LINE_START: Int = 2
+
+const ASSERT_LINE_END: Int = 3
+
+const ASSERT_WORD: Int = 4
+
+const ASSERT_NOT_WORD: Int = 5
+
+// The limits §3.6 declares: groups open at once, and a count's largest.
+const DEPTH_LIMIT: Int = 128
+
+const COUNT_LIMIT: Int = 1000
+
+// The last scalar value.
+const MAX_SCALAR: Int = 1114111
+
+// What an escape stands for: a character (`value`), a class (`ranges`) or
+// an assertion (`value`, its kind).
+record RxEsc { kind: Int, value: Int, ranges: [Int] }
+
+const ESC_CHAR: Int = 0
+
+const ESC_CLASS: Int = 1
+
+const ESC_ASSERT: Int = 2
+
+// The ASCII Perl classes (§3.2, R5), as Rust's crate defines them
+// (`regex-syntax/src/hir/translate.rs:1319-1345`): `\d`, `\w` and `\s`.
+fn digit_ranges() -> [Int] { [48, 57] }
+
+fn word_ranges() -> [Int] { [48, 57, 65, 90, 95, 95, 97, 122] }
+
+fn space_ranges() -> [Int] { [9, 13, 32, 32] }
+
+// The parser's state. `names` holds a name per group, from group 0, the
+// whole match, "" for a group without one; `set` gathers a class's ranges
+// before they are merged. `fold`, `multi` and `dotall` are the flags `i`,
+// `m` and `s` in force.
+record RxParser {
+    cs: [Char],
+    pos: Int,
+    err: Option<RegexError>,
+    depth: Int,
+    names: Vec<String>,
+    set: Vec<Int>,
+    fold: Bool,
+    multi: Bool,
+    dotall: Bool,
+}
+
+impl RxParser {
+    // Record a failure at `at`, unless one is recorded already: the first
+    // problem found wins.
+    fn fail(mut self, message: String, at: Int) {
+        if self.err.is_none() { self.err = Some(RegexError { message: message, at: at }) }
+    }
+
+    fn failed(self) -> Bool { self.err.is_some() }
+
+    fn at_end(self) -> Bool { self.pos >= self.cs.len() }
+
+    // The character at the cursor, or `'\0'` past the end; a NUL in the
+    // pattern reads the same, so a caller that must tell them apart asks
+    // `at_end`.
+    fn peek(self) -> Char { self.peek_at(0) }
+
+    // The character `k` past the cursor, or `'\0'` past the end.
+    fn peek_at(self, k: Int) -> Char {
+        if self.pos + k >= self.cs.len() { '\0' } else { self.cs[self.pos + k] }
+    }
+
+    fn bump(mut self) { if !self.at_end() { self.pos = self.pos + 1 } }
+
+    // Branches split by `|`, up to a `)` or the end.
+    fn parse_alt(mut self) -> RxNode {
+        let start = self.pos
+        let first = self.parse_concat()
+        if self.failed() || self.at_end() || self.peek() != '|' { return first }
+        let mut branches = Vec::new()
+        branches.push(first)
+        while !self.failed() && !self.at_end() && self.peek() == '|' {
+            self.bump()
+            branches.push(self.parse_concat())
+        }
+        RxAlt(start, branches.to_array())
+    }
+
+    // Pieces up to a `|`, a `)` or the end. `last` says whether a
+    // quantifier may follow: after an atom, not at the start or after a
+    // flag group.
+    fn parse_concat(mut self) -> RxNode {
+        let start = self.pos
+        let mut items = Vec::new()
+        let mut last = false
+        while !self.failed() && !self.at_end() && self.peek() != '|' && self.peek() != ')' {
+            let c = self.peek()
+            if c == '*' || c == '+' || c == '?' || c == '{' {
+                if last {
+                    match items.pop() {
+                        Some(operand) => items.push(self.parse_quantifier(operand))
+                        None => self.fail("repetition operator missing expression", self.pos)
+                    }
+                } else {
+                    self.fail("repetition operator missing expression", self.pos)
+                }
+            } else if c == '(' {
+                match self.parse_group() {
+                    Some(group) => {
+                        items.push(group)
+                        last = true
+                    }
+                    None => last = false
+                }
+            } else {
+                items.push(self.parse_atom())
+                last = true
+            }
+        }
+        if items.len() == 0 { return RxEmpty(start) }
+        if items.len() == 1 { return items.at(0) }
+        RxCat(start, items.to_array())
+    }
+
+    // A quantifier at the cursor, on `operand`. After it and its lazy `?`,
+    // a `+` after a greedy one is the possessive form, and any other
+    // quantifier the stacked one: both errors (§3.2).
+    fn parse_quantifier(mut self, operand: RxNode) -> RxNode {
+        let c = self.peek()
+        let mut min = 0
+        let mut max = -1
+        if c == '{' {
+            let open = self.pos
+            self.bump()
+            min = self.parse_count(open)
+            if self.failed() { return operand }
+            if self.at_end() {
+                self.fail("unclosed counted repetition", open)
+                return operand
+            }
+            if self.peek() == '}' {
+                max = min
+            } else if self.peek() == ',' {
+                self.bump()
+                if self.at_end() {
+                    self.fail("unclosed counted repetition", open)
+                    return operand
+                }
+                if self.peek() != '}' {
+                    max = self.parse_count(open)
+                    if self.failed() { return operand }
+                    if self.at_end() || self.peek() != '}' {
+                        self.fail("unclosed counted repetition", open)
+                        return operand
+                    }
+                }
+            } else {
+                self.fail("unclosed counted repetition", open)
+                return operand
+            }
+            self.bump()
+            if max >= 0 && min > max {
+                self.fail("invalid repetition count range, the start must be <= the end", open)
+                return operand
+            }
+        } else {
+            if c == '+' { min = 1 }
+            if c == '?' { max = 1 }
+            self.bump()
+        }
+        let mut greedy = true
+        if !self.at_end() && self.peek() == '?' {
+            greedy = false
+            self.bump()
+        }
+        if !self.at_end() {
+            let next = self.peek()
+            if next == '+' && greedy {
+                self.fail("possessive quantifiers are not supported", self.pos)
+            } else if next == '*' || next == '+' || next == '?' || next == '{' {
+                self.fail("a quantifier cannot follow another quantifier", self.pos)
+            }
+        }
+        RxRepeat(node_at(operand), operand, min, max, greedy)
+    }
+
+    // A count of a `{...}` opened at `open`: decimal digits, no spaces, at
+    // most 1,000. The value stops growing past the limit, so no `Int`
+    // overflows however many digits there are.
+    fn parse_count(mut self, open: Int) -> Int {
+        if self.at_end() {
+            self.fail("unclosed counted repetition", open)
+            return 0
+        }
+        if !is_digit(self.peek()) {
+            self.fail("repetition quantifier expects a valid decimal", self.pos)
+            return 0
+        }
+        let first = self.pos
+        let mut n = 0
+        while !self.at_end() && is_digit(self.peek()) {
+            if n <= COUNT_LIMIT { n = n * 10 + char_to_int(self.peek()) - 48 }
+            self.bump()
+        }
+        if n > COUNT_LIMIT {
+            self.fail("repetition count too large: the limit is 1,000", first)
+            return 0
+        }
+        n
+    }
+
+    // A literal, `.`, `^`, `$`, a class or an escape at the cursor.
+    fn parse_atom(mut self) -> RxNode {
+        let at = self.pos
+        let c = self.peek()
+        if c == '[' { return self.parse_class() }
+        if c == '\\' {
+            let e = self.parse_escape(false)
+            if e.kind == ESC_CLASS { return RxClass(at, e.ranges) }
+            if e.kind == ESC_ASSERT { return RxAssert(at, e.value) }
+            return RxChar(at, e.value, self.fold && is_cased(e.value))
+        }
+        self.bump()
+        if c == '.' { return RxAny(at, self.dotall) }
+        if c == '^' {
+            if self.multi { return RxAssert(at, ASSERT_LINE_START) }
+            return RxAssert(at, ASSERT_TEXT_START)
+        }
+        if c == '$' {
+            if self.multi { return RxAssert(at, ASSERT_LINE_END) }
+            return RxAssert(at, ASSERT_TEXT_END)
+        }
+        RxChar(at, char_to_int(c), self.fold && is_cased(char_to_int(c)))
+    }
+
+    // An escape at the cursor, `\`, in a class or not. Every failure is at
+    // the `\` but a bad hexadecimal digit's, at the digit.
+    fn parse_escape(mut self, in_class: Bool) -> RxEsc {
+        let at = self.pos
+        let none = RxEsc { kind: ESC_CHAR, value: 0, ranges: [] }
+        self.bump()
+        if self.at_end() {
+            self.fail("incomplete escape sequence, reached end of pattern prematurely", at)
+            return none
+        }
+        let c = self.peek()
+        self.bump()
+        if c == 'd' { return RxEsc { kind: ESC_CLASS, value: 0, ranges: digit_ranges() } }
+        if c == 'D' {
+            return RxEsc { kind: ESC_CLASS, value: 0, ranges: negate_ranges(digit_ranges()) }
+        }
+        if c == 'w' { return RxEsc { kind: ESC_CLASS, value: 0, ranges: word_ranges() } }
+        if c == 'W' {
+            return RxEsc { kind: ESC_CLASS, value: 0, ranges: negate_ranges(word_ranges()) }
+        }
+        if c == 's' { return RxEsc { kind: ESC_CLASS, value: 0, ranges: space_ranges() } }
+        if c == 'S' {
+            return RxEsc { kind: ESC_CLASS, value: 0, ranges: negate_ranges(space_ranges()) }
+        }
+        if c == 'a' { return RxEsc { kind: ESC_CHAR, value: 7, ranges: [] } }
+        if c == 'f' { return RxEsc { kind: ESC_CHAR, value: 12, ranges: [] } }
+        if c == 't' { return RxEsc { kind: ESC_CHAR, value: 9, ranges: [] } }
+        if c == 'n' { return RxEsc { kind: ESC_CHAR, value: 10, ranges: [] } }
+        if c == 'r' { return RxEsc { kind: ESC_CHAR, value: 13, ranges: [] } }
+        if c == 'v' { return RxEsc { kind: ESC_CHAR, value: 11, ranges: [] } }
+        if c == 'x' { return RxEsc { kind: ESC_CHAR, value: self.parse_hex(at), ranges: [] } }
+        if c == 'A' { return RxEsc { kind: ESC_ASSERT, value: ASSERT_TEXT_START, ranges: [] } }
+        if c == 'z' { return RxEsc { kind: ESC_ASSERT, value: ASSERT_TEXT_END, ranges: [] } }
+        if c == 'B' { return RxEsc { kind: ESC_ASSERT, value: ASSERT_NOT_WORD, ranges: [] } }
+        if c == 'b' {
+            // `\b{start}` and its kin are Rust's special word boundaries;
+            // `\b{5}` is `\b` repeated, as in Rust: a letter or `-` after
+            // the `{` tells them apart (crate `regex-syntax/src/ast/parse.rs`,
+            // `maybe_parse_special_word_boundary`).
+            if !in_class
+                && !self.at_end()
+                && self.peek() == '{'
+                && is_word_boundary_name(self.peek_at(1)) {
+                self.fail("special word boundaries are not supported", at)
+                return none
+            }
+            return RxEsc { kind: ESC_ASSERT, value: ASSERT_WORD, ranges: [] }
+        }
+        if is_digit(c) || c == 'k' || c == 'g' {
+            self.fail("backreferences are not supported", at)
+            return none
+        }
+        if c == 'p' || c == 'P' {
+            self.fail("Unicode classes are not supported", at)
+            return none
+        }
+        // A `\` before ASCII punctuation, a space or a control character
+        // stands for it; before `<` or `>`, which Rust reads as word
+        // boundaries, a letter or a digit, it is an error, so that a new
+        // escape can come later.
+        let n = char_to_int(c)
+        if n < 128 && !is_ascii_alnum(c) && c != '<' && c != '>' {
+            return RxEsc { kind: ESC_CHAR, value: n, ranges: [] }
+        }
+        self.fail("unrecognized escape sequence", at)
+        none
+    }
+
+    // The value of `\x7F` or `\x{...}` after the `x`, the `\` at `at`. The
+    // value stops growing past the last scalar value, so no `Int`
+    // overflows.
+    fn parse_hex(mut self, at: Int) -> Int {
+        if self.at_end() {
+            self.fail("incomplete escape sequence, reached end of pattern prematurely", at)
+            return 0
+        }
+        if self.peek() == '{' {
+            let brace = self.pos
+            self.bump()
+            let mut v = 0
+            let mut digits = 0
+            while self.at_end() || self.peek() != '}' {
+                if self.at_end() {
+                    self.fail("incomplete escape sequence, reached end of pattern prematurely", at)
+                    return 0
+                }
+                let h = hex_value(self.peek())
+                if h < 0 {
+                    self.fail("invalid hexadecimal digit", self.pos)
+                    return 0
+                }
+                if v <= MAX_SCALAR { v = v * 16 + h }
+                digits = digits + 1
+                self.bump()
+            }
+            self.bump()
+            if digits == 0 {
+                self.fail("hexadecimal literal empty", brace)
+                return 0
+            }
+            if v > MAX_SCALAR || (v >= 55296 && v <= 57343) {
+                self.fail("hexadecimal literal is not a Unicode scalar value", at)
+                return 0
+            }
+            return v
+        }
+        let mut v = 0
+        let mut k = 0
+        while k < 2 {
+            if self.at_end() {
+                self.fail("incomplete escape sequence, reached end of pattern prematurely", at)
+                return 0
+            }
+            let h = hex_value(self.peek())
+            if h < 0 {
+                self.fail("invalid hexadecimal digit", self.pos)
+                return 0
+            }
+            v = v * 16 + h
+            self.bump()
+            k = k + 1
+        }
+        v
+    }
+
+    // A class at the cursor, `[`. After the `[` and an optional `^`, any
+    // number of `-` are literal, and if none was, a first `]` is too
+    // (Rust's rules, crate `regex-syntax/src/ast/parse.rs:1877-2100`); a
+    // `[`, and `&&`, `--` and `~~`, which Rust reads as a nested class and
+    // set operations, are errors.
+    fn parse_class(mut self) -> RxNode {
+        let open = self.pos
+        self.bump()
+        self.set = Vec::new()
+        let mut negated = false
+        if !self.at_end() && self.peek() == '^' {
+            negated = true
+            self.bump()
+        }
+        let mut lead = false
+        while !self.at_end() && self.peek() == '-' {
+            self.add_range(45, 45)
+            lead = true
+            self.bump()
+        }
+        if !lead && !self.at_end() && self.peek() == ']' {
+            self.add_range(93, 93)
+            self.bump()
+        }
+        let mut open_class = true
+        while open_class && !self.failed() {
+            if self.at_end() {
+                self.fail("unclosed character class", open)
+            } else {
+                let c = self.peek()
+                if c == ']' {
+                    self.bump()
+                    open_class = false
+                } else if c == '[' {
+                    self.fail_inner_class()
+                } else if (c == '&' || c == '-' || c == '~') && self.peek_at(1) == c {
+                    self.fail("class set operations (&&, --, ~~) are not supported", self.pos)
+                } else {
+                    self.parse_class_item()
+                }
+            }
+        }
+        if self.failed() { return RxEmpty(open) }
+        let mut ranges = merge_ranges(self.set.to_array())
+        if self.fold { ranges = fold_ranges(ranges) }
+        if negated { ranges = negate_ranges(ranges) }
+        RxClass(open, ranges)
+    }
+
+    fn add_range(mut self, lo: Int, hi: Int) {
+        self.set.push(lo)
+        self.set.push(hi)
+    }
+
+    // A `[` inside a class, at the cursor: `[:alpha:]` and its kind are
+    // POSIX classes, any other a nested class.
+    fn fail_inner_class(mut self) {
+        let mut k = 1
+        let mut posix = false
+        if self.peek_at(k) == ':' {
+            k = k + 1
+            if self.peek_at(k) == '^' { k = k + 1 }
+            let letters = k
+            while is_ascii_letter(self.peek_at(k)) { k = k + 1 }
+            posix = k > letters && self.peek_at(k) == ':' && self.peek_at(k + 1) == ']'
+        }
+        if posix {
+            self.fail("POSIX classes such as [:alpha:] are not supported", self.pos)
+        } else {
+            self.fail("nested classes are not supported; escape the [ as \\[", self.pos)
+        }
+    }
+
+    // A member of a class, or a range: a `-` after a member makes a range
+    // when the next character is neither `]` nor `-`. A range's ends must be
+    // single characters, the first not after the second.
+    fn parse_class_item(mut self) {
+        let start = self.pos
+        let first = self.parse_class_member()
+        if self.failed() { return }
+        let range = !self.at_end()
+            && self.peek() == '-'
+            && self.pos + 1 < self.cs.len()
+            && self.peek_at(1) != ']'
+            && self.peek_at(1) != '-'
+        if range {
+            self.bump()
+            let end = self.pos
+            let second = self.parse_class_member()
+            if self.failed() { return }
+            if first.kind != ESC_CHAR {
+                self.fail("invalid range boundary, must be a literal", start)
+                return
+            }
+            if second.kind != ESC_CHAR {
+                self.fail("invalid range boundary, must be a literal", end)
+                return
+            }
+            if first.value > second.value {
+                self.fail("invalid character class range, the start must be <= the end", start)
+                return
+            }
+            self.add_range(first.value, second.value)
+            return
+        }
+        if first.kind == ESC_ASSERT {
+            self.fail("invalid escape sequence found in character class", start)
+            return
+        }
+        if first.kind == ESC_CHAR {
+            self.add_range(first.value, first.value)
+            return
+        }
+        let mut i = 0
+        while i < first.ranges.len() {
+            self.add_range(first.ranges[i], first.ranges[i + 1])
+            i = i + 2
+        }
+    }
+
+    // One member at the cursor: an escape, or a character that is neither
+    // `[` (an error) nor `]` (which the caller has ruled out).
+    fn parse_class_member(mut self) -> RxEsc {
+        let c = self.peek()
+        if c == '\\' { return self.parse_escape(true) }
+        if c == '[' {
+            self.fail_inner_class()
+            return RxEsc { kind: ESC_CHAR, value: 0, ranges: [] }
+        }
+        self.bump()
+        RxEsc { kind: ESC_CHAR, value: char_to_int(c), ranges: [] }
+    }
+
+    // A group at the cursor, `(`: its node, or `None` for a flag group such
+    // as `(?i)`, which is no node, its flags holding to the end of the
+    // enclosing group. The forms left out are refused at the `(` (§3.2).
+    fn parse_group(mut self) -> Option<RxNode> {
+        let open = self.pos
+        if self.depth >= DEPTH_LIMIT {
+            self.fail("groups nest too deeply: the limit is 128", open)
+            return None
+        }
+        let fold = self.fold
+        let multi = self.multi
+        let dotall = self.dotall
+        let mut index = 0
+        self.bump()
+        if !self.at_end() && self.peek() == '?' {
+            self.bump()
+            if self.at_end() {
+                self.fail("unclosed group", open)
+                return None
+            }
+            let c = self.peek()
+            let c1 = self.peek_at(1)
+            if c == '=' || c == '!' || (c == '<' && (c1 == '=' || c1 == '!')) {
+                self.fail(
+                    "look-around, including look-ahead and look-behind, is not supported",
+                    open,
+                )
+                return None
+            }
+            if c == 'P' && c1 == '=' {
+                self.fail("backreferences are not supported", open)
+                return None
+            }
+            if c == '>' {
+                self.fail("atomic groups are not supported", open)
+                return None
+            }
+            // `(?R)` alone is PCRE's recursion; `R` among other flags is an
+            // unsupported flag.
+            if c == '&'
+                || is_digit(c)
+                || ((c == '+' || c == '-') && is_digit(c1))
+                || (c == 'R' && c1 == ')')
+                || (c == 'P' && c1 == '>') {
+                self.fail("recursion is not supported", open)
+                return None
+            }
+            if c == '(' {
+                self.fail("conditionals are not supported", open)
+                return None
+            }
+            if c == '#' {
+                self.fail("comments (?#...) are not supported", open)
+                return None
+            }
+            if c == ')' {
+                self.fail("empty flag group", open)
+                return None
+            }
+            if c == '<' {
+                index = self.parse_name()
+            } else if c == 'P' && c1 == '<' {
+                self.bump()
+                index = self.parse_name()
+            } else {
+                let set_only = self.parse_flags(open)
+                if self.failed() { return None }
+                self.bump()
+                if set_only { return None }
+            }
+            if self.failed() { return None }
+        } else {
+            index = self.names.len()
+            self.names.push("")
+        }
+        self.depth = self.depth + 1
+        let inside = self.parse_alt()
+        self.depth = self.depth - 1
+        if self.failed() { return None }
+        if self.at_end() {
+            self.fail("unclosed group", open)
+            return None
+        }
+        self.bump()
+        self.fold = fold
+        self.multi = multi
+        self.dotall = dotall
+        Some(RxGroup(open, index, inside))
+    }
+
+    // Flags at the cursor, up to the `)` or `:` that ends them, set or
+    // cleared as read: whether a `)` ended them. The `(` is at `open`.
+    fn parse_flags(mut self, open: Int) -> Bool {
+        let mut dash = -1
+        let mut dangling = false
+        let mut seen_i = false
+        let mut seen_m = false
+        let mut seen_s = false
+        while self.at_end() || (self.peek() != ':' && self.peek() != ')') {
+            if self.at_end() {
+                self.fail("unclosed group", open)
+                return false
+            }
+            let c = self.peek()
+            let on = dash < 0
+            if c == '-' {
+                if dash >= 0 {
+                    self.fail("flag negation operator repeated", self.pos)
+                    return false
+                }
+                dash = self.pos
+                dangling = true
+            } else if c == 'i' || c == 'm' || c == 's' {
+                if (c == 'i' && seen_i) || (c == 'm' && seen_m) || (c == 's' && seen_s) {
+                    self.fail("duplicate flag", self.pos)
+                    return false
+                }
+                if c == 'i' {
+                    seen_i = true
+                    self.fold = on
+                }
+                if c == 'm' {
+                    seen_m = true
+                    self.multi = on
+                }
+                if c == 's' {
+                    seen_s = true
+                    self.dotall = on
+                }
+                dangling = false
+            } else if c == 'x' {
+                self.fail("verbose mode (?x) is not supported", self.pos)
+                return false
+            } else if c == 'U' || c == 'u' || c == 'R' {
+                self.fail("the flag ${c} is not supported; the flags are i, m and s", self.pos)
+                return false
+            } else {
+                self.fail("unrecognized flag", self.pos)
+                return false
+            }
+            self.bump()
+        }
+        if dangling {
+            self.fail("dangling flag negation operator", dash)
+            return false
+        }
+        self.peek() == ')'
+    }
+
+    // A group's name at the cursor, `<`, up to its `>`: the group's index,
+    // the name kept. A name is ASCII: a letter or `_`, then letters,
+    // digits and `_`, each name once.
+    fn parse_name(mut self) -> Int {
+        let lt = self.pos
+        self.bump()
+        let start = self.pos
+        while self.at_end() || self.peek() != '>' {
+            if self.at_end() {
+                self.fail("unclosed capture group name", lt)
+                return 0
+            }
+            let c = self.peek()
+            if !(is_ascii_letter(c) || c == '_' || (self.pos > start && is_digit(c))) {
+                self.fail("invalid capture group character", self.pos)
+                return 0
+            }
+            self.bump()
+        }
+        if self.pos == start {
+            self.fail("empty capture group name", self.pos)
+            return 0
+        }
+        let name = string_from_chars(self.cs.slice(start, self.pos))
+        for other in self.names.iter() {
+            if other == name {
+                self.fail("duplicate capture group name", start)
+                return 0
+            }
+        }
+        self.bump()
+        let index = self.names.len()
+        self.names.push(name)
+        index
+    }
+}
+
+// Where `n` starts in the pattern.
+fn node_at(n: RxNode) -> Int {
+    match n {
+        RxEmpty(at) => at
+        RxChar(at, _, _) => at
+        RxAny(at, _) => at
+        RxClass(at, _) => at
+        RxAssert(at, _) => at
+        RxGroup(at, _, _) => at
+        RxRepeat(at, _, _, _, _) => at
+        RxCat(at, _) => at
+        RxAlt(at, _) => at
+    }
+}
+
+fn is_digit(c: Char) -> Bool { c >= '0' && c <= '9' }
+
+fn is_ascii_letter(c: Char) -> Bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+fn is_ascii_alnum(c: Char) -> Bool { is_digit(c) || is_ascii_letter(c) }
+
+// Whether the scalar value `v` is an ASCII letter, which `(?i)` folds.
+fn is_cased(v: Int) -> Bool { (v >= 65 && v <= 90) || (v >= 97 && v <= 122) }
+
+// A character that may follow `\b{` in a special word boundary's name.
+fn is_word_boundary_name(c: Char) -> Bool { is_ascii_letter(c) || c == '-' }
+
+// One hexadecimal digit's value, or -1.
+fn hex_value(c: Char) -> Int {
+    if c >= '0' && c <= '9' { return char_to_int(c) - 48 }
+    if c >= 'a' && c <= 'f' { return char_to_int(c) - 87 }
+    if c >= 'A' && c <= 'F' { return char_to_int(c) - 55 }
+    return -1
+}
+
+// `pairs`, each a low then a high, sorted by their lows and merged where
+// they overlap or touch. A bottom-up merge sort orders them, so a class of
+// many members costs n log n.
+fn merge_ranges(pairs: [Int]) -> [Int] {
+    let n = pairs.len() / 2
+    if n == 0 { return [] }
+    let mut order = [0; n]
+    for i in 0..n { order[i] = i }
+    let mut spare = [0; n]
+    let mut width = 1
+    while width < n {
+        let mut lo = 0
+        while lo < n {
+            let mid = smaller(lo + width, n)
+            let hi = smaller(lo + 2 * width, n)
+            let mut a = lo
+            let mut b = mid
+            let mut k = lo
+            while k < hi {
+                let take_a = if a >= mid {
+                    false
+                } else if b >= hi {
+                    true
+                } else {
+                    pairs[2 * order[a]] <= pairs[2 * order[b]]
+                }
+                if take_a {
+                    spare[k] = order[a]
+                    a = a + 1
+                } else {
+                    spare[k] = order[b]
+                    b = b + 1
+                }
+                k = k + 1
+            }
+            lo = hi
+        }
+        for i in 0..n { order[i] = spare[i] }
+        width = width * 2
+    }
+    let mut out = Vec::new()
+    let mut low = pairs[2 * order[0]]
+    let mut high = pairs[2 * order[0] + 1]
+    for j in 1..n {
+        let l = pairs[2 * order[j]]
+        let h = pairs[2 * order[j] + 1]
+        if l <= high + 1 {
+            if h > high { high = h }
+        } else {
+            out.push(low)
+            out.push(high)
+            low = l
+            high = h
+        }
+    }
+    out.push(low)
+    out.push(high)
+    out.to_array()
+}
+
+// `ranges` with each ASCII letter's other case added: `(?i)`, ASCII only
+// (R5).
+fn fold_ranges(ranges: [Int]) -> [Int] {
+    let mut out = Vec::new()
+    let mut i = 0
+    while i < ranges.len() {
+        let lo = ranges[i]
+        let hi = ranges[i + 1]
+        out.push(lo)
+        out.push(hi)
+        let upper_lo = larger(lo, 65)
+        let upper_hi = smaller(hi, 90)
+        if upper_lo <= upper_hi {
+            out.push(upper_lo + 32)
+            out.push(upper_hi + 32)
+        }
+        let lower_lo = larger(lo, 97)
+        let lower_hi = smaller(hi, 122)
+        if lower_lo <= lower_hi {
+            out.push(lower_lo - 32)
+            out.push(lower_hi - 32)
+        }
+        i = i + 2
+    }
+    merge_ranges(out.to_array())
+}
+
+// Every value from 0 to the last scalar value outside `ranges`, which are
+// sorted and disjoint.
+fn negate_ranges(ranges: [Int]) -> [Int] {
+    let mut out = Vec::new()
+    let mut next = 0
+    let mut i = 0
+    while i < ranges.len() {
+        if ranges[i] > next {
+            out.push(next)
+            out.push(ranges[i] - 1)
+        }
+        next = ranges[i + 1] + 1
+        i = i + 2
+    }
+    if next <= MAX_SCALAR {
+        out.push(next)
+        out.push(MAX_SCALAR)
+    }
+    out.to_array()
+}
+
+fn smaller(a: Int, b: Int) -> Int { if a < b { a } else { b } }
+
+fn larger(a: Int, b: Int) -> Int { if a > b { a } else { b } }

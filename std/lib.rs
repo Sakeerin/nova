@@ -2,7 +2,7 @@
 //! build time so the compiler stays one self-contained executable.
 //!
 //! Every `include_str!` path stays inside this package, so `cargo package`
-//! carries all 25 files, and its verification step builds the packaged copy
+//! carries all 26 files, and its verification step builds the packaged copy
 //! on its own (spec
 //! `docs/superpowers/specs/2026-10-07-phase-3-0-foundations-design.md` §3).
 //! `nova-resolver` gives each module its `$std.*` name and its place.
@@ -37,6 +37,8 @@ pub const LOG: &str = include_str!("log/lib.nova");
 pub const NET: &str = include_str!("net/lib.nova");
 /// `std/process/lib.nova`.
 pub const PROCESS: &str = include_str!("process/lib.nova");
+/// `std/regex/lib.nova`: regular expressions, which a program imports.
+pub const REGEX: &str = include_str!("regex/lib.nova");
 /// `std/strings/lib.nova`.
 pub const STRINGS: &str = include_str!("strings/lib.nova");
 /// `std/sync/lib.nova`.
@@ -75,7 +77,7 @@ pub const RT: &str = include_str!("rt/lib.nova");
 
 /// Every documented module, by its directory under `std/`: all but
 /// [`RT`], [`DOM`] and `std/ui`'s backend.
-pub const ALL: [(&str, &str); 21] = [
+pub const ALL: [(&str, &str); 22] = [
     ("bytes", BYTES),
     ("collections", COLLECTIONS),
     ("core", CORE),
@@ -88,6 +90,7 @@ pub const ALL: [(&str, &str); 21] = [
     ("log", LOG),
     ("net", NET),
     ("process", PROCESS),
+    ("regex", REGEX),
     ("strings", STRINGS),
     ("sync", SYNC),
     ("task", TASK),
@@ -146,7 +149,7 @@ mod tests {
             )
             .collect();
         assert_eq!(embedded, on_disk);
-        assert_eq!(on_disk.len(), 25);
+        assert_eq!(on_disk.len(), 26);
     }
 
     /// Each entry carries its own file, not a neighbour's.

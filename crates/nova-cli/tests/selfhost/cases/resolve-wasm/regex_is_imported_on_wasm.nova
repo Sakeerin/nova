@@ -1,0 +1,6 @@
+// `std/regex` on WASM, through an import, as natively (6.4 §3.1).
+import regex::{Regex, RegexError}
+
+fn compile(p: String) -> Result<Regex, RegexError> { Regex::new(p) }
+
+fn main() {}
