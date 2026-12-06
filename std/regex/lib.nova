@@ -4,10 +4,10 @@
 //! A program imports this module, as it imports `ui`. `import
 //! regex::{Regex}` binds the names it lists, and is the form to prefer: a
 //! module that writes `import regex` binds every public name, `Regex`,
-//! `Match`, `Captures` and `RegexError`, and stops building, with E0002, if it has an
-//! item or another import of one of those names, or of a name a later
-//! release adds. The name `regex` is std's, so no module or dependency of a
-//! project may take it.
+//! `Match`, `Captures` and `RegexError`, and stops building, with E0002, if
+//! it has an item or another import of one of those names, or of a name a
+//! later release adds. The name `regex` is std's, so no module or
+//! dependency of a project may take it.
 //!
 //! The syntax is a subset of Perl's as Rust's `regex` crate reads it,
 //! described in full in `nova-spec/20-STDLIB.md` §20: literals and escapes,
@@ -18,7 +18,8 @@
 //! leaves out, such as backreferences and look-around, is an error that
 //! names it. Write a pattern in a raw string, `r"\d+"`, which keeps each
 //! `\` as written: a normal string knows no `\d`, and reads `${` as the
-//! start of an interpolation.
+//! start of an interpolation, so a replacement's braced forms, `${1}` and
+//! `${name}`, belong in a raw string too.
 //!
 //! `\d`, `\w`, `\s` and `\b` are ASCII, and `(?i)` folds the ASCII letters
 //! alone: `\w` does not match `é`. Of the matches that start leftmost,
@@ -39,9 +40,13 @@
 //! positions per group for each path it follows, so on a pattern with
 //! many groups it costs more than `find`, up to about 12 times at the
 //! largest programs. This is how the engine behaves, not a promise of any
-//! speed. Groups nest at most 128 deep, a count such as `{1000}` is at
-//! most 1,000, and a pattern compiles to at most 10,000 instructions: a
-//! pattern past a limit is an error that names it.
+//! speed. Each call allocates its working arrays once, about the program's
+//! size times the positions it keeps, and nothing for each character, the
+//! text walked by its bytes; in a synchronous `main` on WASM, which never
+//! collects, a loop of calls grows by that much each call. Groups nest at
+//! most 128 deep, a count such as `{1000}` is at most 1,000, and a pattern
+//! compiles to at most 10,000 instructions: a pattern past a limit is an
+//! error that names it.
 //!
 //! ```
 //! import regex
@@ -50,19 +55,35 @@
 //! let re = Regex::new(r"(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})").unwrap()
 //! let text = "from 2026-12-05 to 2027-01-31"
 //!
+//! assert(re.is_match(text), "a date")
 //! let first = re.find(text).unwrap()
 //! assert_eq(first.start(), 5) // counted in characters
+//! assert_eq(first.end(), 15)
 //! assert_eq(first.text(), "2026-12-05")
-//! assert(re.is_match(text), "a date")
-//! assert_eq(re.captures(text).unwrap().name("m").unwrap().text(), "12")
 //! assert_eq(re.find_all(text).len(), 2)
-//! assert_eq(re.split(text)[1], " to ")
+//!
+//! // The groups, by number and by name: group 0 is the whole match.
+//! let c = re.captures(text).unwrap()
+//! assert_eq(c.len(), 4)
+//! assert_eq(c.get(1).unwrap().text(), "2026")
+//! assert_eq(c.name("m").unwrap().text(), "12")
+//! assert_eq(re.captures_all(text)[1].name("y").unwrap().text(), "2027")
+//!
+//! // `${d}` names a group, so the replacement is a raw string too.
+//! assert_eq(re.replace(text, r"${d}/${m}/${y}"), "from 05/12/2026 to 2027-01-31")
 //! assert_eq(re.replace_all(text, r"${d}/${m}/${y}"), "from 05/12/2026 to 31/01/2027")
+//! assert_eq(re.split(text)[1], " to ")
+//!
+//! // A text matched as it is, its special characters escaped.
+//! assert_eq(Regex::new(Regex::escape("1+1")).unwrap().as_str(), r"1\+1")
 //!
 //! // A pattern Regex::new refuses: what is wrong, and where.
 //! match Regex::new(r"(\d+") {
 //!     Ok(_) => panic("an unclosed group is an error")
-//!     Err(e) => assert_eq(e.at, 0)
+//!     Err(e) => {
+//!         assert_eq(e.message, "unclosed group")
+//!         assert_eq(e.at, 0)
+//!     }
 //! }
 //! ```
 
