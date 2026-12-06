@@ -303,8 +303,12 @@ fn a_module_under_a_std_name_is_e0093() {
     write(
         &dir,
         &[
-            ("loose/main.nova", "import ui\nfn main() { hi() }\n"),
+            (
+                "loose/main.nova",
+                "import ui\nimport regex\nfn main() { hi() }\n",
+            ),
             ("loose/ui.nova", "pub fn hi() { println(\"hi\") }\n"),
+            ("loose/regex.nova", "pub fn find() { }\n"),
             (
                 "app/nova.toml",
                 "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2026\"\n",
@@ -314,11 +318,15 @@ fn a_module_under_a_std_name_is_e0093() {
         ],
     );
     let loose = nova_in(&dir.join("loose"), &["check", "main.nova"]).failure();
-    assert!(
-        stderr(&loose).contains("error[E0093]: `ui` is the name of a std module"),
-        "{}",
-        stderr(&loose)
-    );
+    for name in ["ui", "regex"] {
+        assert!(
+            stderr(&loose).contains(&format!(
+                "error[E0093]: `{name}` is the name of a std module"
+            )),
+            "{}",
+            stderr(&loose)
+        );
+    }
     for target in [&["check"][..], &["check", "--target", "wasm"][..]] {
         let app = nova_in(&dir.join("app"), target).failure();
         let err = stderr(&app);
@@ -2161,6 +2169,8 @@ mod gate {
         // Float `%` (6.3): the `env.float_rem` import, JS's `%`, which is
         // C's `fmod`.
         float_remainder,
+        // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
+        regex_errors,
     );
 
     /// The programs a test of their own in this module checks, by its name.

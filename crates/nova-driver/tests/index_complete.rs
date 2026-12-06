@@ -254,8 +254,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // `string_builder_million`; 172 after `parse_numbers` and `float_bits`;
     // 173 after `ordered_map`; 175 after `process_run` and `process_env`;
     // 186 after 6.3 added `extern_libm`, 187 after `float_remainder`, 188
-    // after `std_bodies_keep_their_impls`.
-    assert_eq!(programs.len(), 188, "{programs:#?}");
+    // after `std_bodies_keep_their_impls`; 189 after 6.4 added
+    // `regex_errors`.
+    assert_eq!(programs.len(), 189, "{programs:#?}");
     let mut files = 0;
     let mut failures: Vec<String> = Vec::new();
     for (k, path) in programs.iter().enumerate() {
@@ -287,8 +288,9 @@ fn every_name_in_the_corpora_is_indexed() {
     // the server's 4, which only `server.nova` and `lib.nova` reach), and
     // native std's 22, `std/ui/ssr` among them; 220 after 6.3 added
     // `extern_libm`, 221 after `float_remainder`, 222 after
-    // `std_bodies_keep_their_impls`.
-    assert_eq!(files, 222);
+    // `std_bodies_keep_their_impls`; 223 after 6.4's `std/regex`, 224 after
+    // `regex_errors`.
+    assert_eq!(files, 224);
     failures.sort();
     failures.dedup();
     assert!(

@@ -112,6 +112,8 @@ fn each_broken_rule_is_m0003() {
         // Spec 4.2 §3.2: std's module names.
         ("name", "\"dom\"", "is the name of a std module"),
         ("name", "\"ui\"", "is the name of a std module"),
+        // Spec 6.4 §3.1: `regex` too.
+        ("name", "\"regex\"", "is the name of a std module"),
         // Review Focus 5: names that look like paths.
         ("name", "\"../escape\"", "must start with an ASCII letter"),
         ("name", "\"a/b\"", "contains '/'"),

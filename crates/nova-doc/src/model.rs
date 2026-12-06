@@ -1493,6 +1493,7 @@ mod tests {
                 "log",
                 "net",
                 "process",
+                "regex",
                 "strings",
                 "sync",
                 "task",

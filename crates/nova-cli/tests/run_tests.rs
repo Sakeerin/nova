@@ -13039,6 +13039,17 @@ fn std_bodies_keep_their_impls_runs() {
     golden_three_ways("std_bodies_keep_their_impls", false);
 }
 
+/// `std/regex`'s errors (6.4, spec
+/// `docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md` §3.2):
+/// each pattern of the table's rows with `Regex::new`'s `message` and `at`,
+/// three after a non-ASCII prefix, and forms the grammar accepts, under
+/// `nova run` and `nova build`; `release_golden_suite` builds it with
+/// `--release`, and the WASM gate runs it under Node.
+#[test]
+fn regex_errors_runs() {
+    golden_three_ways("regex_errors", false);
+}
+
 /// `iter` and `slice` on arrays, and `Vec`'s `to_array`, `from_array`, `at`
 /// and `last` (5.0 spec §5.5), also under GC stress.
 #[test]

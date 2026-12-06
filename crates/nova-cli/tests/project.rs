@@ -421,7 +421,15 @@ fn new_refuses_a_non_empty_directory_and_bad_names() {
 
     // Review Focus 5: a bad name is refused before anything touches the
     // disk, names that look like paths included.
-    for bad in ["1abc", "a b", "con", "../nova-escape-test", "a/b", "ui"] {
+    for bad in [
+        "1abc",
+        "a b",
+        "con",
+        "../nova-escape-test",
+        "a/b",
+        "ui",
+        "regex",
+    ] {
         let out = nova()
             .current_dir(&dir)
             .args(["new", bad])

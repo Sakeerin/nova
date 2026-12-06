@@ -2605,11 +2605,11 @@ fn mode_cases_name(mode: Mode) -> &'static str {
 ///   root, a module of that package (`packages`);
 /// - any other directory is a loose program whose root is its `main.nova`,
 ///   but one holding a module named for a std module (`dom.nova`,
-///   `ui.nova`, `RESERVED_MODULE_NAMES`) runs from inside it, its root
-///   named `main.nova` (`apart`): E0093 names that module by its path, the
-///   root's directory joined with its file name, which S0 writes with `\`
-///   on Windows and N with `/`, so the path must have no directory part
-///   (ADR 0053 §5).
+///   `ui.nova`, `regex.nova`, `RESERVED_MODULE_NAMES`) runs from inside
+///   it, its root named `main.nova` (`apart`): E0093 names that module by
+///   its path, the root's directory joined with its file name, which S0
+///   writes with `\` on Windows and N with `/`, so the path must have no
+///   directory part (ADR 0053 §5).
 struct CaseRoots {
     loose: Vec<String>,
     apart: Vec<PathBuf>,
@@ -2657,7 +2657,7 @@ fn case_roots(cases: &Path) -> CaseRoots {
                 "{} has no main.nova",
                 path.display()
             );
-            if ["dom", "ui"]
+            if ["dom", "ui", "regex"]
                 .iter()
                 .any(|std| path.join(format!("{std}.nova")).is_file())
             {
@@ -3147,10 +3147,10 @@ fn the_resolution_dump_has_a_header_per_root_and_std_its_own_part() {
     for (args, head) in [
         (
             &["--target", "native"][..],
-            "(Std target=native modules=21 ",
+            "(Std target=native modules=22 ",
         ),
-        (&["--target", "wasm"], "(Std target=wasm modules=16 "),
-        (&["--test"], "(Std target=native mode=test modules=22 "),
+        (&["--target", "wasm"], "(Std target=wasm modules=17 "),
+        (&["--test"], "(Std target=native mode=test modules=23 "),
     ] {
         let target = args.join(" ");
         let out = Command::new(nova())
@@ -3202,9 +3202,9 @@ fn the_resolution_dumps_agree_on_std_the_corpus_and_the_cases() {
         assert!(part.ends_with("))\n(Diagnostics)\n"), "{mode:?}");
     }
     for (part, head) in std_parts.iter().zip([
-        "(Std target=native modules=21 ",
-        "(Std target=wasm modules=16 ",
-        "(Std target=native mode=test modules=22 ",
+        "(Std target=native modules=22 ",
+        "(Std target=wasm modules=17 ",
+        "(Std target=native mode=test modules=23 ",
     ]) {
         assert!(part.starts_with(head), "{}", &part[..80]);
     }
