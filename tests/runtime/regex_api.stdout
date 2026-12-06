@@ -1,0 +1,22 @@
+as_str: (?<key>[a-z]+)=(?<value>\d+)
+is_match: true false
+find: 0..7 "size=10"
+find, no match: none
+find_all: 0..7 "size=10" 10..15 "tat=2" 17..26 "depth=300"
+captures: len 3, get(0) 0..7 "size=10", get(1) 0..4 "size"
+captures: name("value") 5..7 "10", name("nope") none
+captures: get(3) none, get(-1) none
+captures, no match: true
+captures_all: [0..4 "size" 5..7 "10"] [10..13 "tat" 14..15 "2"] [17..22 "depth" 23..26 "300"]
+replace: 10:size, état=2, depth=300
+replace_all: 10:size, é2:tat, 300:depth
+split: ["", ", é", ", ", ""]
+escape: a\.b\*c \(d\) \#\&\-\~
+RegexError: invalid repetition count range, the start must be <= the end at 1
+-- split beside String::split
+Regex "," on "a , b,": ["a ", " b", ""]
+String "," on "a , b,": ["a ", " b", ""]
+Regex "" on "ab": ["", "a", "b", ""]
+String "" on "ab": ["a", "b"]
+Regex "" on "": ["", ""]
+String "" on "": []

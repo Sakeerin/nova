@@ -1,0 +1,75 @@
+// std/regex's API (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.4, §5
+// item 1): every public item once, `Regex::new`, `Regex::escape`, `as_str`,
+// `is_match`, `find`, `find_all`, `captures`, `captures_all`, `replace`,
+// `replace_all` and `split`; `Match`'s `start`, `end` and `text`;
+// `Captures`' `get`, `name` and `len`; `RegexError`'s `message` and `at`;
+// then `split` beside `String::split`. Offsets count characters: the `é` of
+// the text is one.
+
+import regex::{Captures, Match, Regex, RegexError}
+
+fn span(m: Match) -> String { "${m.start()}..${m.end()} \"${m.text()}\"" }
+
+fn opt(m: Option<Match>) -> String {
+    match m {
+        Some(x) => span(x)
+        None => "none"
+    }
+}
+
+fn pair(c: Captures) -> String { "${opt(c.name("key"))} ${opt(c.get(2))}" }
+
+fn quoted(parts: [String]) -> String {
+    let mut out = "["
+    for i in 0..parts.len() {
+        if i > 0 { out = out + ", " }
+        out = out + "\"" + parts[i] + "\""
+    }
+    out + "]"
+}
+
+fn describe(e: RegexError) -> String { "${e.message} at ${e.at}" }
+
+fn main() {
+    let re = Regex::new(r"(?<key>[a-z]+)=(?<value>\d+)").unwrap()
+    let text = "size=10, état=2, depth=300"
+    println("as_str: ${re.as_str()}")
+    println("is_match: ${re.is_match(text)} ${re.is_match("none")}")
+    println("find: ${opt(re.find(text))}")
+    println("find, no match: ${opt(re.find("none"))}")
+    let mut spans = ""
+    for m in re.find_all(text) { spans = spans + " " + span(m) }
+    println("find_all:${spans}")
+    match re.captures(text) {
+        Some(c) => {
+            println("captures: len ${c.len()}, get(0) ${opt(c.get(0))}, get(1) ${opt(c.get(1))}")
+            println(
+                "captures: name(\"value\") ${opt(c.name("value"))}, name(\"nope\") ${opt(c.name("nope"))}",
+            )
+            println("captures: get(3) ${opt(c.get(3))}, get(-1) ${opt(c.get(-1))}")
+        }
+        None => println("captures: none")
+    }
+    println("captures, no match: ${re.captures("none").is_none()}")
+    let mut pairs = ""
+    for c in re.captures_all(text) { pairs = pairs + " [" + pair(c) + "]" }
+    println("captures_all:${pairs}")
+    println("replace: ${re.replace(text, r"${value}:${key}")}")
+    println("replace_all: ${re.replace_all(text, "$2:$1")}")
+    println("split: ${quoted(re.split(text))}")
+    println("escape: ${Regex::escape("a.b*c (d) #&-~")}")
+    match Regex::new(r"a{3,2}") {
+        Ok(_) => println("a{3,2} accepted")
+        Err(e) => println("RegexError: ${describe(e)}")
+    }
+    println("-- split beside String::split")
+    let comma = Regex::new(",").unwrap()
+    let empty = Regex::new("").unwrap()
+    println("Regex \",\" on \"a , b,\": ${quoted(comma.split("a , b,"))}")
+    println("String \",\" on \"a , b,\": ${quoted("a , b,".split(","))}")
+    println("Regex \"\" on \"ab\": ${quoted(empty.split("ab"))}")
+    println("String \"\" on \"ab\": ${quoted("ab".split(""))}")
+    println("Regex \"\" on \"\": ${quoted(empty.split(""))}")
+    println("String \"\" on \"\": ${quoted("".split(""))}")
+}

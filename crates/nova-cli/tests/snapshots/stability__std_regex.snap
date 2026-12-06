@@ -25,6 +25,8 @@ pub record Regex
     pub fn find_all(self, text: String) -> [Match]
     pub fn is_match(self, text: String) -> Bool
     pub fn new(pattern: String) -> Result<Regex, RegexError>
+    pub fn replace(self, text: String, replacement: String) -> String
+    pub fn replace_all(self, text: String, replacement: String) -> String
     pub fn split(self, text: String) -> [String]
 pub record RegexError
   pub message: String

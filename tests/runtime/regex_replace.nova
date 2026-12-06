@@ -1,0 +1,113 @@
+// std/regex's replacements (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.5,
+// R10): `replace` and `replace_all` with Rust's `$` forms, each rule of
+// §3.5 on its own line: `$$`, `$1a` naming a group `1a`, `${1}a`, `${+1}`,
+// an unclosed `${`, a `$` before another character or at the end, a group
+// or name that does not exist, a group that did not take part, and the
+// matches `replace_all` takes, empty ones among them. Each line prints the
+// pattern and the replacement between slashes, the text, then what
+// `replace` and `replace_all` give; a character outside printable ASCII
+// prints as `\u{hex}`. Every answer is the `regex` crate's.
+
+import regex::{Regex}
+
+// `s` with `\`, `"` and each control character escaped, so every line stays
+// one line.
+fn esc(s: String) -> String {
+    let mut out = ""
+    for c in s.chars() {
+        let v = c.to_int()
+        if c == '\\' {
+            out = out + "\\\\"
+        } else if c == '"' {
+            out = out + "\\\""
+        } else if v < 32 || v == 127 {
+            out = out + "\\u{" + hex(v) + "}"
+        } else {
+            out = out + string_from_chars([c])
+        }
+    }
+    out
+}
+
+fn hex(v: Int) -> String {
+    let digits = "0123456789abcdef".chars()
+    if v < 16 { return string_from_chars([digits[v]]) }
+    hex(v / 16) + string_from_chars([digits[v % 16]])
+}
+
+fn show(p: String, r: String, t: String) {
+    match Regex::new(p) {
+        Err(e) => println("/${esc(p)}/ refused: ${e.message} at ${e.at}")
+        Ok(re) => {
+            let one = esc(re.replace(t, r))
+            let every = esc(re.replace_all(t, r))
+            println("/${esc(p)}/ /${esc(r)}/ \"${esc(t)}\": \"${one}\", all \"${every}\"")
+        }
+    }
+}
+
+fn main() {
+    println("-- numbers and names")
+    show(r"(\w+)@(\w+)", r"$2 at $1", "ann@home bob@work")
+    show(r"(\w+)@(\w+)", r"${2} at ${1}", "ann@home bob@work")
+    show(r"(?<user>\w+)@(?<host>\w+)", r"$host/$user", "ann@home bob@work")
+    show(r"(?<user>\w+)@(?<host>\w+)", r"${host}/${user}", "ann@home bob@work")
+    show(r"(?P<user>\w+)@(?P<host>\w+)", r"[$0] [${0}]", "ann@home")
+    show(r"(\d)", r"<$01> <${01}>", "x5y")
+    show(r"(?<n1>\d)", r"<$n1> <${n1}>", "x5y")
+    println("-- $$")
+    show(r"(\d+)", r"$$", "a1b22")
+    show(r"(\d+)", r"$$$1", "a1b22")
+    show(r"(\d+)", r"$$$$", "a1")
+    show(r"(\d+)", r"$${1}", "a1")
+    println("-- the longest run of letters, digits and _")
+    show(r"(\d)", r"$1a", "x5y")
+    show(r"(\d)", r"${1}a", "x5y")
+    show(r"(?<y>\d+)", r"$y_", "2026")
+    show(r"(?<y>\d+)", r"${y}_", "2026")
+    show(r"(?<y>\d+)", r"$y-$y.$y $y", "2026")
+    println(r"-- ${+1}, and other braced references that are not numbers")
+    show(r"(\d)", r"${+1}", "x5y")
+    show(r"(\d)", r"<${-1}>", "x5y")
+    show(r"(\d)", r"<${+}>", "x5y")
+    show(r"(\d)", r"<${ 1}>", "x5y")
+    show(r"(\d)", r"<${1a}>", "x5y")
+    show(r"(\d)", r"<${}>", "x5y")
+    show(r"(\d)", r"<${a$b}>", "x5y")
+    println(r"-- an unclosed ${, and a $ before another character or at the end")
+    show(r"(\d)", r"${1", "x5y")
+    show(r"(\d)", r"$1${", "x5y")
+    show(r"(\d)", r"${1$1", "x5y")
+    show(r"(\d)", r"$1$", "x5y")
+    show(r"(\d)", r"$", "x5y")
+    show(r"(\d)", r"$-$.$ $é$+1", "x5y")
+    println("-- a group or name that does not exist, a group that took no part")
+    show(r"(\d)", r"[$2]", "x5y")
+    show(r"(\d)", r"[${9}]", "x5y")
+    show(r"\d", r"[$1]", "x5y")
+    show(r"(?<d>\d)", r"[$e] [${e}] [$d]", "x5y")
+    show(r"(\d)", r"[$99999999999999999999999]", "x5y")
+    show(r"(\d)", r"[${99999999999999999999999}]", "x5y")
+    show(r"(a)|(b)", r"[$1|$2]", "ab")
+    show(r"(a)?b", r"[$1]", "b ab")
+    println("-- the matches replaced")
+    show(r"x", r"y", "abc")
+    show(r"", r"-", "ab")
+    show(r"", r"-", "")
+    show(r"a*", r"[$0]", "baaa")
+    show(r"$", r"!", "ab")
+    show(r"\b", r"|", "ab cd")
+    show(r"é(.)", r"<$1>", "aébéc")
+    show(r"中", r"$0$0", "中文中")
+    show(r"(?m)^", r"> ", "a\nb")
+    show(r"(?i)ab", r"_", "aB Ab ab")
+    show("x" + "(?:(a)|(b))".repeat(20), r"$1/$36/$39/${41}", "xxabbaabbaabbaabbaabbaz")
+    println("-- a replacement without $, and one in a normal string")
+    show(r"\s+", " ", "a  b \t c")
+    show(r"(\d)", "<$1>", "x5y")
+    // In a normal string `${1}` is an interpolation: the replacement is the
+    // string `1`. A raw string keeps it as written.
+    show(r"(\d)", "${1}", "x5y")
+    show(r"(\d)", r"${1}", "x5y")
+}

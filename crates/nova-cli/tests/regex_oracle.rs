@@ -23,7 +23,10 @@
 //! Per text, the answers compared: `is_match`, `find`, each group of
 //! `captures` up to Nova's `len()` (the crate's `get` past its own count is
 //! `None`), every `find_all` span, each match's groups from `captures_all`,
-//! and `split`'s pieces. Every case goes into one Nova program, run by
+//! `split`'s pieces, `Regex::escape` of the text, and `replace` and
+//! `replace_all` with two replacements in Rust's own syntax, one from a
+//! fixed list and one drawn from `$`, `{`, `}`, digits, letters and `+`
+//! (§3.5). Every case goes into one Nova program, run by
 //! `nova run` and, built with `--target wasm`, under Node (skipped without
 //! Node unless `NOVA_REQUIRE_NODE=1`); each output must equal the crate's,
 //! line for line.
@@ -86,10 +89,45 @@ const TEXT_CHARS: [char; 15] = [
     'a', 'b', 'c', 'x', 'A', 'B', '0', '1', '_', ' ', '-', '.', '\n', 'a', 'b',
 ];
 
-/// The generator's state: the seed's stream and the next group name.
+/// Replacements in Rust's syntax (spec §3.5), each case taking one: group
+/// numbers and names, braced or not, `$$`, a name run on past a number,
+/// `${+1}`, an unclosed `${`, a `$` before another character or at the
+/// end, an empty braced name, a group that may not exist.
+const TEMPLATES: [&str; 20] = [
+    "$0",
+    "[$1]",
+    "<${1}>",
+    "$2$1",
+    "${n1}|$n2",
+    "$$",
+    "$1a",
+    "${1}a",
+    "${+1}",
+    "${",
+    "x$",
+    "$-$ $é",
+    "${}",
+    "$01",
+    "${n1",
+    "$$1",
+    "$0$0",
+    "",
+    "-",
+    "$3${4}$9",
+];
+
+/// The characters of a drawn replacement.
+const TEMPLATE_CHARS: [char; 13] = [
+    '$', '$', '{', '}', '0', '1', '2', 'n', 'a', '+', '-', '_', 'é',
+];
+
+/// The generator's state: the seed's stream, the next group name, and a
+/// second stream for the replacements, so that drawing them leaves the
+/// patterns and texts as they were.
 struct Gen {
     rng: SplitMix64,
     names: usize,
+    templates: SplitMix64,
 }
 
 impl Gen {
@@ -97,7 +135,19 @@ impl Gen {
         Self {
             rng: SplitMix64(seed),
             names: 0,
+            templates: SplitMix64(!seed),
         }
+    }
+
+    /// Two replacements: one of [`TEMPLATES`] and one of 0 to 6 characters
+    /// drawn from [`TEMPLATE_CHARS`].
+    fn templates(&mut self) -> Vec<String> {
+        let fixed = TEMPLATES[self.templates.below(TEMPLATES.len())].to_string();
+        let n = self.templates.below(7);
+        let drawn = (0..n)
+            .map(|_| TEMPLATE_CHARS[self.templates.below(TEMPLATE_CHARS.len())])
+            .collect();
+        vec![fixed, drawn]
     }
 
     /// A pattern: an alternation at depth 0, groups nested at most 4 deep.
@@ -381,11 +431,13 @@ const DEFECTS: [(&str, &str); 7] = [
     ("", "x{3,2}"),
 ];
 
-/// One case: a tag, a pattern and the texts it is matched against.
+/// One case: a tag, a pattern, the texts it is matched against and the
+/// replacements given to `replace` and `replace_all` on each.
 struct Case {
     tag: String,
     pattern: String,
     texts: Vec<String>,
+    templates: Vec<String>,
 }
 
 /// Every case of a seed: the corpus, the non-ASCII set, the invalid
@@ -400,6 +452,7 @@ fn cases(seed: u64) -> (Vec<Case>, Vec<Case>) {
             tag: format!("c{i}"),
             pattern,
             texts,
+            templates: g.templates(),
         });
     }
     for (i, p) in NON_ASCII_PATTERNS.iter().enumerate() {
@@ -407,6 +460,7 @@ fn cases(seed: u64) -> (Vec<Case>, Vec<Case>) {
             tag: format!("u{i}"),
             pattern: (*p).to_string(),
             texts: NON_ASCII_TEXTS.iter().map(|t| (*t).to_string()).collect(),
+            templates: g.templates(),
         });
     }
     for (i, p) in INVALID.iter().enumerate() {
@@ -414,6 +468,7 @@ fn cases(seed: u64) -> (Vec<Case>, Vec<Case>) {
             tag: format!("e{i}"),
             pattern: (*p).to_string(),
             texts: vec![String::new()],
+            templates: g.templates(),
         });
     }
     for i in 0..DEFECTS.len() * 4 {
@@ -423,6 +478,7 @@ fn cases(seed: u64) -> (Vec<Case>, Vec<Case>) {
             tag: format!("d{i}"),
             pattern,
             texts: vec![String::new()],
+            templates: g.templates(),
         });
     }
     let mut soup = Vec::new();
@@ -433,6 +489,7 @@ fn cases(seed: u64) -> (Vec<Case>, Vec<Case>) {
             tag: format!("s{i}"),
             pattern,
             texts,
+            templates: g.templates(),
         });
     }
     (fixed, soup)
@@ -463,8 +520,9 @@ fn nova_string(s: &str) -> String {
 /// The Nova program that runs every case, a function per hundred cases.
 /// Each text's line holds `is_match`, `find`, every group of `captures`
 /// up to its `len()`, every `find_all` span, each match's groups from
-/// `captures_all`, and `split`'s pieces; a `!` after a match marks a
-/// `text()` that is not the text between its offsets.
+/// `captures_all`, `split`'s pieces, `Regex::escape` of the text, and
+/// `replace` and `replace_all` with each replacement; a `!` after a match
+/// marks a `text()` that is not the text between its offsets.
 fn program(cases: &[&Case]) -> String {
     let mut s = String::from(
         "// Generated by crates/nova-cli/tests/regex_oracle.rs.\n\
@@ -495,7 +553,7 @@ fn program(cases: &[&Case]) -> String {
          \x20   out\n\
          }\n\
          \n\
-         fn run(tag: String, p: String, ts: [String]) {\n\
+         fn run(tag: String, p: String, ts: [String], rs: [String]) {\n\
          \x20   match Regex::new(p) {\n\
          \x20       Err(_) => println(\"${tag} err\")\n\
          \x20       Ok(re) => {\n\
@@ -515,7 +573,12 @@ fn program(cases: &[&Case]) -> String {
          \x20               for x in re.captures_all(t) { k = k + \" [\" + groups(x, t) + \"]\" }\n\
          \x20               let mut sp = \"\"\n\
          \x20               for x in re.split(t) { sp = sp + \"|\" + piece(x) }\n\
-         \x20               println(\"${tag}.${j} ${re.is_match(t)} ${f} c=${c} a=${a} k=${k} s=${sp}\")\n\
+         \x20               let mut rp = \"\"\n\
+         \x20               for r in rs {\n\
+         \x20                   rp = rp + \" r=\" + piece(re.replace(t, r)) + \" R=\" + piece(re.replace_all(t, r))\n\
+         \x20               }\n\
+         \x20               let e = piece(Regex::escape(t))\n\
+         \x20               println(\"${tag}.${j} ${re.is_match(t)} ${f} c=${c} a=${a} k=${k} s=${sp} e=${e}${rp}\")\n\
          \x20           }\n\
          \x20       }\n\
          \x20   }\n\
@@ -526,12 +589,14 @@ fn program(cases: &[&Case]) -> String {
         let _ = writeln!(s, "\nfn part{k}() {{");
         for c in chunk.iter() {
             let texts: Vec<String> = c.texts.iter().map(|t| nova_string(t)).collect();
+            let templates: Vec<String> = c.templates.iter().map(|t| nova_string(t)).collect();
             let _ = writeln!(
                 s,
-                "    run(\"{}\", {}, [{}])",
+                "    run(\"{}\", {}, [{}], [{}])",
                 c.tag,
                 nova_string(&c.pattern),
-                texts.join(", ")
+                texts.join(", "),
+                templates.join(", ")
             );
         }
         s.push_str("}\n");
@@ -613,6 +678,12 @@ fn groups(t: &str, c: &regex::Captures, n: usize) -> String {
     out
 }
 
+/// `s` with each `\n` written as `\` and `n`, as the program's `piece`
+/// writes it, so a line stays one line.
+fn escaped(s: &str) -> String {
+    s.replace('\n', "\\n")
+}
+
 /// The crate's lines for `case`, as the program prints Nova's.
 fn expected(case: &Case) -> Vec<String> {
     let re = match regex::Regex::new(&case.pattern) {
@@ -638,12 +709,21 @@ fn expected(case: &Case) -> Vec<String> {
             .captures_iter(t)
             .map(|x| format!(" [{}]", groups(t, &x, n)))
             .collect();
-        let sp: String = re
-            .split(t)
-            .map(|x| format!("|{}", x.replace('\n', "\\n")))
+        let sp: String = re.split(t).map(|x| format!("|{}", escaped(x))).collect();
+        let rp: String = case
+            .templates
+            .iter()
+            .map(|r| {
+                format!(
+                    " r={} R={}",
+                    escaped(&re.replace(t, r.as_str())),
+                    escaped(&re.replace_all(t, r.as_str()))
+                )
+            })
             .collect();
+        let e = escaped(&regex::escape(t));
         lines.push(format!(
-            "{}.{j} {} {f} c={c} a={a} k={k} s={sp}",
+            "{}.{j} {} {f} c={c} a={a} k={k} s={sp} e={e}{rp}",
             case.tag,
             re.is_match(t)
         ));
