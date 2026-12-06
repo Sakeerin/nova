@@ -48,6 +48,7 @@ ships, with `exit`; `spawn` and `env` do not exist.
 `std/regex` alone has no section, and is not built. How much of each module
 in this index shipped by `v0.2.0` is recorded in
 `docs/adr/0025-phase-2-boundary.md`'s inventory table.
+`std/regex`: now §20 (2026-12-06, ADR 0066).
 
 **AMENDED 2026-10-16 (branch `claude/loving-archimedes-frtf5q`): `std/dom`**,
 a WASM build's only, is std's first module outside the prelude: a program
@@ -96,6 +97,18 @@ manifest lists, or returns `None` for the program to answer; and
 it did. They are listed in
 `docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md` §4
 (ADR 0046).
+
+**Amended 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`,
+ADR 0066): `std/regex`**, on both targets, is built and imported, with
+`import regex` or `import regex::{Regex}`. In place of
+"PCRE-compatible" it takes a documented subset, §20: Perl's syntax as
+Rust's `regex` crate reads it, without backreferences, look-around,
+atomic groups, possessive quantifiers, recursion, conditionals,
+Unicode classes, verbose mode or POSIX classes, each an error that
+names it; `\d`, `\w`, `\s`, `\b` and `(?i)` are ASCII; without `m`,
+`$` matches only at the end, not before a final newline as PCRE's
+does; and matching takes time linear in the text. The name `regex` is
+std's, as `dom` and `ui` are.
 
 ---
 
@@ -2726,6 +2739,7 @@ a section, §17, appended after this one for the same reason.
 **AMENDED 2026-10-06 (branch `phase-2-closeout`):** `std/strings` and
 `std/bytes` now have sections too, §18 and §19, appended for the same reason.
 `std/regex` alone has none, and is not built.
+Now §20 (2026-12-06, ADR 0066).
 
 ```nova
 module std.net
@@ -3221,3 +3235,238 @@ on both targets; `tests/runtime/bytes_hex.nova` runs natively, under
 `NOVA_GC_STRESS=1`, and in the WASM gate
 (`docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md` §5;
 ADR 0046).
+
+---
+
+## 20. `std/regex`
+
+**Added 2026-12-06 (branch `claude/loving-archimedes-frtf5q-64`), numbered
+out of the module-index order** for the reason §16's opening note gives.
+`std/regex` is regular expressions written in Nova, a parser, a compiler
+and a Pike VM in `std/regex/lib.nova`, with no builtin and no runtime
+function, on both targets and in the playground
+(`docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md`; ADR
+0066). In place of the index's "PCRE-compatible" it takes a documented
+subset of Perl's syntax as Rust's `regex` crate reads it.
+
+```nova
+// A compiled pattern, checked once, then matched against any number of texts.
+pub record Regex { /* private: the pattern, the program, the group names */ }
+impl Regex {
+    // Compiles `pattern`, or returns a `RegexError` saying what is wrong and where.
+    pub fn new(pattern: String) -> Result<Regex, RegexError>
+    // `text` with every character a pattern gives a meaning escaped.
+    pub fn escape(text: String) -> String
+    // The pattern this `Regex` was compiled from, as given.
+    pub fn as_str(self) -> String
+    // Whether the pattern matches anywhere in `text`.
+    pub fn is_match(self, text: String) -> Bool
+    // The first match in `text`, or `None`.
+    pub fn find(self, text: String) -> Option<Match>
+    // Every match in `text`, left to right, none overlapping another.
+    pub fn find_all(self, text: String) -> [Match]
+    // The first match in `text` with its groups, or `None`.
+    pub fn captures(self, text: String) -> Option<Captures>
+    // Every match in `text` with its groups, left to right.
+    pub fn captures_all(self, text: String) -> [Captures]
+    // `text` with its first match replaced by `replacement`, its `$` forms expanded.
+    pub fn replace(self, text: String, replacement: String) -> String
+    // `text` with every match replaced by `replacement`, as `replace` does one.
+    pub fn replace_all(self, text: String, replacement: String) -> String
+    // The pieces of `text` between the matches, left to right.
+    pub fn split(self, text: String) -> [String]
+}
+
+// A match: where it starts and ends, in characters, and the text it covers.
+pub record Match { /* private: start, end, text */ }
+impl Match {
+    // The index of the match's first character in the text, from 0.
+    pub fn start(self) -> Int
+    // The index just past the match's last character.
+    pub fn end(self) -> Int
+    // The text the match covers.
+    pub fn text(self) -> String
+}
+
+// A match with its groups: group 0 is the whole match, then each `(` in order.
+pub record Captures { /* private: each group's match, the names */ }
+impl Captures {
+    // Group `i`'s match, or `None` if it did not take part or does not exist.
+    pub fn get(self, i: Int) -> Option<Match>
+    // The match of the group named `name`, or `None`, as `get`.
+    pub fn name(self, name: String) -> Option<Match>
+    // The number of groups, group 0 included.
+    pub fn len(self) -> Int
+}
+
+// The error `Regex::new` returns for a pattern it does not accept.
+pub record RegexError {
+    // What is wrong, such as `unclosed group`; the words may change in any release.
+    pub message: String,
+    // Where in the pattern the problem was found, in characters from 0.
+    pub at: Int,
+}
+```
+
+- **Importing.** A program imports the module, as it imports `ui`; it is
+  glob-imported into no module. `import regex::{Regex}` binds the names it
+  lists, and is the form the documentation shows first: `import regex`
+  binds every public name, `Regex`, `Match`, `Captures` and `RegexError`,
+  and a module that also has an item or another import of one of those
+  names, or of a name a later release adds, stops building with E0002
+  (`docs/stability.md`). The name `regex` is std's, as `dom` and `ui` are:
+  a project module of that name that an `import` reaches is E0093, and
+  `nova new regex`, a package named `regex` and a dependency of that name
+  are refused.
+- **Syntax.** A pattern is read character by character, every character a
+  Unicode scalar value:
+
+  | Form | Meaning |
+  |---|---|
+  | any other character | itself: whitespace and `#` too, as there is no verbose mode, and `]` and `}` outside a class |
+  | `\.`, `\\`, `\ `, `\#` | a `\` before an ASCII character that is not a letter, a digit, `<` or `>` stands for that character |
+  | `\a` `\f` `\t` `\n` `\r` `\v` | U+0007, U+000C, U+0009, U+000A, U+000D, U+000B |
+  | `\x7F`, `\x{1F600}` | the character of that hexadecimal value, two digits, or one or more in braces; a scalar value |
+  | `.` | any character but `\n`; under `s`, any character |
+  | `[abc]`, `[a-z]`, `[^,]` | a class: its characters and ranges, or, after `^`, every other character; the escapes and Perl classes may stand inside; `-` first or last, and `]` first, are literal; a range's first end is not after its second |
+  | `\d` `\w` `\s`, `\D` `\W` `\S` | `[0-9]`, `[0-9A-Za-z_]`, `[\t\n\v\f\r ]`, and each one's complement over every character |
+  | `^`, `$` | the text's start and end; under `m`, also just after and just before each `\n` |
+  | `\A`, `\z` | the text's start and end, whatever the flags |
+  | `\b`, `\B` | where one side is an ASCII word character and the other is not, the text's ends counting as not; and where both sides agree |
+  | `*`, `+`, `?` | 0 or more, 1 or more, 0 or 1, greedy; lazy with a `?` after |
+  | `{n}`, `{n,}`, `{n,m}` | exactly `n`, at least `n`, `n` to `m`: counts of 0 to 1,000, written without spaces; lazy with a `?` after; a `{` always starts one |
+  | `(...)` | a group that captures, numbered from 1 by its `(` |
+  | `(?<name>...)`, `(?P<name>...)` | a group that captures, with a name: an ASCII letter or `_`, then letters, digits and `_`; each name once |
+  | `(?:...)` | a group that captures nothing |
+  | `(?ims-ims)`, `(?ims-ims:...)` | the flags `i` (ASCII case-insensitive), `m` (multi-line anchors) and `s` (`.` matches `\n`) set, or cleared after `-`, from there to the end of the enclosing group, across later `\|` branches, or for the group alone |
+  | `x\|y` | `x` or `y`, `x` preferred; a branch may be empty |
+
+  A quantifier may follow any atom but a flag group, an anchor included.
+  `Regex::escape` puts a `\` before each of `\ . + * ? ( ) | [ ] { } ^ $ #
+  & - ~`, as Rust's crate does, so the pattern matches the text alone.
+- **Reserved forms.** Each form the subset leaves out is an error that
+  names it, so it can be added later without changing what a pattern
+  that compiles means: backreferences, `\0` to `\9`, `\k<n>`, `\g1` and
+  `(?P=n)` (`backreferences are not supported`); look-around, `(?=`,
+  `(?!`, `(?<=` and `(?<!` (`look-around, including look-ahead and
+  look-behind, is not supported`); atomic groups, `(?>...)` (`atomic groups
+  are not supported`); possessive quantifiers, `a*+`, `a++`, `a?+` and
+  `a{2}+` (`possessive quantifiers are not supported`); a quantifier after
+  a quantifier, `a**` (`a quantifier cannot follow another quantifier`);
+  recursion, `(?R)`, `(?1)`, `(?+1)`, `(?-1)`, `(?&n)` and `(?P>n)`
+  (`recursion is not supported`); conditionals, `(?(1)a)` (`conditionals
+  are not supported`); comments, `(?#...)` (`comments (?#...) are not
+  supported`); verbose mode, `(?x)` (`verbose mode (?x) is not
+  supported`); any other flag, such as `(?U)` (`the flag U is not
+  supported; the flags are i, m and s`); Unicode classes, `\pL`,
+  `\p{Greek}` and `\P{L}` (`Unicode classes are not supported`); special
+  word boundaries, `\b{start}` (`special word boundaries are not
+  supported`); POSIX classes, `[[:alpha:]]` (`POSIX classes such as
+  [:alpha:] are not supported`); a `[` inside a class (`nested classes are
+  not supported; escape the [ as \[`); class set operations, `&&`, `--`
+  and `~~` (`class set operations (&&, --, ~~) are not supported`); and
+  every other escape, such as `\G`, `\Z`, `\K`, `\R`, `\X`, `\h`, `\e`,
+  `\u`, `\<` and `\>` (`unrecognized escape sequence`).
+- **Semantics.** Leftmost-first: of the matches that start leftmost, the
+  one the pattern prefers, an alternation's first branch that matches, a
+  greedy quantifier's longest and a lazy one's shortest, in the order an
+  engine that backtracks tries them, as Perl and PCRE do, not POSIX's
+  leftmost-longest. Rust's crate departs from that order where an
+  alternation's branches share a first part that can match in more than
+  one way: `a?ab|a?bc` on `abc` gives `0..2` here, `0..3` there.
+  **Without `m`, `$` matches only at the text's end,** not before a final
+  `\n` as PCRE's does: Rust's and RE2's reading. A group that took part
+  holds where it last matched, so in `(a)*` on `aa` group 1 is `1..2`; one
+  that did not is `None`. Successive matches, those of `find_all`,
+  `captures_all`, `split` and `replace_all`, follow Rust's rule: each
+  search starts where the last match ended, and an empty match where the
+  last one ended is skipped, the search going on one character later, so
+  `a*` on `baaa` gives `0..0` and `1..4`, and `""` on `ab` gives `0..0`,
+  `1..1` and `2..2`. Assertions see the whole text: a later search's `^`
+  does not match at its start.
+- **Unicode.** `\d`, `\w`, `\s` and `\b` are ASCII, and `(?i)` folds the
+  ASCII letters alone, a class folded before it is negated, so `(?i)[^a]`
+  matches neither `a` nor `A`. Every other character matches only itself:
+  `(?i)é` does not match `É`, `(?i)k` does not match U+212A, and `\w` does
+  not match `é`, where Rust's crate, by Unicode, would. A non-ASCII
+  character in a pattern, a class or a range is one character, and no
+  match splits one.
+- **Offsets.** A `Match`'s `start` and `end` and a `RegexError`'s `at`
+  count characters, as every index of `std/strings` does (§18); `end` is
+  exclusive. A `Match` holds its text, so `text()` needs no `slice`, which
+  decodes the whole string.
+- **`split`** gives the text before the first match, between each two and
+  after the last, each kept even when empty, as Rust's crate does:
+  `\s*,\s*` on `a , b,` gives `["a", "b", ""]`, `,` on `""` gives `[""]`,
+  and `""` on `ab` gives `["", "a", "b", ""]`. It differs from
+  `String::split` (§18) on an empty separator, where `"ab".split("")` gives
+  `["a", "b"]` and `"".split("")` gives `[]`.
+- **Replacement.** In `replace`'s and `replace_all`'s `replacement`, `$1`
+  and `${1}` stand for group 1's text, `$name` and `${name}` for the named
+  group's, `$0` for the whole match, and `$$` for one `$`. A reference
+  without braces is the longest run of ASCII letters, digits and `_` after
+  the `$`, so `$1a` names a group `1a`, and `${1}a` is group 1 then `a`;
+  `${+1}` is group 1, as Rust reads it. A group that does not exist or
+  took no part, and a name no group has, give the empty text; an unclosed
+  `${`, and a `$` before any other character or at the end, stand for
+  themselves. No replacement is an error: these are Rust's crate's rules.
+  **In a normal string, `${` starts an interpolation:** `"${1}"` is the
+  string `1`, and `"${name}"` interpolates a variable `name` or fails with
+  E0001. Write a braced form in a raw string, `r"${m}/${y}"`; the forms
+  without braces, such as `"$2/$1"`, mean the same in either.
+- **Errors.** `Regex::new` stops at the first problem it finds and returns
+  `RegexError`: `message` says what is wrong, in Rust's crate's words for
+  the mistakes the two share (`unclosed group`, `unopened group`,
+  `repetition operator missing expression` and the like) and in Nova's
+  own for the reserved forms and the limits; `at` is the index, in
+  characters, of the character the problem is about, such as the `(` of a
+  group never closed. The words are outside the stability promise and may
+  change in any release; `tests/runtime/regex_errors.stdout` holds every
+  one. `RegexError` has no `kind`, and, as no std error does, implements
+  neither `Display` nor `Debug`.
+- **Limits.** Groups nest at most 128 deep: the 129th open `(` is `groups
+  nest too deeply: the limit is 128`. A count is at most 1,000: `a{1001}`
+  is `repetition count too large: the limit is 1,000`, at its first digit,
+  however many digits follow. A pattern compiles to at most 10,000
+  instructions: past it, `the pattern is too large: it compiles to more
+  than 10,000 instructions`, at the start of the smallest part past the
+  cap. Sizes are known before anything is emitted, so
+  `(?:(?:a{1000}){1000}){1000}` is refused at once. Realistic patterns
+  compile to tens or hundreds of instructions; only counted forms reach
+  thousands. `Regex::new` returns an error for every pattern it refuses
+  and never panics on one.
+- **Time and memory.** Matching takes time linear in the text: one search,
+  as `is_match`, `find` and `captures` run, takes time proportional to the
+  pattern's compiled size times the text's length, whatever the pattern,
+  since no path is ever tried twice; `(a+)+$` on 100,000 `a`s and a `!`
+  takes milliseconds. `find_all`, `captures_all`, `split` and
+  `replace_all` run one search per match, and a search may read to the
+  text's end before it settles on a match near its start, so they can
+  take time proportional to the number of matches times the text's length
+  (`.*[^A-Z]|[A-Z]` on `AAAA`, Rust's own caveat). `captures` keeps two
+  positions per group for each path it follows, so on a pattern with many
+  groups it can take up to about 12 times as long as `find`, as it did at
+  the 10,000-instruction cap. This is how the engine behaves, not a
+  promise of speed (`docs/stability.md`). Each call allocates its working
+  arrays once, before its first step, about the program's size times the
+  positions it keeps (up to about 10 MB for `captures` at the cap), and
+  nothing in its step loop; the text is walked by its UTF-8 bytes, never
+  decoded whole. On WASM a synchronous `main` never collects (ADR 0040),
+  so a loop of calls there grows by each call's arrays; an `async fn main`
+  that yields lets the collector run.
+- **Targets.** Both, the same module, with no builtin; and the
+  playground, whose ninth example, "Regular expressions", is
+  `tests/runtime/regex_tour.nova`. Every program checks the module, as it
+  checks every std module, imported or not; only a program that calls it
+  emits its code.
+- **Tests.** The goldens `regex_syntax`, `regex_semantics`, `regex_api`,
+  `regex_replace`, `regex_errors`, `regex_limits`, `regex_linear` and
+  `regex_tour` in `tests/runtime/` run under `nova run`, `nova build`,
+  `--release` and `--target wasm` under Node, `regex_linear` within a time
+  bound (`regex_linear_runs_within_its_bound`).
+  `crates/nova-cli/tests/regex_oracle.rs` compares every operation's
+  answers with those of the `regex` crate 1.13.1, a dev-dependency, on a
+  corpus drawn from fixed seeds, natively and under Node.
+  `regex_searches_a_long_text_in_a_synchronous_main_within_memory` searches
+  2,000,000 characters in a synchronous `main` on WASM, and std's
+  documentation tests run the module's examples.

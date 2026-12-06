@@ -117,11 +117,16 @@ new name in std's prelude, since a program's own item of that name hides
 it. An addition that can, rarely, change what a name or method call
 reaches, such as a new method on a std type that a program also gets from
 a trait of its own, counts as an addition, and the CHANGELOG names it.
+So does a new public name in a std module that programs `import`: a
+module that imports all of it (`import regex`) and has an item or
+another import of that name stops building, with E0002, while a module
+that imports only the names it uses (`import regex::{Regex}`) is not
+affected, and std's documentation shows that form first.
 
-A new std module that programs `import`, as they import `dom` and `ui`,
-reserves its name: a project module or dependency of that name stops
-building, so such a module needs an RFC that weighs it. A new keyword
-comes only with a new edition.
+A new std module that programs `import`, as they import `dom`, `ui` and
+`regex`, reserves its name: a project module or dependency of that name
+stops building, so such a module needs an RFC that weighs it. A new
+keyword comes only with a new edition.
 
 **Exceptions.** Two kinds of fix may break a program in a minor or patch
 release: a **soundness fix**, when Nova accepted a program its rules
