@@ -1,0 +1,37 @@
+// Regular expressions with std/regex: a pattern with named groups, each
+// match with its offsets, dates rewritten, a list split, and a pattern
+// refused. The playground's ninth example (6.4, spec
+// docs/superpowers/specs/2026-12-05-phase-6-4-std-regex-design.md §3.8).
+
+import regex::{Regex}
+
+fn main() {
+    // A raw string, r"...", keeps each `\` as written: a normal string
+    // knows no `\d`.
+    let entry = Regex::new(r"(?<date>\d{4}-\d{2}-\d{2}) (?<level>[A-Z]+) (?<text>.*)").unwrap()
+    let log = "2026-12-05 INFO server started\n2026-12-05 WARN disk at 91%\n2026-12-06 ERROR no route to host"
+
+    // Each line's groups, by name. `.` stops at the end of a line.
+    for c in entry.captures_all(log) {
+        let level = c.name("level").unwrap()
+        println("${level.text()} at ${level.start()}: ${c.name("text").unwrap().text()}")
+    }
+
+    // Every date, where it starts and ends, counted in characters.
+    let date = Regex::new(r"\d{4}-(?<m>\d{2})-(?<d>\d{2})").unwrap()
+    for m in date.find_all(log) { println("${m.text()} at ${m.start()}..${m.end()}") }
+
+    // The dates rewritten. `${d}` names a group; in a normal string `${`
+    // starts an interpolation, so this replacement is a raw string too.
+    println(date.replace_all("from 2026-12-05 to 2027-01-31", r"${d}/${m}"))
+
+    // A list split on its commas and any spaces around them.
+    let parts = Regex::new(r"\s*,\s*").unwrap().split("red , green,blue ,  yellow")
+    println("${parts.len()} parts: ${parts[0]}|${parts[1]}|${parts[2]}|${parts[3]}")
+
+    // A pattern `Regex::new` refuses says what is wrong, and where.
+    match Regex::new(r"(\d+") {
+        Ok(_) => println("accepted")
+        Err(e) => println("refused at ${e.at}: ${e.message}")
+    }
+}

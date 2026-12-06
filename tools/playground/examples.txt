@@ -10,5 +10,6 @@ traits | Traits | tests/runtime/traits.nova | tests/runtime/traits.stdout
 json_round_trip | JSON round trip | tests/runtime/json_round_trip.nova | tests/runtime/json_round_trip.stdout
 collections | Collections | tests/runtime/collections.nova | tests/runtime/collections.stdout
 iterator | Iterators | tests/runtime/iterator.nova | tests/runtime/iterator.stdout
+regex | Regular expressions | tests/runtime/regex_tour.nova | tests/runtime/regex_tour.stdout
 counter | A counter (std/ui) | examples/06-counter-spa/src/main.nova | -
 type_error | A type error | tools/playground/examples/type_error.nova | tools/playground/examples/type_error.txt

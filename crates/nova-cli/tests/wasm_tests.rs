@@ -2220,6 +2220,7 @@ mod gate {
         regex_replace,
         regex_semantics,
         regex_syntax,
+        regex_tour,
     );
 
     /// The programs a test of their own in this module checks, by its name.
