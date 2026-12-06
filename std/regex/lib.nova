@@ -4,7 +4,7 @@
 //! A program imports this module, as it imports `ui`. `import
 //! regex::{Regex}` binds the names it lists, and is the form to prefer: a
 //! module that writes `import regex` binds every public name, `Regex`,
-//! `Match` and `RegexError`, and stops building, with E0002, if it has an
+//! `Match`, `Captures` and `RegexError`, and stops building, with E0002, if it has an
 //! item or another import of one of those names, or of a name a later
 //! release adds. The name `regex` is std's, so no module or dependency of a
 //! project may take it.
@@ -43,6 +43,9 @@
 //! assert_eq(first.start(), 5) // counted in characters
 //! assert_eq(first.text(), "2026-12-05")
 //! assert(re.is_match(text), "a date")
+//! assert_eq(re.captures(text).unwrap().name("m").unwrap().text(), "12")
+//! assert_eq(re.find_all(text).len(), 2)
+//! assert_eq(re.split(text)[1], " to ")
 //!
 //! // A pattern Regex::new refuses: what is wrong, and where.
 //! match Regex::new(r"(\d+") {
@@ -241,6 +244,128 @@ impl Regex {
             },
         )
     }
+
+    /// Every match in `text`, left to right, none overlapping another.
+    ///
+    /// Each search starts where the last match ended; an empty match where
+    /// the last one ended is skipped, and the search goes on one character
+    /// later, as Rust's engine does. So `a*` on `baaa` gives an empty match
+    /// at 0 and `aaa` at 1, and an empty pattern matches between every two
+    /// characters and at both ends.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let words = Regex::new(r"\w+").unwrap().find_all("one, two; three")
+    /// assert_eq(words.len(), 3)
+    /// assert_eq(words[1].text(), "two")
+    /// assert_eq(words[1].start(), 5)
+    ///
+    /// let empty = Regex::new(r"a*").unwrap().find_all("baaa")
+    /// assert_eq(empty.len(), 2)
+    /// assert_eq(empty[0].end(), 0)
+    /// assert_eq(empty[1].text(), "aaa")
+    /// ```
+    pub fn find_all(self, text: String) -> [Match] {
+        let mut vm = RxVm::new(self, text, 2)
+        let mut out = Vec::new()
+        // A byte offset and its character's index, carried from match to
+        // match, so the conversion reads each byte once.
+        let mut byte = 0
+        let mut index = 0
+        while vm.next_match() {
+            let start = index + chars_between(vm.bytes, byte, vm.found[0])
+            let end = start + chars_between(vm.bytes, vm.found[0], vm.found[1])
+            out.push(
+                Match { start: start, end: end, text: text.byte_slice(vm.found[0], vm.found[1]) },
+            )
+            byte = vm.found[1]
+            index = end
+        }
+        out.to_array()
+    }
+
+    /// The first match in `text` with its groups, or `None`.
+    ///
+    /// The match is `find`'s. A group that took part holds where it last
+    /// matched, so in `(a)*` on `aa` group 1 is the second `a`; a group
+    /// that did not is `None`.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"(?<key>\w+)=(?<value>\w*)(;)?").unwrap()
+    /// let c = re.captures("x: size=10").unwrap()
+    /// assert_eq(c.get(0).unwrap().text(), "size=10")
+    /// assert_eq(c.name("value").unwrap().start(), 8)
+    /// assert(c.get(3).is_none(), "no `;`")
+    /// assert_eq(c.len(), 4)
+    /// ```
+    pub fn captures(self, text: String) -> Option<Captures> {
+        let mut vm = RxVm::new(self, text, capture_slots(self.groups))
+        if !vm.search(0, false) { return None }
+        let index = chars_between(vm.bytes, 0, vm.found[0])
+        Some(vm.captures(self, text, index))
+    }
+
+    /// Every match in `text` with its groups, left to right.
+    ///
+    /// The matches are `find_all`'s, each with its groups as `captures`
+    /// gives them.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let pairs = Regex::new(r"(\w)=(\d)").unwrap().captures_all("a=1 b=2")
+    /// assert_eq(pairs.len(), 2)
+    /// assert_eq(pairs[1].get(1).unwrap().text(), "b")
+    /// assert_eq(pairs[1].get(2).unwrap().text(), "2")
+    /// ```
+    pub fn captures_all(self, text: String) -> [Captures] {
+        let mut vm = RxVm::new(self, text, capture_slots(self.groups))
+        let mut out = Vec::new()
+        let mut byte = 0
+        let mut index = 0
+        while vm.next_match() {
+            let start = index + chars_between(vm.bytes, byte, vm.found[0])
+            byte = vm.found[0]
+            index = start
+            out.push(vm.captures(self, text, start))
+        }
+        out.to_array()
+    }
+
+    /// The pieces of `text` between the matches, left to right.
+    ///
+    /// The text before the first match, between each two, and after the
+    /// last, each kept even when empty, as Rust's `split` gives them. It
+    /// differs from `String::split` on an empty separator: an empty pattern
+    /// splits `"ab"` into `""`, `"a"`, `"b"` and `""`, and `""` into one
+    /// empty piece, where `"ab".split("")` gives the characters alone and
+    /// `"".split("")` gives no piece.
+    ///
+    /// ```
+    /// import regex::{Regex}
+    ///
+    /// let re = Regex::new(r"\s*,\s*").unwrap()
+    /// let parts = re.split("a , b,")
+    /// assert_eq(parts.len(), 3)
+    /// assert_eq(parts[0], "a")
+    /// assert_eq(parts[1], "b")
+    /// assert_eq(parts[2], "")
+    /// assert_eq(Regex::new("").unwrap().split("ab").len(), 4)
+    /// ```
+    pub fn split(self, text: String) -> [String] {
+        let mut vm = RxVm::new(self, text, 2)
+        let mut out = Vec::new()
+        let mut last = 0
+        while vm.next_match() {
+            out.push(text.byte_slice(last, vm.found[0]))
+            last = vm.found[1]
+        }
+        out.push(text.byte_slice(last, vm.n))
+        out.to_array()
+    }
 }
 
 /// A match: where it starts and ends, in characters, and the text it covers.
@@ -255,6 +380,40 @@ impl Match {
 
     /// The text the match covers.
     pub fn text(self) -> String { self.text }
+}
+
+/// A match with its groups: group 0 is the whole match, then each `(` in order.
+pub record Captures { text: String, bytes: [Int], index: [Int], names: [String] }
+
+impl Captures {
+    /// Group `i`'s match, or `None` if it did not take part or does not exist.
+    pub fn get(self, i: Int) -> Option<Match> {
+        if i < 0 || 2 * i >= self.bytes.len() || self.bytes[2 * i] < 0 { return None }
+        Some(
+            Match {
+                start: self.index[2 * i],
+                end: self.index[2 * i + 1],
+                text: self.text.byte_slice(self.bytes[2 * i], self.bytes[2 * i + 1]),
+            },
+        )
+    }
+
+    /// The match of the group named `name`, or `None`, as `get`.
+    pub fn name(self, name: String) -> Option<Match> {
+        let mut i = 1
+        while i < self.names.len() {
+            if self.names[i] == name && name != "" { return self.get(i) }
+            i = i + 1
+        }
+        None
+    }
+
+    /// The number of groups, group 0 included.
+    ///
+    /// Every group of the pattern counts, one that never takes part, as
+    /// under `{0}`, among them, so `get(i)` for each `i` below it is a
+    /// group, and any other `i` gives `None`.
+    pub fn len(self) -> Int { self.names.len() }
 }
 
 // The characters `escape` puts a `\` before: Rust's `is_meta_character`
@@ -1760,6 +1919,47 @@ impl RxVm {
         before == after
     }
 
+    // The groups of the match in `found`, whose first character is the
+    // text's `index`th, as a `Captures`. A run keeps at most 64 slots, group
+    // 0 and 31 more (§3.6); each further 32 groups take one more run,
+    // anchored at the match's start, keeping their own slots: a thread's
+    // priority never depends on its slots, so each run ends on the thread
+    // the first one did.
+    fn captures(mut self, re: Regex, text: String, index: Int) -> Captures {
+        let total = 2 * (re.groups + 1)
+        let mut bytes = [-1; total]
+        let start = self.found[0]
+        let mut k = 0
+        while k < self.slots {
+            bytes[k] = self.found[k]
+            k = k + 1
+        }
+        let mut base = self.slots
+        while base < total {
+            self.base = base
+            let mut j = 0
+            while j < self.slots {
+                self.found[j] = -1
+                j = j + 1
+            }
+            self.search(start, true)
+            j = 0
+            while j < self.slots && base + j < total {
+                bytes[base + j] = self.found[j]
+                j = j + 1
+            }
+            base = base + self.slots
+        }
+        self.base = 0
+        let mut chars = [-1; total]
+        k = 0
+        while k < total {
+            if bytes[k] >= 0 { chars[k] = index + chars_between(self.bytes, start, bytes[k]) }
+            k = k + 1
+        }
+        Captures { text: text, bytes: bytes, index: chars, names: re.names }
+    }
+
     // The width of the character at byte `at`, from its first byte.
     fn width_at(self, at: Int) -> Int {
         let b0 = bytes_at(self.bytes, at)
@@ -1786,6 +1986,10 @@ impl RxVm {
         true
     }
 }
+
+// The slots a capture run keeps for a pattern of `groups` groups, group 0
+// aside: every group's two, up to 64 (§3.6).
+fn capture_slots(groups: Int) -> Int { smaller(2 * (groups + 1), 64) }
 
 // Whether the byte `b` is an ASCII word character, `[0-9A-Za-z_]` (R5).
 fn is_word_byte(b: Int) -> Bool {

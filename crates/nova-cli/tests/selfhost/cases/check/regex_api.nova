@@ -1,0 +1,44 @@
+// Every public item of `std/regex` called, so both checkers type the
+// module's bodies and a program's uses alike (6.4 §5 item 5).
+import regex::{Captures, Match, Regex, RegexError}
+
+fn span(m: Match) -> String { "${m.start()}..${m.end()} ${m.text()}" }
+
+fn groups(c: Captures) -> Int {
+    let mut n = 0
+    for i in 0..c.len() {
+        match c.get(i) {
+            Some(m) => n = n + m.end() - m.start()
+            None => {}
+        }
+    }
+    match c.name("y") {
+        Some(m) => n + m.start()
+        None => n
+    }
+}
+
+fn refused(e: RegexError) -> String { "${e.message} at ${e.at}" }
+
+fn main() {
+    match Regex::new(r"(?<y>\d{4})-(\d{2})") {
+        Ok(re) => {
+            let text = "2026-12 and 2027-01"
+            println(re.as_str())
+            println(Regex::escape("a.b"))
+            println("${re.is_match(text)}")
+            match re.find(text) {
+                Some(m) => println(span(m))
+                None => {}
+            }
+            println("${re.find_all(text).len()}")
+            match re.captures(text) {
+                Some(c) => println("${groups(c)}")
+                None => {}
+            }
+            println("${re.captures_all(text).len()}")
+            println("${re.split(text).len()}")
+        }
+        Err(e) => println(refused(e))
+    }
+}

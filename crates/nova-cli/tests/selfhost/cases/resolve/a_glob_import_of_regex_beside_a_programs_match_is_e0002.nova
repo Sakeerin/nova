@@ -1,0 +1,8 @@
+// `import regex` binds every public name of `std/regex`, `Match` among
+// them, so a program's own `Match` beside it is E0002, where
+// `import regex::{Regex}` would bind `Regex` alone (6.4 §3.1).
+import regex
+
+record Match { at: Int }
+
+fn main() {}

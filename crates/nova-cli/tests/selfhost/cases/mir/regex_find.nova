@@ -1,0 +1,15 @@
+// `Regex::find` reached from `main`, so the compiler, the Pike VM and the
+// text's walk lower to MIR alike in both compilers (6.4 §5 item 5).
+import regex::{Regex}
+
+fn main() {
+    match Regex::new(r"a+|b") {
+        Ok(re) => {
+            match re.find("xaab") {
+                Some(m) => println("${m.start()} ${m.end()} ${m.text()}")
+                None => println("none")
+            }
+        }
+        Err(e) => println(e.message)
+    }
+}
