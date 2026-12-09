@@ -42,58 +42,80 @@ fn header(r: Response, name: String) -> String {
     }
 }
 
-fn status_of(s: Server, path: String) -> Int {
-    s.dispatch(request(Get, path)).status
-}
+async fn status_of(s: Server, path: String) -> Int { s.dispatch(request(Get, path)).await.status }
 
-fn main() {
-    let app = Server::new()
-        .get("/", |_| Response::text(200, "Hello from Nova!"))
-        .get("/health", |_| Response::json(status_ok()))
-        .get("/echo", |r: Request| Response::text(200, r.path))
+// The handlers, each an `async fn` from a `Request` to a `Response`.
+async fn hello(r: Request) -> Response { Response::text(200, "Hello from Nova!") }
 
-    let a = app.dispatch(request(Get, "/"))
+async fn health(r: Request) -> Response { Response::json(status_ok()) }
+
+async fn echo(r: Request) -> Response { Response::text(200, r.path) }
+
+async fn page_a(r: Request) -> Response { Response::text(200, "a") }
+
+async fn page_b(r: Request) -> Response { Response::text(200, "b") }
+
+async fn page_c(r: Request) -> Response { Response::text(200, "c") }
+
+async fn fallback_page(r: Request) -> Response { Response::text(404, "fallback for ${r.path}") }
+
+async fn later_page(r: Request) -> Response { Response::text(200, "later") }
+
+async fn gone(r: Request) -> Response { Response::text(410, "gone") }
+
+async fn main() {
+    let app = Server::new().get("/", hello).get("/health", health).get("/echo", echo)
+
+    let a = app.dispatch(request(Get, "/")).await
     println("GET / -> ${a.status} ${body_text(a)}")
-    let b = app.dispatch(request(Get, "/health"))
-    println("GET /health -> ${b.status} ${header(b, "content-type")} ${header(b, "content-length")} ${body_text(b)}")
-    let c = app.dispatch(request(Get, "/echo"))
+    let b = app.dispatch(request(Get, "/health")).await
+    println(
+        "GET /health -> ${b.status} ${header(b, "content-type")} ${header(b, "content-length")} ${body_text(b)}",
+    )
+    let c = app.dispatch(request(Get, "/echo")).await
     println("GET /echo -> ${c.status} ${body_text(c)}")
-    let q = app.dispatch(request(Get, "/echo?x=1"))
+    let q = app.dispatch(request(Get, "/echo?x=1")).await
     println("GET /echo?x=1 -> ${q.status} ${body_text(q)}")
-    let d = app.dispatch(request(Get, "/nope"))
+    let d = app.dispatch(request(Get, "/nope")).await
     println("GET /nope -> ${d.status}")
-    let e = app.dispatch(request(Post, "/"))
+    let e = app.dispatch(request(Post, "/")).await
     println("POST / -> ${e.status} allow ${header(e, "allow")}")
 
     // `get` leaves its receiver alone, so two servers built from one base do
     // not share the routes added to each other.
-    let base = Server::new().get("/a", |_| Response::text(200, "a"))
-    let s1 = base.get("/b", |_| Response::text(200, "b"))
-    let s2 = base.get("/c", |_| Response::text(200, "c"))
-    println("s1: /a ${status_of(s1, "/a")} /b ${status_of(s1, "/b")} /c ${status_of(s1, "/c")}")
-    println("s2: /a ${status_of(s2, "/a")} /b ${status_of(s2, "/b")} /c ${status_of(s2, "/c")}")
-    println("base: /a ${status_of(base, "/a")} /b ${status_of(base, "/b")} /c ${status_of(base, "/c")}")
+    let base = Server::new().get("/a", page_a)
+    let s1 = base.get("/b", page_b)
+    let s2 = base.get("/c", page_c)
+    println(
+        "s1: /a ${status_of(s1, "/a").await} /b ${status_of(s1, "/b").await} /c ${status_of(s1, "/c").await}",
+    )
+    println(
+        "s2: /a ${status_of(s2, "/a").await} /b ${status_of(s2, "/b").await} /c ${status_of(s2, "/c").await}",
+    )
+    println(
+        "base: /a ${status_of(base, "/a").await} /b ${status_of(base, "/b").await} /c ${status_of(base, "/c").await}",
+    )
 
-    let fb = app.fallback(|r: Request| Response::text(404, "fallback for ${r.path}"))
-    let f1 = fb.dispatch(request(Get, "/nope?x=1"))
+    let fb = app.fallback(fallback_page)
+    let f1 = fb.dispatch(request(Get, "/nope?x=1")).await
     println("fallback: GET /nope?x=1 -> ${f1.status} ${body_text(f1)}")
-    let f2 = fb.dispatch(request(Get, "/"))
+    let f2 = fb.dispatch(request(Get, "/")).await
     println("fallback: GET / -> ${f2.status} ${body_text(f2)}")
-    let f3 = fb.dispatch(request(Post, "/nope"))
+    let f3 = fb.dispatch(request(Post, "/nope")).await
     println("fallback: POST /nope -> ${f3.status} ${body_text(f3)}")
-    let f4 = fb.dispatch(request(Head, "/nope"))
+    let f4 = fb.dispatch(request(Head, "/nope")).await
     println("fallback: HEAD /nope -> ${f4.status} ${body_text(f4)}")
-    let later = fb.get("/later", |_| Response::text(200, "later"))
-    let l1 = later.dispatch(request(Get, "/later"))
-    let l2 = later.dispatch(request(Get, "/other"))
+    let later = fb.get("/later", later_page)
+    let l1 = later.dispatch(request(Get, "/later")).await
+    let l2 = later.dispatch(request(Get, "/other")).await
     println(
         "route after fallback: /later -> ${l1.status} ${body_text(l1)}, /other -> ${body_text(l2)}",
     )
-    let twice = fb.fallback(|_| Response::text(410, "gone"))
-    let t1 = twice.dispatch(request(Get, "/nope"))
+    let twice = fb.fallback(gone)
+    let t1 = twice.dispatch(request(Get, "/nope")).await
     println("second fallback: GET /nope -> ${t1.status} ${body_text(t1)}")
-    let a1 = app.dispatch(request(Get, "/nope"))
+    let a1 = app.dispatch(request(Get, "/nope")).await
     println("app after fallback: GET /nope -> ${a1.status} ${body_text(a1)}")
-    let f5 = fb.dispatch(request(Get, "/nope"))
+    let f5 = fb.dispatch(request(Get, "/nope")).await
     println("fallback after another: GET /nope -> ${body_text(f5)}")
 }

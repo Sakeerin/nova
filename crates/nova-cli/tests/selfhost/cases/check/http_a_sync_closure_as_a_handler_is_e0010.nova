@@ -1,0 +1,4 @@
+// A closure that returns a `Response` itself is not a handler: from 6.5a a
+// handler is `fn(Request) -> Future<Response>`, so the old form is E0010 in
+// both checkers (6.5a §3.1, §3.7).
+fn main() { let app = Server::new().get("/", |_| Response::text(200, "hi")) }

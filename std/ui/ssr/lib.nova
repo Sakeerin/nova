@@ -60,7 +60,9 @@
 // `GET`: a file the build's manifest lists, a 404 for any other name with a
 // `.`, or a page. A file is read when it is
 // asked for, through the builtins `std/fs` is written on, since a handler
-// cannot await; no path outside the manifest is ever read, so there is no
+// could not await when this was written (it can from 6.5a, and `file` stays
+// synchronous until the reads are made to await); no path outside the
+// manifest is ever read, so there is no
 // traversal to refuse; and a manifest's path that would leave `dist`, with
 // a piece that is empty, `.` or `..`, is never served either. Given
 // `--ssg <dir>`, `serve` writes the static routes' pages instead of
@@ -313,8 +315,12 @@ pub async fn serve(site: Site) -> Result<(), IoError> {
 record Served { dist: Dist, routes: [Route], render: fn(String) -> Page }
 
 // The response to a `GET` of `req.path` (spec 4.6 §6.3). `Server` sends any
-// other method `not_found` before it asks.
-fn answer(s: Served, req: Request) -> Response {
+// other method `not_found` before it asks. An `async fn` since 6.5a, as
+// `std/http`'s handlers are (spec
+// docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+// §3.1), its body unchanged: the site's files are still read through
+// `std/fs`'s builtins, without awaiting.
+async fn answer(s: Served, req: Request) -> Response {
     match s.dist.file(req) {
         Some(listed) => return listed
         None => {}
@@ -336,13 +342,19 @@ fn answer(s: Served, req: Request) -> Response {
 /// fallback:
 ///
 /// ```ignore
+/// // `post_page` and `add_comment` are the program's own `async fn`s, each
+/// // returning a `Response`, as every handler does.
+/// async fn unrouted(dist: Dist, req: Request) -> Response {
+///     match dist.file(req) {
+///         Some(file) => file
+///         None => dist.respond(404, page_with(req.path, not_found_data(), App))
+///     }
+/// }
+///
 /// let app = Server::new()
 ///     .get("/posts/:id", |req: Request| post_page(store, dist, req))
 ///     .post("/posts/:id/comments", |req: Request| add_comment(store, req))
-///     .fallback(|req: Request| match dist.file(req) {
-///         Some(file) => file
-///         None => dist.respond(404, page_with(req.path, not_found_data(), App))
-///     })
+///     .fallback(|req: Request| unrouted(dist, req))
 /// ```
 pub record Dist {
     // The directory, as `open` was given it.
@@ -384,6 +396,14 @@ impl Dist {
     /// import ui::ssr::{Dist, page_with}
     /// import app::{App, Data}
     ///
+    /// async fn home(dist: Dist, req: Request) -> Response {
+    ///     dist.respond(200, page_with(req.path, Data { names: [] }, App))
+    /// }
+    ///
+    /// async fn from_dist(dist: Dist, req: Request) -> Response {
+    ///     dist.file(req).unwrap_or(Response::not_found())
+    /// }
+    ///
     /// async fn main() {
     ///     let dist = match Dist::open("dist").await {
     ///         Ok(d) => d
@@ -394,8 +414,8 @@ impl Dist {
     ///         }
     ///     }
     ///     let app = Server::new()
-    ///         .get("/", |req: Request| dist.respond(200, page_with(req.path, Data { names: [] }, App)))
-    ///         .fallback(|req: Request| dist.file(req).unwrap_or(Response::not_found()))
+    ///         .get("/", |req: Request| home(dist, req))
+    ///         .fallback(|req: Request| from_dist(dist, req))
     ///     app.listen("127.0.0.1:3000").await.unwrap()
     /// }
     /// ```
@@ -430,7 +450,8 @@ impl Dist {
     }
 
     // The read is `std/fs`'s `read` without its `async`, which a handler
-    // cannot await: the builtin, then its slot, with nothing between.
+    // could not await until 6.5a, and `file` stays synchronous: the builtin,
+    // then its slot, with nothing between.
     /// Returns the answer to `req` when its path names a file the manifest
     /// lists, and `None` when it names none, for the program to answer.
     ///

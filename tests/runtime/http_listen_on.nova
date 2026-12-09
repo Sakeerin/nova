@@ -59,6 +59,12 @@ fn number(digits: String) -> Int {
     n
 }
 
+// The route's handler.
+async fn home(req: Request) -> Response { Response::text(200, "home") }
+
+// The fallback's handler.
+async fn nowhere(r: Request) -> Response { Response::text(404, "no page at ${r.path}") }
+
 async fn main() {
     let l = match bind("127.0.0.1:0") {
         Ok(l) => l
@@ -68,9 +74,7 @@ async fn main() {
         Ok(p) => p
         Err(e) => panic("local_port: ${e.message}")
     }
-    let app = Server::new()
-        .get("/", |_| Response::text(200, "home"))
-        .fallback(|r: Request| Response::text(404, "no page at ${r.path}"))
+    let app = Server::new().get("/", home).fallback(nowhere)
     let _ = spawn(app.listen_on(l))
 
     let s = match connect("127.0.0.1:${port}").await {

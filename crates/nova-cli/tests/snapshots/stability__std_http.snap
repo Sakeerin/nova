@@ -69,16 +69,16 @@ pub record Response
 pub record Server
   (private fields)
   impl Server
-    pub fn delete(self, pattern: String, handler: fn(Request) -> Response) -> Server
-    pub fn dispatch(self, req: Request) -> Response
-    pub fn fallback(self, handler: fn(Request) -> Response) -> Server
-    pub fn get(self, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub fn delete(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    pub async fn dispatch(self, req: Request) -> Response
+    pub fn fallback(self, handler: fn(Request) -> Future<Response>) -> Server
+    pub fn get(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
     pub async fn listen(self, addr: String) -> Result<(), IoError>
     pub async fn listen_on(self, l: TcpListener) -> Result<(), IoError>
     pub fn new() -> Server
-    pub fn post(self, pattern: String, handler: fn(Request) -> Response) -> Server
-    pub fn put(self, pattern: String, handler: fn(Request) -> Response) -> Server
-    pub fn route(self, method: Method, pattern: String, handler: fn(Request) -> Response) -> Server
+    pub fn post(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    pub fn put(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    pub fn route(self, method: Method, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
 pub fn http_error_kind_of(code: Int) -> HttpErrorKind
 pub fn parse_offsets(buf: Bytes) -> [Int]
 pub fn parse_request_head(buf: Bytes, limits: Limits) -> Result<Option<Request>, HttpError>

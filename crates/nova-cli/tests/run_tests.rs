@@ -9911,6 +9911,124 @@ fn http_server_wire_run() {
     run_with_and_without_stress("http_server_wire");
 }
 
+/// A synchronous handler is refused (6.5a spec §3.1, §5 item 4): from 6.5a a
+/// handler is `fn(Request) -> Future<Response>`, so a closure that returns a
+/// `Response` itself, passed to a route method, is E0010 with these words,
+/// read with `NO_COLOR`. The program is written to
+/// `nova-http-test-sync-handler`.
+#[test]
+fn a_synchronous_handler_is_e0010() {
+    let dir = std::env::temp_dir().join("nova-http-test-sync-handler");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("main.nova");
+    std::fs::write(
+        &file,
+        "fn main() {\n    let app = Server::new().get(\"/\", |_| Response::text(200, \"hi\"))\n}\n",
+    )
+    .expect("write the program");
+    let out = nova()
+        .env("NO_COLOR", "1")
+        .arg("check")
+        .arg(&file)
+        .assert()
+        .failure();
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).replace("\r\n", "\n");
+    let errors: Vec<&str> = stderr.lines().filter(|l| l.starts_with("error[")).collect();
+    assert_eq!(
+        errors,
+        ["error[E0010]: argument has type `fn(Request) -> Response` but `fn(Request) -> Future<Response>` was expected"],
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The program [`http_handler_deadline`] runs: a server whose handler
+/// sleeps 12 seconds, past the request's 10-second deadline, and a client
+/// of the server's that sends one request, reads until the connection
+/// closes, and then waits until 14 seconds after it sent, so a handler that
+/// were resumed would have printed `resumed` by then.
+const HTTP_HANDLER_DEADLINE: &str = r#"// A handler that awaits past the request's one deadline (6.5a §3.1, H9).
+async fn slow(req: Request) -> Response {
+    sleep(Duration::from_millis(12000)).await
+    println("resumed")
+    Response::text(200, "too late")
+}
+
+async fn main() {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let _ = spawn(Server::new().get("/slow", slow).listen_on(l))
+    let s = match connect("127.0.0.1:${port}").await {
+        Ok(s) => s
+        Err(e) => panic("connect: ${e.message}")
+    }
+    let started = Instant::now()
+    let _ = match s.write(bytes_from_string("GET /slow HTTP/1.1\r\nHost: h\r\n\r\n")).await {
+        Ok(n) => n
+        Err(e) => panic("write: ${e.message}")
+    }
+    let mut got = 0
+    let mut open = true
+    while open {
+        match s.read_timeout(4096, 30000).await {
+            Ok(chunk) => { if chunk.len() == 0 { open = false } else { got = got + chunk.len() } }
+            Err(e) => {
+                println("read: ${e.message}")
+                open = false
+            }
+        }
+    }
+    let ms = started.elapsed().as_millis()
+    println("response bytes ${got}")
+    println("closed after ms ${ms}")
+    let left = 14000 - started.elapsed().as_millis()
+    if left > 0 { sleep(Duration::from_millis(left)).await }
+    exit(0)
+}
+"#;
+
+/// The request's one deadline covers its handler (6.5a spec §3.1, H9, §5
+/// item 3; the server's half, the client's in a later part): a handler that
+/// awaits past `SERVER_REQUEST_MS`, 10 seconds, has its connection closed
+/// with no response at about 10 seconds, and is never resumed. The program
+/// is written to `nova-http-test-deadline`, not a golden, so neither walk
+/// waits for it, and run once, under `nova run`. The bounds are wide (6.4's
+/// lesson, slow runners): at least 9.5 seconds, at most 60.
+#[test]
+fn http_handler_deadline() {
+    let dir = std::env::temp_dir().join("nova-http-test-deadline");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("main.nova");
+    std::fs::write(&file, HTTP_HANDLER_DEADLINE).expect("write the program");
+    let out = nova()
+        .arg("run")
+        .arg(&file)
+        .timeout(std::time::Duration::from_secs(180))
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "stdout: {stdout}");
+    assert_eq!(lines[0], "response bytes 0", "stdout: {stdout}");
+    let ms: u64 = lines[1]
+        .strip_prefix("closed after ms ")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("stdout: {stdout}"));
+    assert!(
+        (9_500..=60_000).contains(&ms),
+        "closed after {ms} ms, not within 9.5 to 60 s: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `std/process`'s `args()` under `nova run FILE -- ARGS`: index 0 is FILE as
 /// written, and an argument with spaces and an empty one each arrive whole.
 /// Run from the repository root so FILE is a fixed relative path. Design:

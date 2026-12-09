@@ -257,8 +257,9 @@ fn titles(posts: [Post]) -> [Post] {
 // session and the fields, once the form's CSRF token is found to be the
 // session's, and, for an admin's form, the session to be the admin's;
 // otherwise `403`, and nothing changes. The token is checked before any
-// other field is looked at.
-fn checked(
+// other field is looked at. An `async fn`, as a handler is: a route's
+// closure calls it.
+async fn checked(
     b: Blog,
     req: Request,
     admin: Bool,
@@ -280,7 +281,7 @@ fn checked(
 // --- The pages ---
 
 // `/`: the posts, newest first.
-fn home(b: Blog, req: Request) -> Response {
+async fn home(b: Blog, req: Request) -> Response {
     let v = visit(b, req)
     let mut d = base(b, v.session)
     d.posts = excerpts(b.store.newest_first())
@@ -288,7 +289,7 @@ fn home(b: Blog, req: Request) -> Response {
 }
 
 // `/posts/:id`: the post, its comments and the form.
-fn post_page(b: Blog, req: Request) -> Response {
+async fn post_page(b: Blog, req: Request) -> Response {
     let v = visit(b, req)
     match post_named(b, req) {
         Some(p) => {
@@ -302,7 +303,7 @@ fn post_page(b: Blog, req: Request) -> Response {
 }
 
 // `/login`: the form.
-fn login_page(b: Blog, req: Request) -> Response {
+async fn login_page(b: Blog, req: Request) -> Response {
     let v = visit(b, req)
     page(b, v, req, 200, base(b, v.session))
 }
@@ -316,7 +317,8 @@ fn admin_of(b: Blog, req: Request) -> Option<Session> {
 }
 
 // An admin's page: `then`'s, for the admin; anyone else goes to the login.
-fn for_admin(b: Blog, req: Request, then: fn(Visit) -> Response) -> Response {
+// An `async fn`, as a handler is: a route's closure calls it.
+async fn for_admin(b: Blog, req: Request, then: fn(Visit) -> Response) -> Response {
     match admin_of(b, req) {
         Some(s) => then(Visit { session: s, fresh: false })
         None => Response::redirect("/login")
@@ -476,11 +478,24 @@ fn delete_comment(b: Blog, req: Request, s: Session) -> Response {
 
 // --- The server ---
 
+// The not-found page, for a path that has only a `POST` route.
+async fn unrouted(b: Blog, req: Request) -> Response { missing(b, visit(b, req), req) }
+
+// The answer to a `GET` no route matches: a file of the built site, or the
+// not-found page.
+async fn from_dist(b: Blog, req: Request) -> Response {
+    match b.dist.file(req) {
+        Some(file) => file
+        None => missing(b, visit(b, req), req)
+    }
+}
+
 // The blog's routes, beside the built site. A path that has only a `POST`
 // route answers a `GET` with the not-found page, as any path without a page
-// does, rather than `405`.
+// does, rather than `405`. Each handler is a closure that calls an `async
+// fn` (`std/http`'s handler type, from 6.5a).
 fn server(b: Blog) -> Server {
-    let nowhere = |req: Request| missing(b, visit(b, req), req)
+    let nowhere = |req: Request| unrouted(b, req)
     Server::new()
         .get("/", |req: Request| home(b, req))
         .get("/posts/:id", |req: Request| post_page(b, req))
@@ -560,12 +575,7 @@ fn server(b: Blog) -> Server {
             ),
         )
         .get("/admin/comments/:id/delete", nowhere)
-        .fallback(
-            |req: Request| match b.dist.file(req) {
-                Some(file) => file
-                None => missing(b, visit(b, req), req)
-            },
-        )
+        .fallback(|req: Request| from_dist(b, req))
 }
 
 // One line from standard input, less its line end, or `None` when it is not

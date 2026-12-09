@@ -1,0 +1,59 @@
+// The handler forms that check (6.5a §3.1, §3.7): a named `async fn`, a
+// closure whose body calls one, and a function returning such a closure, in
+// the route methods and the fallback; and, as `dispatch` keeps them, a record
+// field and an `Option` of the handler type, each called through a local and
+// awaited inside a `match` inside a `while`.
+record Named { name: String, handler: fn(Request) -> Future<Response> }
+
+async fn home(req: Request) -> Response { Response::text(200, "home") }
+
+async fn page(prefix: String, req: Request) -> Response {
+    Response::text(200, "${prefix} ${req.path}")
+}
+
+fn prefixed(prefix: String) -> fn(Request) -> Future<Response> { |req: Request| page(prefix, req) }
+
+async fn first(
+    hs: Vec<Named>,
+    spare: Option<fn(Request) -> Future<Response>>,
+    req: Request,
+) -> Response {
+    let mut i = 0
+    while i < hs.len() {
+        match hs.get(i) {
+            Some(n) => {
+                if n.name == req.path {
+                    let h = n.handler
+                    return h(req).await
+                }
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    match spare {
+        Some(h) => h(req).await
+        None => Response::not_found()
+    }
+}
+
+async fn main() {
+    let app = Server::new()
+        .get("/", home)
+        .post("/a", prefixed("a"))
+        .route(Patch, "/b", |req: Request| page("b", req))
+        .fallback(|req: Request| home(req))
+    let req = Request {
+        method: Get,
+        path: "/a",
+        headers: Map::new(),
+        body: bytes_from_string(""),
+        params: Map::new(),
+    }
+    let r = app.dispatch(req).await
+    let mut named: Vec<Named> = Vec::new()
+    named.push(Named { name: "/a", handler: home })
+    named.push(Named { name: "/b", handler: prefixed("b") })
+    let s = first(named, Some(home), req).await
+    println("${r.status} ${s.status}")
+}

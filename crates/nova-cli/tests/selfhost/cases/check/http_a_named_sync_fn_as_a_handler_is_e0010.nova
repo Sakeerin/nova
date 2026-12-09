@@ -1,0 +1,5 @@
+// A named synchronous `fn` from a `Request` to a `Response`, passed as a
+// handler, is E0010 too (6.5a §3.1, §3.7).
+fn hi(req: Request) -> Response { Response::text(200, "hi") }
+
+fn main() { let app = Server::new().fallback(hi) }
