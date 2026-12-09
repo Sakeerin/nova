@@ -1657,3 +1657,428 @@ word, CI green on it and on `main`'s merged commit, and:
   holds on three systems and the bootstrap holds, S1 == S2 == S3;
 - **ADR 0067 and §8's notes are merged.** Then 6.5b waits for the
   user's word.
+
+## Amendment (2026-12-09)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-09-phase-6-5a-the-http-client-and-handlers-that-await.md`,
+after the prototype's six parts, of 2026-12-08; the user's ruling H15
+on its Selfhost figures, of 2026-12-08; the main session's check of the
+last part and its rulings (a) to (g) on the records and the split, with
+their forward fixes, of 2026-12-09, which the plan carries out (items 39
+to 45); the plan's split, replay and mutants, of 2026-12-09 (items 46 to
+52); and the plan's first fact-check and its fixes, of 2026-12-09 (items
+53 to 56), of which items 54 and 55 were corrected in place after the
+plan's second fact-check, of 2026-12-09. Where this
+section and the text above differ, this section holds; ADR 0067 records
+each point. It names `main`'s commits only, and the plan's tasks where it
+names where a change lands. Line numbers are this spec's own, as
+approved.
+
+### Where the spec is wrong
+
+1. **The check cases' names** (§3.7, :1127-1132, and §11 item 15). The
+   names `a_sync_closure_as_a_handler_is_e0010.nova` and the four
+   others cannot hold: `n_checks_std_for_each_program_when_std_gives_a_body_diagnostic`
+   (`selfhost.rs`) takes the first eight loose cases of `cases/check/`
+   by name and compares N's check, with a function added to std's core
+   (every later std definition one higher), with S0's modulo the mark;
+   names starting `a_` or `an_` sort first, and these name `std/http`'s
+   types, so the mark's shift shows (`s380` against `s381`). The cases
+   take the directory's topic prefix: `http_a_sync_closure_as_a_handler_is_e0010.nova`,
+   `http_a_named_sync_fn_as_a_handler_is_e0010.nova`,
+   `http_an_async_fn_and_a_closure_calling_one_are_handlers.nova`,
+   `http_an_unawaited_dispatch_is_e0010.nova` (the plan's Task 1) and
+   `http_a_bare_timedout_on_an_http_error_is_e0001_and_a_bare_timeout_matches.nova`
+   (Task 4). The MIR case keeps its name,
+   `a_dispatch_awaits_its_stored_handler.nova` (that test asks only
+   `checked=false` of N for MIR cases).
+2. **E0010's words** (§3.1, :396-402: the type mismatch "or the closure
+   body's form ... whichever S0 reports first"). The argument's form, in
+   both compilers: for a route method, "argument has type `fn(Request) ->
+   Response` but `fn(Request) -> Future<Response>` was expected"
+   (`run_tests.rs`'s `a_synchronous_handler_is_e0010` asserts it); for a
+   free function, "argument to `add` has type ..."; a named synchronous
+   `fn`, the same; a `dispatch` used as a `Response` without `.await`,
+   "type mismatch: expected `Response`, found `Future<Response>`".
+3. **N's `.ll`** (§3.7, :1135-1143: "N's `.ll` changes by those tables
+   alone"). 13,026,170 bytes at the base, 2,107 functions, becomes
+   13,035,726 with the same 2,107: +9,452 bytes are N's own tables (228
+   lines) and +104 are S0's two new `declare`s, which every program's
+   `.ll` carries (every `.ll` declares every runtime function), with
+   std's definition ids one higher past Task 1's `answered`. Read: "N's
+   `.ll` changes by N's tables and by S0's two `declare`s". The plan's
+   Expected is the replay's figure, 13,035,726 bytes.
+4. **What follows by itself** (§3.3.3, :717-719). One more test holds
+   the builtins: `every_form_the_emitter_handles_occurs_in_the_compared_ll`
+   (`selfhost.rs`) asks that every runtime function be called in some
+   compared `.ll`, or be listed in `LL_UNREACHABLE` with its reason, and
+   that no listed one occur. No std code calls either builtin before the
+   client, and a program's call is E0001, so Tasks 2 and 3 each add an
+   entry (the array 7, 8, 9) and Task 4 removes both (9 to 7), its
+   goldens calling both; the test passes at every code commit.
+5. **The bad port's message** (§3.4.1, :844-846: "invalid socket
+   address", kind `Other`). No `:`, or a host in brackets that is not an
+   address, is "invalid socket address"; a port that does not parse is
+   "invalid port value", `std`'s own wording (`resolve.rs`'s `target_of`).
+6. **The WASM gate's reason** (§5 item 1, :1243). `LEFT_OUT`'s entry for
+   each client golden reads "std/http, std/net, std/process": each ends
+   with `exit(0)`, as `http_listen_on`'s entry already says.
+7. **10 MiB bodies** (§5 item 1, :1283-1287, §3.3.4 and §6 item 4).
+   `http_client_large` reads 16 MiB, 4,096 chunks of 4 KiB, against a
+   5,000 ms bound, by §5's own rule ("sized in the prototype to pass the
+   bound only when joined pairwise"): joined, each body takes under 0.2 s
+   every way; one by one, the chunked one 13.2 to 17.9 s; at 10 MiB the
+   bound would have been near 1.5 s, about eleven times the joined time.
+8. **Counts that move** (§5 item 8, :1328-1331). `index_complete.rs` has
+   a second count, the files, 231 to 237, beside the programs, 196 to 202;
+   each task's tests block moves both (Task 4: 200 and 235; Task 5: 201
+   and 236; Task 6: 202 and 237).
+9. **The chunked decoder** (§3.3.4, :762-763: it "finds line ends with
+   `byte_at`"). `Bytes::byte_at` returns an `Option`, which allocates
+   once a byte; under `NOVA_GC_STRESS` each allocation collects, and
+   `http_client_framing` timed out past 30 s on its 70,000-byte trailers.
+   The decoder reads with the `bytes_at` builtin inside bounds it checks,
+   as `std/strings` and `std/regex` do.
+10. **Dot segments** (§3.3.5, :783-786: removed from "a relative path").
+    RFC 3986 §5.2.2, which the spec cites, removes them from the path of
+    every reference form: an absolute URL's and a `/path`'s too
+    (`http_client_redirects`' `/r/dots-in-path`, location
+    `/a/./b/../echo`, is sent as `/a/echo`).
+11. **The cap** (§3.4.3, :891: "at most 8 lookup threads alive at
+    once"). At most 8 per executor thread: the count is a `thread_local!`
+    `Arc<AtomicUsize>` each lookup thread lowers in a `Drop` guard, so a
+    process with several executor threads (the tests' own) could have 8
+    each. A program has one executor thread, so the figure holds there;
+    the review decides.
+12. **`InvalidUrl`'s messages** (§3.5's table, :1008). Six, not five: a
+    host that is neither a name nor an address (a character outside the
+    grammar, a bracket left open) is "invalid URL: the host is not a name
+    or an address".
+
+### Where the spec is silent, and what the prototype chose
+
+13. **The benchmark's target** (§6 item 8, :1394, §3.1, :438).
+    `nova-bench-http`'s README target, `docs/benchmarks/server.nova`,
+    uses no `Server`, so the handler change cannot move it; a second
+    target, a `Server` with one route served by `listen_on`, carried the
+    figure, 42,720 to 39,967 requests a second (-6.4%, medians of four
+    rounds), the README's target the control, unchanged.
+14. **N's pinned counts.** N's test pins `RT_FUNC_VARIANTS.len()`
+    (`selfhost/src/mir_tests.nova`), 111 to 113, and `builtins.nova`'s
+    comment names S0's "118-variant" enum, now 120 (Tasks 2 and 3; the
+    count in each tests block, the comment in each code block).
+15. **Where in `STD_ONLY`** (§3.3.3, :695). The harvest's 100 numbered
+    cases are numbered by `STD_ONLY`'s position, so both builtins are
+    appended (101, 102) in S0 and N, while the enum, `BUILTIN_VARIANTS`
+    and `RtFunc` put each beside its sibling (`NetConnectTimeout` after
+    `NetAccept`, `HttpParseResponse` after `HttpParseRequest`),
+    `RT_FUNC_VARIANTS` in `RtFunc::ALL`'s order.
+16. **`read_timeout` can give up early** (§5, :1237, "not met early";
+    §3.3.6). It keeps its deadline in whole milliseconds of the runtime's
+    clock, so it can return `TimedOut` up to about 1 ms before the time
+    given (3 in 300 tries); the client's `read_within` checks a
+    `TimedOut` against the exchange's own clock and reads again with what
+    is left, so `Timeout` never comes early. `std/net`'s `read_timeout`
+    doc and the server's `read_more` keep the same gap, as they were.
+17. **Interim heads** (§3.3.2 step 4). Every `1xx` but `101` is skipped,
+    not only `100`, `102` and `103`; `101` is `BadResponse`.
+18. **The chunk-size line** (§3.3.4). Spaces and tabs after the hex
+    digits are accepted before a `;` or the line's end; the connection
+    closing during the trailers is `Transport`, "connection closed
+    mid-body".
+19. **A duplicate `content-length`** (§3.3.4, :734). Refused only where
+    `content-length` frames the body: not under `transfer-encoding`, nor
+    in a response without a body.
+20. **The reused kinds' messages** (§3.5). "the method is not an HTTP
+    token" (`BadRequestLine`); "the header name <n> is not an HTTP token"
+    and "the header <n> holds a carriage return, a line feed or a NUL"
+    (`BadHeader`); "the response's head is longer than 65536 bytes" and
+    "the response's trailers are longer than 65536 bytes"
+    (`HeadTooLarge`); "the response has more than 100 headers"
+    (`TooManyHeaders`); "the response's body is longer than <n> bytes"
+    (`BodyTooLarge`); "connection closed mid-head" and "mid-body"
+    (`Transport`).
+21. **The lookup's edges** (§3.4.3, §3.4.4). An answer with no address is
+    `NotFound`, "cannot look up <host>: no addresses found"; `ms` 0 times
+    out at once and an `ms` too large for an `Instant` is no deadline;
+    every connect, a numeric one too, has a `LOOKUPS` entry while it is
+    pending.
+22. **Redirect edges** (§3.3.5). `TooManyRedirects` is decided before the
+    location is resolved; an empty `location` resolves to the current URL
+    (and so ends in `TooManyRedirects`); a scheme is recognised strictly
+    (RFC 3986 §3.1), so `data:,hello` and `http:///echo` are
+    `BadResponse`; a redirect's body is left unread only when the client
+    follows it; "another host" compares the scheme, the lower-cased host
+    and the numeric port.
+23. **`send`'s doc: "the program does not end before it has"** (§3.3.6).
+    Untrue of a program that calls `exit`: a `main` that abandons a `send`
+    and returns waits for its task, up to the request's deadline (the
+    probe's client closed at 2,005 ms, the process ended at 2,006 ms,
+    built and under `nova run`), but `exit` ends the program at once (204
+    ms), and every client golden ends with `exit(0)`. The doc now says
+    both, and a test holds both (item 36).
+24. **`http_handler_deadline`** (§5 item 3). The test keeps a route that
+    sleeps beside the one that awaits the client, five lines asserted
+    (`slow` and `relay` closed at about 10,000 ms, the upstream at about
+    11,000 ms): Task 1 gives its server half, Task 6 makes it whole.
+25. **`std/ui/ssr`** (§3.1 item 2). Besides the five `ignore` blocks, two
+    `//` comments saying a handler cannot await were reworded.
+26. **`nova fmt`.** It puts a blank line between consecutive `const`s
+    (the client's constants); `http_server_dispatch` was not fmt-clean at
+    the base (its line 74 changed when Task 1 formatted it), and
+    `http_keepalive` and `http_malformed` were not either: their seven new
+    `kind_name` arms are formatted, their old long lines left (these
+    goldens are outside `nova fmt --check std examples selfhost`).
+27. **The redirects golden's time under GC stress** (§4). 17.5 to 18 s
+    under `NOVA_GC_STRESS` against 0.99 s plainly: no std loop allocates
+    per byte (a redirect hop allocates what any hop does); the time is the
+    golden's 91 hops at about 465 allocations each, about half of them its
+    own servers'. Item 37 takes about 5% off.
+
+### The mutants of §5
+
+28. **"Body bytes counted against the head's wall"** (:1347) was caught
+    by no test: `http_client_framing`'s 60,000-byte head and 100,000-byte
+    body arrive in the client's first read, so the window is the buffer.
+    Item 35's line catches it (mutant M11 of the plan).
+29. **"`net_connect_timeout`'s `RT_FUNC_SIGNATURES` entry wrong"**
+    (:1361-1362): the main session's ruling (f). Not caught by
+    `s1_builds_the_golden_suite`, which passes (a `declare`'s parameters
+    do not reach the object code: the call site carries its own types);
+    caught by the `.ll` differential,
+    `the_mir_dumps_agree_on_the_corpus_and_the_cases`, in the Selfhost
+    job's main step: "line 78 of its .ll, outside any define: S0 declare
+    ptr @nova_rt_net_connect_timeout_future(ptr, i64) / N declare ptr
+    @nova_rt_net_connect_timeout_future(ptr)". The plan's M27 runs both
+    tests and expects that one alone to fail.
+30. **Two mutants as written** (ruling (f)). "`dispatch` not awaiting the
+    fallback" (:1341): dropping the `.await` alone is E0010 ("match arms
+    have incompatible types: expected `Future<Response>`, found
+    `Response`"), so it runs as the fallback's future made and dropped
+    and `not_found` answered (M3). "Chunk extensions kept in the size":
+    run as the size line read whole, so a line with an extension is not a
+    size (M6). "A body read after a `HEAD`, `204` or `304`": one mutant
+    for the three (M9).
+31. **"`content-length` ignored, the body read to the close" hangs
+    `http_client_api`** (ruling (f)): std's `Server` keeps a connection
+    open after a response, so each request waits on the client's 30 s
+    deadline; `http_client_framing` catches the mutant in under a second
+    ("length: 200 [helloEXTRA]"). The plan's M5 runs framing alone, so no
+    batch hangs past its `timeout`.
+
+### Figures against the spec's expectations
+
+32. **The Selfhost job's time** (§4, :1218-1223, §9 risk 1, H11: "+1% to
+    +1.5% on `selfhost.rs`, about 1.2 s on Linux"). The prototype's
+    part 4a, base and tip side by side, four interleaved runs each:
+    medians 185.0 to 210.4 s, +13.7%, the pairs +8.0% to +17.3%; the
+    plan's replay, the same way: 230.32 to 257.96 s, +12.0%, the pairs
+    +7.5% to +13.9% (item 50). By #158's 76.87, 97.17 and 96.42 s, +12.0%
+    gives about 86, 109 and 108 s against the lines of 80, 100 and 110 s:
+    Linux's and macOS's crossed, Windows' not. The user's H15,
+    "ทำตาม H11 ให้ CI ตัดสิน (แนะนำ)" ("follow H11, let CI decide", recommended), of
+    2026-12-08: the pull request's run decides, and a line crossed goes
+    to the user with the figures, 6.2's choice first.
+33. **The size** (§3.8 item 9, :1179, §7, :1441-1445: "2,500 to 3,800
+    lines"). The code and its tests, the plan's Tasks 1 to 6: 5,795 lines
+    added and 573 removed, the tests about 2,260, the runtime with its
+    unit tests about 1,810, `std/http` about 1,540, S0's tables 86 and N's
+    18.
+34. **The bootstrap** (§3.7, "the same number of functions, the size up
+    by the two entries' tables and strings"). The functions stay 2,107;
+    the size, item 3; S1 == S2 == S3, 14,882,824 bytes each in the
+    replay with the debug runtime (14,341,152 at 6.4), the growth being
+    the runtime, which every native program links whole.
+
+### The prototype's part 4b
+
+35. **The split head** (§5 item 1, `http_client_framing`). A line serves
+    the same 60,000-byte head as `/big-head`, its first 30,000 bytes, a
+    pause of 100 ms, then the rest and a 100,000-byte body:
+    "/huge-ok-split: 200 body 100000". With item 28's mutant it reads
+    `HeadTooLarge`, "the response's head is longer than 65536 bytes".
+    Task 4's tests block carries it.
+36. **`send`'s claim and its test** (item 23). `send`'s doc says "A
+    `main` that returns waits for that task, up to that deadline, before
+    the program ends; `exit` ends the program at once", and
+    `run_tests.rs`'s `http_abandoned_send` holds both halves, under `nova
+    run` and built, in `nova-http-test-abandoned-send` (not a golden, for
+    H15's time): a program that abandons a 300 ms `send` after 50 ms and
+    returns, whose own server sees the connection closed at the deadline,
+    and one that abandons a 60 s `send` and calls `exit`, which ends
+    within 30 s. With `send` awaiting `exchange` without its task it
+    fails. Task 4 carries the doc and the test.
+37. **The redirects golden's lookups.** Its servers find a target in a
+    `Map` built once, in place of about 30 string comparisons a request:
+    the output the same, its GC-stress run about 5% shorter (17.52 to
+    16.73 and 16.41 s, interleaved), within one run's spread. Task 5's
+    tests block carries it.
+38. **The claims of the docs** (§3.6 item 5, 6.4's V2: no doc claims more
+    than the code; the main session's ruling (g)). Of `20-STDLIB.md` §6's
+    amendment, 126 claims: 121 held by a golden line, a doc test or a unit
+    test, 5 in part, and 11 that nothing holds left out of §6: the
+    default deadline of 30,000 ms, the default port 80, `host` without the
+    scheme's own port, a host name through the client's URL,
+    `content-length: 0` for a `PUT` or `PATCH`, a request's own
+    `transfer-encoding` not sent, a NUL in a value as `BadHeader`, the
+    write under the deadline, a failed write's or read's `Transport`, the
+    close after an ordinary response, and a timed-out lookup as the
+    client's `Timeout`. The 5 in part, kept: `Resolve`'s row; "none holds
+    more of the URL than its host and port"; the bare `TimedOut`'s E0001
+    and the named `fn`'s and the unawaited `dispatch`'s E0010, held by the
+    differential's cases; and "Not yet". The plan's `claims67.py` checks
+    the eleven out and the five in, at Tasks 7 and 8; its Review Focus
+    names the five. `max_body_bytes`' doc gained an example that holds its
+    10 MiB default.
+
+### The main session's rulings, and the plan's cut
+
+39. **The records' own dates:** ruling (a). ADR 0067's Status and every
+    dated note (ADRs 0009, 0013, 0019, 0046 twice and 0047; the Phase 6
+    plan; the master spec; `20-STDLIB.md`'s §6 amendment and §1 note;
+    `60-EXAMPLES.md`'s note) carry the day of the commit that writes them,
+    set by the plan's `redate.sh` in that commit's task and checked
+    against that day: three places in Task 7, nine in Task 8. The split
+    carries the placeholder `2026-12-..` in each. History stays: H1 to H12
+    (2026-12-07); H13, H14, the spec's approval and H15 (2026-12-08); the
+    prototype's runs. `redate.sh` finds each date by its words.
+40. **No pending CI section:** ruling (b). ADR 0067 §14 keeps what this
+    pull request's CI runs first (macOS and Windows, the lookup thread on
+    both, the Browser job's `ssr.mjs` under Playwright 1.56.1 and
+    `blog.mjs --release` with `wasm-opt`, the Selfhost job's lines under
+    H15) and says those figures are the pull request's, not the record's.
+41. **The plan's path:** ruling (c). ADR 0067's Status and References
+    name it; so does this section's opening.
+42. **Folding:** ruling (d). The prototype's three test fixes go to
+    their items: the split head and `http_abandoned_send` with `send`'s
+    doc to the client's (Task 4), the `Map` to the redirects' (Task 5);
+    the docs commit's `std/http` changes where they are first true, the
+    `Response` doc's `HEAD` and `304` clause and `max_body_bytes`' doc and
+    example in the client's task (Task 4), and its `task.rs` doc in the
+    lookups' (Task 2), whose code it describes; each task's tests block
+    holds its own `index_complete` counts. Where a test cannot fail before
+    its code in a meaningful way, the task says so and a mutant shows its
+    red; where none does, the plan says so plainly (item 55).
+43. **The Selfhost job:** ruling (e), H11, H15. The plan's CI Expected
+    gives the job's times scaled by the replay's own ratio (item 32), and
+    its verification task puts a time past its line to the user with the
+    figures and the merge question, 6.2's choice first; it is not a
+    failure the executor fixes.
+44. **The mutants' named tests:** ruling (f), items 29 to 31.
+45. **The tests that hold the docs:** ruling (g), item 38.
+
+### The plan's replay
+
+46. **The split** (§7): items 3 to 10 are the plan's Tasks 1 to 8, Tasks
+    1 to 5 test first, a tests patch failing for its stated reason and a
+    code patch passing; Task 6 is its tests alone, their code being Task
+    4's (`send`'s own task), so they pass at once, and M2 shows
+    `http_handler_deadline`'s red; Tasks 7 and 8 are one patch each.
+    The runtime's unit tests live in the files they test, so Tasks 2 and
+    3's tests patches fail to compile (`E0425`, `E0433`, `E0599`), and
+    the mutants M12, M22 to M25 and M29 to M38 show each of the seventeen
+    tests' own red (item 53); the differential's new cases pass on both
+    sides alike before their code (both refuse, or both accept), and item
+    54 says what the mutants show of them; the three old goldens' `kind_name`
+    arms warn (E0104) rather than fail before the client. The split's
+    last tree is the prototype's fixed tip; no `Cargo.toml` or
+    `Cargo.lock` line changes.
+47. **What the replay found in the prototype's records,** fixed forward
+    there: the size of item 33, 5,795 lines where the records gave
+    5,764 (the prototype's commits before the docs, not the plan's
+    tasks); and ADR 0067's citation of the Phase 6 plan's 6.5 entry,
+    `docs/phase-6-plan.md:638-664`, whose last line is the blank before
+    6.6, now `:638-663` (this spec's Inputs, :19, cite the same range,
+    as approved).
+48. **The suite** at each code commit, in three runs: `2924 1 9`, `2934 1
+    9`, `2941 1 9`, `2946 1 9`, `2947 1 9` and `2948 1 9` at Tasks 1 to 6,
+    `2922 1 9` at the base, 117 result lines each, the one failure an
+    IPv6 test the machine cannot run: 26 new tests, 17 of the runtime's
+    and 9 in `run_tests.rs`, none with a `cfg` or an `ignore`, so each of
+    CI's Test jobs counts 26 more and no new result line. `selfhost.rs`
+    73 passed each time; `cargo fmt`, both clippy commands and `nova fmt
+    --check std examples selfhost` clean.
+49. **The disk:** `S`'s third run took up to 2,516 MiB, so the plan asks
+    at least 9,000 MiB before it, not 6.4's 8,950 (8,950 less 2,516 is
+    6,434, under the 6,451 floor).
+50. **The Selfhost ratio** (item 32): `selfhost.rs` at the base and the
+    tip, four runs each, interleaved as part 4a ran them, on one day:
+    225.60, 224.02, 235.04 and 238.21 s against 242.56, 248.18, 267.74 and
+    269.27 s.
+51. **The playground and the check cost** at the tip: `PGW`'s
+    `nova_playground.wasm` 2,305,322 to 2,367,227 bytes raw (+2.69%) and
+    714,866 to 731,477 under `gzip -9` (+2.32%), under ADR 0062's limit of
+    5,000,000 bytes gzipped; its Node and Chromium tests pass. S0's check
+    of hello world 0.159 and 0.158 s to 0.173 and 0.175 s, N's 0.830 and
+    0.825 s to 0.966 and 0.916 s (medians of two sets of interleaved
+    runs, the base's binaries beside the tip's), the playground's compile
+    68.8 ms to 71.8 ms (the median of ten processes' medians).
+52. **The mutants:** 43, §5's 27 as the prototype ran them, part 4b's on
+    `max_body_bytes`' default and the fifteen of items 53 and 54, all
+    caught at the plan's last commit by exactly the tests each names.
+
+### The plan's first fact-check
+
+53. **A red for each of the runtime's unit tests** (§5, :1337-1362, and
+    item 46). §5's mutants show four of `net.rs`'s seven new tests failing,
+    none of `resolve.rs`'s three and one of `http.rs`'s seven. The plan adds
+    ten, each a slip in the code: a partial response head's status negated
+    (M29: the partial head's test); a response's minor version required to
+    be 1 (M30: the head without a reason, HTTP/1.0 and LF line ends); every
+    response error read as a malformed status line (M31: the malformed
+    heads and the 101 headers); a header's value length written as its
+    name's (M32: the two headers' table, the wall's test and the value over
+    `0x7F`); the cap at nine (M33: the nine lookups); a poisoned slot read
+    as a lookup still running (M34: `TimedOut` at the 10 s deadline in
+    place of `NotFound`); the system lookup given the host without its
+    port (M35: the `localhost` test; "only the first address tried" leaves
+    it passing on a machine whose `localhost` is `127.0.0.1` alone); a
+    wake past the deadline, the deadline compared with the time now (M36:
+    the interval's test); a bracketed host taken as a name (M37:
+    `target_of`'s); a failed lookup's message made with `format!` (M38:
+    `no_resolve_function_can_panic`). Each fails exactly the tests named.
+54. **N's tables** (§3.3.3, §5, :1359-1362). §5's two N mutants touch two
+    of N's seven tables. The plan adds one in each of the other five, the
+    two builtins taken in turn, each run on the resolution, HIR and MIR
+    differentials: `NetConnectTimeout` listed in `GLOBAL` rather than
+    `STD_ONLY` (M39) and, each left out, `HttpParseResponse` of
+    `BUILTIN_VARIANTS` (M40) and `net_connect_timeout` of `BUILTIN_NAMES`
+    (M41), each failing all three; `HttpParseResponse` of
+    `BUILTIN_LOWERING` (M42) and `NetConnectTimeout` of `RT_FUNC_VARIANTS`
+    (M43), each failing the MIR differential alone. Left out of every list,
+    a builtin is visible nowhere in N, std's own call included: the
+    differentials then fail at std's own part, and `_101`'s own call is
+    refused alike (E0001 on both sides); M39 is the slip that lets a
+    program see it. A differential names only the first file where its
+    sides part, so each new case was also run alone through S0 and an N
+    built from a copy of `selfhost/` under each of N's seven edits:
+    `_101`'s own red (S0's E0001 against N's "`net_connect_timeout` takes
+    2 arguments but 0 were supplied") and the reserved-word case's
+    `net_connect_timeout` line show under M39 alone; the others agree, or
+    differ only by what every program's dump carries: std's diagnostics,
+    which N adds to each program's dump when its check of std fails (M26,
+    M40 and M41: in `_101`, `_102` and the five check cases, and as
+    `checked=false` in the MIR dumps of the MIR case and the clean check
+    case); the `.ll`'s `declare` (M27) and N aborting (M43), in those two;
+    and, in the WASM case `get_on_wasm_is_e0092.nova`, the resolution
+    dump's listing of the builtins in scope, which names
+    `net_connect_timeout` under M39, and N aborting under M41. M42 changes
+    no new case.
+55. **Where no mutant shows a test's red** (ruling (d), as revised by the
+    main session after the plan's first fact-check: where a test cannot
+    fail before its code in a meaningful way, the task says so and the
+    mutants show its red, "or say that none does"). The plan names each
+    such test: `_102`'s own call, the reserved-word case's
+    `http_parse_response` line, the five check cases' and the MIR case's
+    own verdicts, and the WASM case's E0092 (the type checker's, which
+    that case's resolution dump does not carry), none of which N needed a
+    change to give; `http_handler_awaits` (its red the prototype's, before
+    the client); `std/net`'s doc lines.
+56. **The Browser job's Lighthouse gate** (§4, :1205-1206, which names
+    SSR and the blog in Chromium). The job also runs Lighthouse three
+    times on 06's `/` and the blog's `/`, `/posts/1` and `/login`, and
+    fails a page whose median Performance score is under 95. It has never
+    measured the blog on its async handlers (Lighthouse is not installed
+    where the prototype and the plan ran), so this pull request's CI is
+    its first run; ADR 0067 §14 says so.
