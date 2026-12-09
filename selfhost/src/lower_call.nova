@@ -103,6 +103,7 @@ pub const BUILTIN_LOWERING: [String] = [
     "NetListen",
     "NetLocalPort",
     "NetAccept",
+    "NetConnectTimeout",
     "BytesLen",
     "BytesFromString",
     "BytesIsUtf8",

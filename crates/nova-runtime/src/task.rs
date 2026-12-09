@@ -710,13 +710,16 @@ fn stage_park(wait: Wait) {
 /// The property does not depend on the number, so the number is gone rather
 /// than corrected.)
 ///
-/// `net.rs` calls this from five production sites: `poll_connect`
-/// (`Interest::Write`), `poll_read` (`Interest::Read`), `poll_write`
-/// (`Interest::Write`), `poll_read_timeout` (`Interest::Read`, and the only
-/// one of the five that passes a `deadline`) and `poll_accept`
-/// (`Interest::Read`, because accept-readiness *is* read-readiness on both
-/// `select` and `WSAPoll`, which is why a listening socket needed no third
-/// `Interest`). An earlier `#[allow(dead_code)]` here recorded that no caller
+/// `net.rs` calls this from six production sites, in five poll functions:
+/// two in `poll_connect`'s `connecting` (`Interest::Write`, for a socket in
+/// progress and for the next address tried, each passing the connect's
+/// deadline when it has one), and one each in `poll_read` (`Interest::Read`),
+/// `poll_write` (`Interest::Write`), `poll_read_timeout` (`Interest::Read`,
+/// always with a `deadline`) and `poll_accept` (`Interest::Read`, because
+/// accept-readiness *is* read-readiness on both `select` and `WSAPoll`, which
+/// is why a listening socket needed no third `Interest`). A connect whose
+/// name is still being looked up parks through [`stage_deadline_park`]
+/// instead. An earlier `#[allow(dead_code)]` here recorded that no caller
 /// existed yet; it has been removed with its reason rather than left to mask a
 /// real dead-code finding.
 pub(crate) fn stage_io_park(socket: RawSocket, interest: Interest, deadline: Option<Instant>) {
@@ -725,6 +728,18 @@ pub(crate) fn stage_io_park(socket: RawSocket, interest: Interest, deadline: Opt
         interest,
         deadline,
     });
+}
+
+/// Stage a bare deadline: wake the current task once the clock reaches `at`.
+///
+/// The second narrow seam `net.rs` stages a wait through, beside
+/// [`stage_io_park`], so it never builds a [`Wait`] itself: a connect whose
+/// name is still being looked up on a thread of the runtime's (`resolve.rs`)
+/// parks on one of these, one interval ahead, and looks at the lookup's slot
+/// again when woken (spec 6.5a §3.4.2). Nothing new in the executor: a
+/// deadline is a wake source it already has.
+pub(crate) fn stage_deadline_park(at: Instant) {
+    stage_park(Wait::Deadline(at));
 }
 
 /// Poll task `id` once. On [`POLL_PENDING`], re-queue it for another turn --

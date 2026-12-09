@@ -465,6 +465,15 @@ rt_funcs! {
     /// The accepted fd is an ordinary stream fd, so `NetRead`, `NetWrite`,
     /// `NetReadTimeout` and `NetClose` all act on it unchanged.
     NetAccept,
+    /// `(ptr addr, i64 ms) -> ptr to { poll_code, state }` — a fresh future
+    /// that connects to `addr` as `NetConnect`'s does, giving up `ms`
+    /// milliseconds after its first poll.
+    ///
+    /// A future constructor, as `NetConnect`'s doc comment explains, over the
+    /// same connect: `.await`ing it produces `NetConnect`'s results, and
+    /// `TIMED_OUT` once the deadline passes, with the socket in progress
+    /// closed. `ms` below 0 is no deadline.
+    NetConnectTimeout,
     /// `(bytes) -> i64` — the byte length. Not a character count: `Bytes` has
     /// no encoding.
     BytesLen,
@@ -663,6 +672,7 @@ impl RtFunc {
             RtFunc::NetListen => "nova_rt_net_listen",
             RtFunc::NetLocalPort => "nova_rt_net_local_port",
             RtFunc::NetAccept => "nova_rt_net_accept_future",
+            RtFunc::NetConnectTimeout => "nova_rt_net_connect_timeout_future",
             RtFunc::BytesLen => "nova_rt_bytes_len",
             RtFunc::BytesFromString => "nova_rt_bytes_from_string",
             RtFunc::BytesIsUtf8 => "nova_rt_bytes_is_utf8",
@@ -866,6 +876,7 @@ impl RtFunc {
             RtFunc::NetListen => (vec![MirTy::Ptr], MirTy::I64),
             RtFunc::NetLocalPort => (vec![MirTy::I64], MirTy::I64),
             RtFunc::NetAccept => (vec![MirTy::I64], MirTy::Ptr),
+            RtFunc::NetConnectTimeout => (vec![MirTy::Ptr, MirTy::I64], MirTy::Ptr),
             RtFunc::BytesLen => (vec![MirTy::Ptr], MirTy::I64),
             RtFunc::BytesFromString => (vec![MirTy::Ptr], MirTy::Ptr),
             RtFunc::BytesIsUtf8 => (vec![MirTy::Ptr], MirTy::I8),
@@ -1069,6 +1080,7 @@ impl RtFunc {
             | RtFunc::NetListen
             | RtFunc::NetLocalPort
             | RtFunc::NetAccept
+            | RtFunc::NetConnectTimeout
             | RtFunc::HttpParseRequest
             | RtFunc::CryptoHash
             | RtFunc::CryptoRandomBytes

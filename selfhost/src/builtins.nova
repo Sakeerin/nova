@@ -7,7 +7,7 @@
 // §3.3, ADR 0053).
 //
 // - A builtin is its index in `BUILTIN_VARIANTS`, the `builtins!` macro's
-//   declaration order, which is `Builtin::ALL`'s: S0's 118-variant enum is
+//   declaration order, which is `Builtin::ALL`'s: S0's 119-variant enum is
 //   a table of Rust variant names, which the resolution dump prints, and
 //   one of the names a program writes (`Builtin::name`). `GLOBAL`,
 //   `STD_ONLY` and `WASM_ONLY` list variant names, as the Rust lists
@@ -85,6 +85,7 @@ pub const BUILTIN_VARIANTS: [String] = [
     "NetListen",
     "NetLocalPort",
     "NetAccept",
+    "NetConnectTimeout",
     "BytesLen",
     "BytesFromString",
     "BytesIsUtf8",
@@ -207,6 +208,7 @@ pub const BUILTIN_NAMES: [String] = [
     "net_listen",
     "net_local_port",
     "net_accept",
+    "net_connect_timeout",
     "bytes_len",
     "bytes_from_string_intrinsic",
     "bytes_is_utf8",
@@ -365,6 +367,9 @@ pub const STD_ONLY: [String] = [
     "RouterStatePresent",
     "RouterStateLoad",
     "RouterStateStore",
+    // Appended, as S0's list is: the differential's numbered harvest
+    // cases follow its order.
+    "NetConnectTimeout",
 ]
 
 /// The builtins only std's modules see on the WASM target (`Builtin::WASM_ONLY`).

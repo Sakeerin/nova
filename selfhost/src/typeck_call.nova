@@ -762,6 +762,7 @@ pub fn builtin_signature(builtin: Int) -> (Vec<Ty>, Ty) {
         "NetListen" => (Vec::from_array([TyString]), TyInt)
         "NetLocalPort" => (Vec::from_array([TyInt]), TyInt)
         "NetAccept" => (Vec::from_array([TyInt]), TyFuture(TyInt))
+        "NetConnectTimeout" => (Vec::from_array([TyString, TyInt]), TyFuture(TyInt))
         "BytesLen" => (Vec::from_array([TyBytes]), TyInt)
         "BytesFromString" => (Vec::from_array([TyString]), TyBytes)
         "BytesIsUtf8" => (Vec::from_array([TyBytes]), TyBool)

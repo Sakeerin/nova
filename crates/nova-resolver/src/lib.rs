@@ -632,11 +632,11 @@ builtins! {
     /// numeric address never blocks, but this builtin's parameter is a
     /// `String` a user program chooses, and a hostname resolves through
     /// `std`'s `ToSocketAddrs` — a blocking lookup with no future to park on.
-    /// `resolve_addr`'s own doc comment in `crates/nova-runtime/src/net.rs`
-    /// records that caveat for `connect`, and it applies here unchanged:
-    /// out of scope rather than handled. `nova_rt_net_listen`'s doc comment
-    /// also records where its resolution *differs* from `connect`'s, since it
-    /// does not go through `resolve_addr` at all.
+    /// `connect` has looked its names up on a thread of the runtime's since
+    /// 6.5a (`crates/nova-runtime/src/resolve.rs`); `bind` is not `async`, so
+    /// it cannot wait for one, and `nova_rt_net_listen`'s doc comment in
+    /// `crates/nova-runtime/src/net.rs` records that it alone still looks a
+    /// name up on the executor's thread.
     ///
     /// Returns a status code as [`Builtin::FsReadToString`] does — `0` on
     /// success, with the new fd waiting in [`Builtin::FsTakeBytes`] as an
@@ -720,6 +720,23 @@ builtins! {
     /// `nova_rt_net_accept_future` (`crates/nova-runtime/src/net.rs`).
     /// Std-only.
     NetAccept,
+    /// `net_connect_timeout(addr: String, ms: Int) -> Future<Int>` — connect
+    /// to `addr` ("host:port") as [`Builtin::NetConnect`] does, giving up `ms`
+    /// milliseconds after the future is first polled (spec
+    /// `docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md`
+    /// §3.4.4).
+    ///
+    /// A future constructor, as [`Builtin::NetConnect`]'s doc comment
+    /// explains, and the same connect underneath: a host name looked up on a
+    /// thread of the runtime's while other tasks run, every address it gives
+    /// tried in turn, each with what is left of the deadline. `.await`ing it
+    /// produces [`Builtin::NetConnect`]'s results, and `TIMED_OUT` once the
+    /// deadline passes, the socket in progress closed rather than left open,
+    /// so a connect cut off by its deadline leaves no socket behind. `ms`
+    /// below 0 is no deadline. Native only, and with no caller in `std` until
+    /// the HTTP client's. Runtime symbol `nova_rt_net_connect_timeout_future`
+    /// (`crates/nova-runtime/src/net.rs`). Std-only.
+    NetConnectTimeout,
     /// `bytes_len(b: Bytes) -> Int` — the byte length. Not a character
     /// count: `Bytes` has no encoding. Backs `std/bytes`'s `Bytes::len`.
     /// No primitive reads a `Bytes` value's own header, exactly as none walks
@@ -1158,6 +1175,7 @@ impl Builtin {
             Builtin::NetListen => "net_listen",
             Builtin::NetLocalPort => "net_local_port",
             Builtin::NetAccept => "net_accept",
+            Builtin::NetConnectTimeout => "net_connect_timeout",
             Builtin::BytesLen => "bytes_len",
             // Deliberately not "bytes_from_string" — see this variant's doc
             // comment for why that would collide with `std/bytes`'s own
@@ -1242,7 +1260,7 @@ impl Builtin {
     /// consecutive review rounds (see the Phase 2.2b whole-branch review),
     /// because the roster is duplicated information that only this array
     /// needs to stay exact.
-    pub const STD_ONLY: [Builtin; 100] = [
+    pub const STD_ONLY: [Builtin; 101] = [
         Builtin::StrCmp,
         Builtin::StrHash,
         Builtin::CharToInt,
@@ -1343,6 +1361,10 @@ impl Builtin {
         Builtin::RouterStatePresent,
         Builtin::RouterStateLoad,
         Builtin::RouterStateStore,
+        // Appended rather than placed beside its siblings: the self-hosted
+        // differential's numbered `no_std_only_builtin_is_callable_from_user_code`
+        // cases and its reserved-word case follow this array's order.
+        Builtin::NetConnectTimeout,
     ];
 
     /// Builtins seeded into an std module's scope only when the target is
@@ -5039,7 +5061,8 @@ mod tests {
     ///
     /// The list grows with the module, and has grown three times while
     /// `std/net` gained its listener: `NetListen` joined the original five,
-    /// then `NetLocalPort`, then `NetAccept`. This test is the reason a new net
+    /// then `NetLocalPort`, then `NetAccept`; 6.5a added `NetConnectTimeout`,
+    /// the HTTP client's connect. This test is the reason a new net
     /// builtin cannot be
     /// added to the enum and left out of `STD_ONLY` without a named failure --
     /// provided whoever adds it also adds it *here*, which no compiler
@@ -5065,6 +5088,7 @@ mod tests {
             Builtin::NetListen,
             Builtin::NetLocalPort,
             Builtin::NetAccept,
+            Builtin::NetConnectTimeout,
         ] {
             assert!(
                 Builtin::STD_ONLY.contains(&b),

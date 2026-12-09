@@ -4702,6 +4702,7 @@ impl<'a> Checker<'a> {
             | Builtin::NetListen
             | Builtin::NetLocalPort
             | Builtin::NetAccept
+            | Builtin::NetConnectTimeout
             | Builtin::BytesLen
             | Builtin::BytesFromString
             | Builtin::BytesIsUtf8
@@ -9236,10 +9237,11 @@ pub(crate) fn builtin_signature(builtin: Builtin) -> (Vec<Ty>, Ty) {
         // the syscall claim is the whole story. `NetListen` takes a `String` a
         // user program chooses, and a
         // hostname in it resolves through `std`'s `ToSocketAddrs` — a blocking
-        // lookup with no future to park on. `resolve_addr`'s own doc comment in
-        // `crates/nova-runtime/src/net.rs` records that caveat for `connect`,
-        // and it applies to `NetListen` unchanged: out of scope rather than
-        // handled. `bind` and `listen` not blocking is what makes `Ty::Int` the
+        // lookup with no future to park on. `connect` looks its names up on a
+        // thread of the runtime's since 6.5a, but `NetListen` cannot wait for
+        // one (`nova_rt_net_listen`'s doc comment in
+        // `crates/nova-runtime/src/net.rs`): out of scope rather than handled.
+        // `bind` and `listen` not blocking is what makes `Ty::Int` the
         // right return for it; resolving a name it was handed is a separate
         // path that can still block this thread.
         //
@@ -9265,6 +9267,7 @@ pub(crate) fn builtin_signature(builtin: Builtin) -> (Vec<Ty>, Ty) {
         Builtin::NetListen => (vec![Ty::String], Ty::Int),
         Builtin::NetLocalPort => (vec![Ty::Int], Ty::Int),
         Builtin::NetAccept => (vec![Ty::Int], Ty::Future(Box::new(Ty::Int))),
+        Builtin::NetConnectTimeout => (vec![Ty::String, Ty::Int], Ty::Future(Box::new(Ty::Int))),
         Builtin::BytesLen => (vec![Ty::Bytes], Ty::Int),
         Builtin::BytesFromString => (vec![Ty::String], Ty::Bytes),
         Builtin::BytesIsUtf8 => (vec![Ty::Bytes], Ty::Bool),
@@ -17618,6 +17621,12 @@ mod tests {
                     (vec![Ty::Int], Ty::Future(Box::new(Ty::Int))),
                     "`net_accept(self.fd).await` in `std/net`'s \
                      `TcpListener::accept`",
+                ),
+                Builtin::NetConnectTimeout => (
+                    (vec![Ty::String, Ty::Int], Ty::Future(Box::new(Ty::Int))),
+                    "`net_connect_timeout(addr, left).await`, the HTTP client's \
+                     connect in `std/http` (6.5a); no std code calls it before \
+                     the client lands",
                 ),
                 Builtin::BytesLen => (
                     (vec![Ty::Bytes], Ty::Int),

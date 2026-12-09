@@ -6196,7 +6196,7 @@ const LL_ERRORS: [(&str, &str); 4] = [
 
 /// The forms of [`ll_forms`] the compared `.ll` may lack, each with its
 /// reason (5.5a, spec §2 items 5 and 7, §5.3, §6.3).
-const LL_UNREACHABLE: [(&str, &str); 7] = [
+const LL_UNREACHABLE: [(&str, &str); 8] = [
     (
         "call @nova_rt_test_selector",
         "TestSelector: only test mode's synthesized `main` calls it, and test mode's code \
@@ -6226,6 +6226,12 @@ const LL_UNREACHABLE: [(&str, &str); 7] = [
         "(Ll error float bitwise)",
         "`&`, `|`, `^`, `<<` and `&=` on `Float` are E0013 and `~` E0010 before MIR, and lowering \
          makes no other float `Bin`",
+    ),
+    (
+        "call @nova_rt_net_connect_timeout_future",
+        "NetConnectTimeout: no std function calls it until the HTTP client's connect, and a \
+         program's call is E0001; this entry goes when the client's goldens reach it, which the \
+         `reached` check below enforces",
     ),
 ];
 

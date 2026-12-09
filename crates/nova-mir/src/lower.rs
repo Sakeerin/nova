@@ -770,6 +770,7 @@ impl<'a> Lowerer<'a> {
                     Builtin::NetListen => Lowering::Runtime(RtFunc::NetListen),
                     Builtin::NetLocalPort => Lowering::Runtime(RtFunc::NetLocalPort),
                     Builtin::NetAccept => Lowering::Runtime(RtFunc::NetAccept),
+                    Builtin::NetConnectTimeout => Lowering::Runtime(RtFunc::NetConnectTimeout),
                     Builtin::BytesLen => Lowering::Runtime(RtFunc::BytesLen),
                     Builtin::BytesFromString => Lowering::Runtime(RtFunc::BytesFromString),
                     Builtin::BytesIsUtf8 => Lowering::Runtime(RtFunc::BytesIsUtf8),
