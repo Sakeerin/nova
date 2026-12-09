@@ -1,5 +1,6 @@
-//! An HTTP/1.1 server: requests read and parsed, responses built and written,
-//! and a router that sends each request to a handler by its method and path.
+//! An HTTP/1.1 server and client: requests read and parsed, responses built
+//! and written, a router that sends each request to a handler by its method
+//! and path, and a client that sends requests over plain HTTP.
 //!
 //! `Server` is the simple way in: give it a handler for each method and path
 //! pattern with `get`, `post`, `put`, `delete` or `route`, and one for every
@@ -11,19 +12,28 @@
 //! `query`, `form` and `cookies` read what a browser sends, and `Response`'s
 //! `html`, `redirect` and `with_cookie` build what it is sent back.
 //! `read_request`, `write_response` and `parse_request_head` are the
-//! parts underneath, for serving a `std/net` `TcpStream` yourself. There is
-//! no HTTP client. Every module sees these names without an import, and a
-//! module's own definition of one of them shadows the one here.
+//! parts underneath, for serving a `std/net` `TcpStream` yourself.
+//!
+//! The client sends a request and returns the server's `Response`: `get`
+//! and `post` send the common ones, and a `ClientRequest` any other, with
+//! headers of its own, a deadline and a limit on the body. A response of any
+//! status is `Ok`; an `HttpError` says why no response came that the client
+//! could read. It speaks plain HTTP only: an `https` URL is refused. Every
+//! module sees these names without an import, and a module's own definition
+//! of one of them shadows the one here.
 //!
 //! Only `Content-Length` says how long a request's body is: chunked transfer
-//! encoding is not supported, and a chunked request's body is misread as the
-//! next request. A request's header names are lower-cased, since HTTP
-//! ignores their case, and the order of a response's headers on the wire can
-//! change from one run of a program to the next.
+//! encoding is not supported in a request, and a chunked request's body is
+//! misread as the next request. The client reads a response's body by its
+//! `content-length`, as chunks, or to the connection's close. A request's
+//! header names are lower-cased, since HTTP ignores their case, and the order
+//! of a response's headers on the wire can change from one run of a program
+//! to the next.
 //!
 //! `Server::listen` serves until the process is stopped, so this example
 //! has the server `dispatch` requests parsed from bytes, with no socket,
-//! awaiting each response:
+//! awaiting each response; then the client `get`s from a server that answers
+//! one request on the loopback address:
 //!
 //! ```
 //! async fn hello(req: Request) -> Response {
@@ -53,16 +63,33 @@
 //!     let post = bytes_from_string("GET /posts/7?tab=2 HTTP/1.1\r\n\r\n")
 //!     let shown = app.dispatch(parse_request_head(post, Limits::default()).unwrap().unwrap()).await
 //!     assert_eq(shown.body.to_string().unwrap(), "post 7")
+//!
+//!     // The client, against a server that answers one request.
+//!     let listener = bind("127.0.0.1:0").unwrap()
+//!     let server = spawn(serve_one(listener, app))
+//!     let got = get("http://127.0.0.1:${listener.local_port().unwrap()}/hello").await.unwrap()
+//!     assert_eq(got.status, 200)
+//!     assert_eq(got.body.to_string().unwrap(), "hi")
+//!     server.join().await
+//!     listener.close().await.unwrap()
+//! }
+//!
+//! // One request read from `listener`, answered by `app`.
+//! async fn serve_one(listener: TcpListener, app: Server) {
+//!     let conn = listener.accept().await.unwrap()
+//!     let req = read_request(conn, Limits::default()).await.unwrap()
+//!     write_response(conn, app.dispatch(req).await).await.unwrap()
+//!     conn.close().await.unwrap()
 //! }
 //! ```
 
-// Nova standard library -- HTTP/1.1, server side.
+// Nova standard library -- HTTP/1.1, server and client.
 //
 // Compiled as an implicit module and glob-imported into every user module, so
 // these names need no `import` (see docs/adr/0004-stdlib-compile-model.md).
 // The transport is `std/net`. Parsing and serialising never open a socket;
-// `Server::listen`, at the end of this file, binds one and is the only code
-// here that does.
+// `Server::listen` binds one, and the client, at the end of this file,
+// connects one for each request it sends.
 //
 // **What ships, against `nova-spec/20-STDLIB.md` section 6.** That section
 // specifies a router over `pub type Handler = async fn(Request) -> Response`.
@@ -78,7 +105,9 @@
 // function. Routes by method, `:name` parameters
 // (`req.params`), `405`, and the form, query and cookie readers shipped in
 // Phase 4.7 (docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md
-// §3); there is no client. `Server::listen` shuts down gracefully on SIGTERM or SIGINT
+// §3). The client, `get`, `post` and `ClientRequest`, over plain HTTP, is
+// 6.5a's (that spec's §3.2 and §3.3), at the end of this file; `https` waits
+// for 6.5b. `Server::listen` shuts down gracefully on SIGTERM or SIGINT
 // (Ctrl+Break or Ctrl+C on Windows); see its own comment and
 // docs/adr/0022-process-shutdown-signals.md. See also
 // docs/adr/0019-offset-table-intrinsic-boundary.md and section 6's own dated
@@ -166,20 +195,32 @@ pub type Method =
 // `InvalidUtf8`, `BodyTooLarge` and `Transport` have no runtime counterpart
 // and no `ERR_*` code: `std/http` reports all three itself, so none of them
 // needs to stay in sync with the intrinsic's own numbering the way the first
-// seven do.
-/// Why reading or parsing a request failed.
+// seven do. Nor do the client's seven, appended after `Transport` in 6.5a
+// (spec docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+// §3.5): the client maps `http_parse_response`'s codes 1 and 2 to the first
+// two kinds and every other code to `BadResponse` itself. The deadline's kind
+// is `Timeout`, not `TimedOut`, which is `std/io`'s `IoErrorKind`'s in every
+// module, this one included, so no two std types share a variant name.
+/// Why reading or parsing a request failed, or why a request the client sent
+/// got no response it could read.
 pub type HttpErrorKind =
     /// The request head is too long: longer than the `max_head_bytes` of the
-    /// `Limits` given, or than 8,192 bytes, whatever the limit.
+    /// `Limits` given, or than 8,192 bytes, whatever the limit. For the
+    /// client, a response's head, or its chunked body's trailers, is longer
+    /// than 65,536 bytes.
     | HeadTooLarge
     /// The request head has more headers than the `max_header_count` of the
-    /// `Limits` given, or more than 100, whatever the limit.
+    /// `Limits` given, or more than 100, whatever the limit. For the client,
+    /// a response's head has more than 100 headers.
     | TooManyHeaders
     /// The request line is malformed: its method, target or version is not
-    /// valid, or the version is not `HTTP/1.0` or `HTTP/1.1`.
+    /// valid, or the version is not `HTTP/1.0` or `HTTP/1.1`. For the
+    /// client, the method of the request it was to send is not an HTTP token.
     | BadRequestLine
     /// A header line is malformed, or `Content-Length` appears twice or is
-    /// not a whole number written in digits.
+    /// not a whole number written in digits. For the client, a header the
+    /// request was to send has a name that is not an HTTP token, or a value
+    /// holding a carriage return, a line feed or a NUL.
     | BadHeader
     /// A line ends badly, as with a carriage return not followed by a line
     /// feed.
@@ -190,22 +231,53 @@ pub type HttpErrorKind =
     /// Part of a parsed head lay outside the bytes given, which the parser
     /// is not expected to do.
     | SliceOutOfBuffer
-    /// A header's value is not valid UTF-8.
+    /// A header's value is not valid UTF-8, in a request or, for the
+    /// client, in a response.
     | InvalidUtf8
     /// `Content-Length` is more than the `max_body_bytes` of the `Limits`
-    /// given.
+    /// given. For the client, a response's body is longer than the
+    /// request's `max_body_bytes`.
     | BodyTooLarge
     /// Reading from the connection failed, or the connection closed before
-    /// the request was complete.
+    /// the request was complete. For the client, writing the request or
+    /// reading the response failed, or the connection closed before the
+    /// response was complete.
     | Transport
+    /// The client was given a URL it cannot read: not `http` or `https`, no
+    /// host, a host that is not a name or an address, user information, a
+    /// bad port, or a character that is not visible ASCII.
+    | InvalidUrl
+    /// The client could not look the URL's host up.
+    | Resolve
+    /// The client could not connect to the URL's host: no address it has
+    /// took the connection.
+    | Connect
+    /// The request's deadline passed before its response had arrived whole.
+    | Timeout
+    /// TLS failed. The client does not support `https` yet, and refuses an
+    /// `https` URL with this kind.
+    | Tls
+    /// More redirects came than the request's `max_redirects` allows. The
+    /// client does not follow redirects yet, so it does not return this kind.
+    | TooManyRedirects
+    /// A response the client cannot read: a malformed head, a
+    /// `101 Switching Protocols`, a bad `content-length` or a malformed
+    /// chunked body.
+    | BadResponse
 
-/// The error `read_request` and `parse_request_head` return.
+/// The error `read_request`, `parse_request_head` and the client return.
 pub record HttpError {
     /// What went wrong.
     pub kind: HttpErrorKind,
     /// A short description, such as `duplicate Content-Length header`. For a
     /// `Transport` error it is the connection's own error message, or
-    /// `connection closed mid-head` or `connection closed mid-body`.
+    /// `connection closed mid-head` or `connection closed mid-body`. The
+    /// client's say what failed: `invalid URL: ` and what is wrong with it,
+    /// the runtime's `cannot look up <host>: ` and why, `cannot connect to
+    /// <host>:<port>: ` and why, `the request took longer than <ms> ms`,
+    /// `https is not supported yet`, or what the response got wrong, such as
+    /// `malformed chunked body`. None holds more of the URL than its host
+    /// and port.
     pub message: String,
 }
 
@@ -752,12 +824,21 @@ fn method_from(token: String) -> Method {
 /// ones, and each sets `content-length`. A response built by hand should set
 /// it too: `Server` keeps the connection open after a response, so without it
 /// a client cannot tell where the body ends.
+///
+/// The client returns one for each response it reads, as
+/// `ClientRequest::send` says: its header names lower-cased, a repeated
+/// header's values joined, `connection`, `keep-alive` and
+/// `transfer-encoding` removed and `content-length` set to its body's
+/// length, except in the answer to a `HEAD` and in a `304`, where it is kept
+/// as sent, so that a handler can return it as it is; its `cookies` are
+/// empty.
 pub record Response {
     /// The status code, such as 200 or 404. It is written as given, without
     /// a check.
     pub status: Int,
     /// The headers, by name. Each name is written as given, and their order
-    /// on the wire can change from one run of a program to the next.
+    /// on the wire can change from one run of a program to the next. In a
+    /// response from the client, each name is lower-cased.
     pub headers: Map<String, String>,
     /// The body.
     pub body: Bytes,
@@ -873,8 +954,10 @@ impl Response {
 
     // `200 OK` carrying `v` as JSON text, with `content-type` and
     // `content-length` set. It takes the name section 6 gives a client-side
-    // decoder (`json<T: FromJson>(self)`): there is no client, and one type
-    // cannot have both, so the constructor has it.
+    // decoder (`json<T: FromJson>(self)`): it came first, and one type cannot
+    // have both, so the client's decoder is `json_body` below (spec
+    // docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+    // §3.2).
     /// Returns a `200 OK` response carrying `v` as JSON text, as `stringify`
     /// writes it, with `content-type` set to `application/json` and
     /// `content-length` set.
@@ -887,6 +970,48 @@ impl Response {
         h.insert("content-length", "${body.len()}")
         h.insert("content-type", "application/json")
         Response { status: 200, headers: h, body: body, cookies: [] }
+    }
+
+    // `parse` of the body, as the client's `Response` carries it. A
+    // `JsonValue`, not section 6's `json<T: FromJson>`: `FromJson` has impls
+    // for four scalar types only (spec §3.2, H6).
+    /// Returns the body parsed as JSON.
+    ///
+    /// The body is read as UTF-8 and parsed as `parse` parses text; a body
+    /// that is not UTF-8 is a `JsonError` whose `msg` is `the body is not
+    /// valid UTF-8`, at 0. The `content-type` header is not looked at.
+    ///
+    /// A response from a server this example starts on the loopback address:
+    ///
+    /// ```
+    /// async fn serve_one(listener: TcpListener) {
+    ///     let conn = listener.accept().await.unwrap()
+    ///     let _ = read_request(conn, Limits::default()).await.unwrap()
+    ///     write_response(conn, Response::text(200, "[1, \"two\", null]")).await.unwrap()
+    ///     conn.close().await.unwrap()
+    /// }
+    ///
+    /// async fn main() {
+    ///     let listener = bind("127.0.0.1:0").unwrap()
+    ///     let server = spawn(serve_one(listener))
+    ///     let resp = get("http://127.0.0.1:${listener.local_port().unwrap()}/").await.unwrap()
+    ///     assert_eq(stringify(resp.json_body().unwrap()), "[1,\"two\",null]")
+    ///     server.join().await
+    ///     listener.close().await.unwrap()
+    ///
+    ///     // Bytes that are not UTF-8 are not JSON.
+    ///     let odd = Response::ok(bytes_from_ints([255]))
+    ///     match odd.json_body() {
+    ///         Ok(_) => assert(false, "not JSON")
+    ///         Err(e) => assert_eq(e.msg, "the body is not valid UTF-8")
+    ///     }
+    /// }
+    /// ```
+    pub fn json_body(self) -> Result<JsonValue, JsonError> {
+        match self.body.to_string() {
+            Some(text) => parse(text)
+            None => Err(JsonError { msg: "the body is not valid UTF-8", at: 0 })
+        }
     }
 
     // The response as it goes on the wire.
@@ -2182,4 +2307,996 @@ fn holds(names: Vec<String>, name: String) -> Bool {
         i = i + 1
     }
     false
+}
+
+// ---------------------------------------------------------------------------
+// The client: `get`, `post` and `ClientRequest`, over plain HTTP (spec
+// docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+// §3.2, §3.3).
+//
+// One connection per request, `connection: close` sent and the connection
+// closed after the response, on every path, success or error. One deadline
+// covers the whole exchange, from `send`'s start to the body's end, and each
+// wait gets what is left of it: the connect through `net_connect_timeout`,
+// which closes its own socket at the deadline (spec §3.4.4), the write under
+// `std/time`'s `timeout`, and each read through `read_timeout`. So no wait
+// of the client is without a deadline. The exchange runs in a task of its
+// own, which `send` joins: a caller abandoned under a `timeout`, such as a
+// handler past the server's request deadline, leaves that task to finish by
+// its own deadline and close its socket. A returning `main` waits for it, as
+// for every task (`block_on`); `exit` does not.
+//
+// The response head is parsed by one intrinsic, `http_parse_response`, the
+// request parser's twin (spec §3.3.3), from at most the first 65,536 bytes
+// read, so body bytes read with the head never count against its wall. A
+// body arrives in pieces, kept in a `Vec<Bytes>` and joined once, pairwise,
+// so its bytes are copied about `log2` of the number of pieces times rather
+// than once per piece (spec §3.3.4).
+//
+// **The head is read by re-parsing the bytes read so far after each read,**
+// as `read_request` does, so a server that sends its head a byte at a time
+// costs a parse of up to 65,536 bytes per byte: bounded by the head's wall
+// and the deadline, not engineered around.
+//
+// **Redirects are not followed yet:** a `3xx` comes back as any other
+// response does, whatever `max_redirects` says.
+
+// The defaults of `ClientRequest::new` (H8): a deadline of 30 seconds, a
+// body of 10 MiB, 10 redirects.
+const CLIENT_TIMEOUT_MS: Int = 30000
+
+const CLIENT_MAX_BODY_BYTES: Int = 10485760
+
+const CLIENT_MAX_REDIRECTS: Int = 10
+
+// The response head's wall, the runtime's `RESPONSE_MAX_HEAD_BYTES`, which a
+// chunked body's trailers count against too; the most one read asks for; and
+// the longest chunk-size line read.
+const CLIENT_HEAD_BYTES: Int = 65536
+
+const CLIENT_READ_BYTES: Int = 65536
+
+const CLIENT_SIZE_LINE_BYTES: Int = 4096
+
+/// Sends a `GET` request to `url` and returns the response.
+///
+/// It is `ClientRequest::new(Get, url).send()`, which says what is sent, how
+/// the response is read and what each error means. A response of any status
+/// is `Ok`, a `404` or a `500` among them.
+///
+/// A request to a server this example starts on the loopback address:
+///
+/// ```
+/// async fn serve_one(listener: TcpListener) {
+///     let conn = listener.accept().await.unwrap()
+///     let req = read_request(conn, Limits::default()).await.unwrap()
+///     write_response(conn, Response::text(200, "you asked for ${req.path}")).await.unwrap()
+///     conn.close().await.unwrap()
+/// }
+///
+/// async fn main() {
+///     let listener = bind("127.0.0.1:0").unwrap()
+///     let server = spawn(serve_one(listener))
+///     let url = "http://127.0.0.1:${listener.local_port().unwrap()}/items?page=2"
+///     let resp = get(url).await.unwrap()
+///     assert_eq(resp.status, 200)
+///     assert_eq(resp.body.to_string().unwrap(), "you asked for /items?page=2")
+///     server.join().await
+///     listener.close().await.unwrap()
+/// }
+/// ```
+pub async fn get(url: String) -> Result<Response, HttpError> {
+    ClientRequest::new(Get, url).send().await
+}
+
+/// Sends a `POST` request to `url` carrying `body`, sent as `content_type`,
+/// and returns the response.
+///
+/// It is `ClientRequest::new(Post, url).header("content-type",
+/// content_type).body(body).send()`, which says what is sent, how the
+/// response is read and what each error means.
+///
+/// A form sent to a server this example starts on the loopback address:
+///
+/// ```
+/// async fn serve_one(listener: TcpListener) {
+///     let conn = listener.accept().await.unwrap()
+///     let req = read_request(conn, Limits::default()).await.unwrap()
+///     let name = req.form().get("name").unwrap_or("nobody")
+///     write_response(conn, Response::text(201, "saved ${name}")).await.unwrap()
+///     conn.close().await.unwrap()
+/// }
+///
+/// async fn main() {
+///     let listener = bind("127.0.0.1:0").unwrap()
+///     let server = spawn(serve_one(listener))
+///     let url = "http://127.0.0.1:${listener.local_port().unwrap()}/people"
+///     let form = bytes_from_string("name=Ada+Lovelace")
+///     let resp = post(url, "application/x-www-form-urlencoded", form).await.unwrap()
+///     assert_eq(resp.status, 201)
+///     assert_eq(resp.body.to_string().unwrap(), "saved Ada Lovelace")
+///     server.join().await
+///     listener.close().await.unwrap()
+/// }
+/// ```
+pub async fn post(url: String, content_type: String, body: Bytes) -> Result<Response, HttpError> {
+    ClientRequest::new(Post, url).header("content-type", content_type).body(body).send().await
+}
+
+// A request for `send`. Its fields are private and named apart from its
+// methods (spec §3.2, H5): it is built only by `new` and the builders, each
+// of which returns a copy, so a field added later breaks nothing.
+/// A request for the client to send: a method, a URL, headers and a body,
+/// and the limits it is sent within.
+///
+/// Build one with `ClientRequest::new`, then change it with `header`,
+/// `body`, `timeout_ms`, `max_body_bytes` and `max_redirects`, each of
+/// which returns a copy and leaves the request it is called on as it was, so
+/// calls chain; then `send` it. `get` and `post` build and send the common
+/// ones.
+///
+/// The URL is `http://` or `https://`, a host, which is a name, an IPv4
+/// address or an IPv6 address in brackets, an optional port, and an
+/// optional path and query; a fragment, after `#`, is dropped. Every
+/// character must be visible ASCII, from `!` to `~`: the client encodes
+/// nothing, so a space or a character outside ASCII is refused, and so is
+/// user information, `name:password@`, before the host. Without a port, the
+/// port is 80 for `http`. An `https` URL is refused: TLS is not supported
+/// yet.
+///
+/// The client reads no proxy settings from the environment, such as
+/// `HTTP_PROXY`, and keeps no connection open between requests.
+pub record ClientRequest {
+    method: Method,
+    url: String,
+    fields: Map<String, String>,
+    content: Bytes,
+    deadline_ms: Int,
+    body_limit: Int,
+    redirect_limit: Int,
+}
+
+impl ClientRequest {
+    /// Returns a request for `method` to `url`, with no headers or body of
+    /// its own, under the default limits.
+    ///
+    /// The defaults: the response must arrive within 30,000 milliseconds of
+    /// `send`'s start, its body may be up to 10,485,760 bytes (10 MiB), and
+    /// the limit on redirects is 10. Nothing is checked until `send`.
+    ///
+    /// A request with a header of its own and a deadline, to a server this
+    /// example starts on the loopback address:
+    ///
+    /// ```
+    /// async fn serve_one(listener: TcpListener) {
+    ///     let conn = listener.accept().await.unwrap()
+    ///     let req = read_request(conn, Limits::default()).await.unwrap()
+    ///     let token = req.headers.get("x-token").unwrap_or("none")
+    ///     write_response(conn, Response::text(200, "token ${token}")).await.unwrap()
+    ///     conn.close().await.unwrap()
+    /// }
+    ///
+    /// async fn main() {
+    ///     let listener = bind("127.0.0.1:0").unwrap()
+    ///     let server = spawn(serve_one(listener))
+    ///     let url = "http://127.0.0.1:${listener.local_port().unwrap()}/"
+    ///     let req = ClientRequest::new(Get, url).header("X-Token", "abc").timeout_ms(5000)
+    ///     let resp = req.send().await.unwrap()
+    ///     assert_eq(resp.body.to_string().unwrap(), "token abc") // names are lower-cased
+    ///     server.join().await
+    ///     listener.close().await.unwrap()
+    /// }
+    /// ```
+    pub fn new(method: Method, url: String) -> ClientRequest {
+        ClientRequest {
+            method: method,
+            url: url,
+            fields: Map::new(),
+            content: bytes_from_string(""),
+            deadline_ms: CLIENT_TIMEOUT_MS,
+            body_limit: CLIENT_MAX_BODY_BYTES,
+            redirect_limit: CLIENT_MAX_REDIRECTS,
+        }
+    }
+
+    // The map is copied before the insert, as `Server::route` copies its
+    // routes: a `Map` is shared on assignment, so inserting into `self`'s
+    // would change every request built from the same base.
+    /// Returns a copy of this request that sends the header `name` with
+    /// `value`, in place of any value it gave that name before.
+    ///
+    /// `name` is lower-cased, since HTTP ignores the case of header names. A
+    /// `host` or `user-agent` header is sent in place of the client's own.
+    /// A `content-length`, `transfer-encoding` or `connection` header is not
+    /// sent: the client writes its own. A `name` that is not an HTTP token,
+    /// or a `value` holding a carriage return, a line feed or a NUL, makes
+    /// `send` return a `BadHeader` error naming the header, before anything
+    /// is sent.
+    pub fn header(self, name: String, value: String) -> ClientRequest {
+        let mut fields: Map<String, String> = Map::new()
+        let names = self.fields.keys()
+        let mut i = 0
+        while i < names.len() {
+            match self.fields.get(names[i]) {
+                Some(v) => { let _ = fields.insert(names[i], v) }
+                None => {}
+            }
+            i = i + 1
+        }
+        let _ = fields.insert(name.to_lower(), value)
+        let mut r = copied(self)
+        r.fields = fields
+        r
+    }
+
+    /// Returns a copy of this request that sends `body`.
+    ///
+    /// The client sends it with a `content-length` header giving its length.
+    /// A `POST`, `PUT` or `PATCH` without a body is sent with
+    /// `content-length: 0`.
+    pub fn body(self, body: Bytes) -> ClientRequest {
+        let mut r = copied(self)
+        r.content = body
+        r
+    }
+
+    /// Returns a copy of this request that gives up once `ms` milliseconds
+    /// have passed, from the start of `send` to the end of the response.
+    ///
+    /// The deadline covers connecting, writing the request and reading the
+    /// response, each wait getting what is left of it; once it has passed,
+    /// `send` closes the connection and returns a `Timeout` error. With `ms`
+    /// below 1, `send` returns `Timeout` at once, before it connects.
+    pub fn timeout_ms(self, ms: Int) -> ClientRequest {
+        let mut r = copied(self)
+        r.deadline_ms = ms
+        r
+    }
+
+    /// Returns a copy of this request that refuses a response whose body is
+    /// longer than `n` bytes.
+    ///
+    /// `send` then returns a `BodyTooLarge` error: before reading the body,
+    /// when its `content-length` says it is longer, and otherwise as soon as
+    /// the bytes read pass `n`. A negative `n` is taken as 0. Without a call
+    /// to it, the limit is 10,485,760 bytes (10 MiB).
+    ///
+    /// A server this example starts on the loopback address announces a body
+    /// one byte over that default, and sends none: the client refuses the
+    /// response from its head alone.
+    ///
+    /// ```
+    /// async fn serve_one(listener: TcpListener) {
+    ///     let conn = listener.accept().await.unwrap()
+    ///     let _ = read_request(conn, Limits::default()).await.unwrap()
+    ///     let head = "HTTP/1.1 200 OK\r\ncontent-length: 10485761\r\n\r\n"
+    ///     let _ = conn.write(bytes_from_string(head)).await.unwrap()
+    ///     conn.close().await.unwrap()
+    /// }
+    ///
+    /// async fn main() {
+    ///     let listener = bind("127.0.0.1:0").unwrap()
+    ///     let server = spawn(serve_one(listener))
+    ///     let url = "http://127.0.0.1:${listener.local_port().unwrap()}/"
+    ///     match get(url).await {
+    ///         Ok(_) => assert(false, "a body over the default limit")
+    ///         Err(e) => assert_eq(e.message, "the response's body is longer than 10485760 bytes")
+    ///     }
+    ///     server.join().await
+    ///     listener.close().await.unwrap()
+    /// }
+    /// ```
+    pub fn max_body_bytes(self, n: Int) -> ClientRequest {
+        let mut r = copied(self)
+        r.body_limit = if n < 0 { 0 } else { n }
+        r
+    }
+
+    /// Returns a copy of this request whose limit on redirects is `n`, a
+    /// negative `n` taken as 0.
+    ///
+    /// The client does not follow redirects yet: a redirect, such as a `303
+    /// See Other`, is returned as any other response is, whatever the limit.
+    pub fn max_redirects(self, n: Int) -> ClientRequest {
+        let mut r = copied(self)
+        r.redirect_limit = if n < 0 { 0 } else { n }
+        r
+    }
+
+    // Spawned and joined (spec §3.3.6): see this section's header.
+    /// Sends the request and returns the response.
+    ///
+    /// An `async fn`: the request is sent from a task of its own, which this
+    /// call waits for, and other tasks run meanwhile. Abandoning the call,
+    /// as a `timeout` around it or a server's 10-second request deadline
+    /// does, leaves that task to finish within the request's own deadline
+    /// and close its connection. A `main` that returns waits for that task,
+    /// up to that deadline, before the program ends; `exit` ends the program
+    /// at once. A handler that sends a request should give it a deadline
+    /// under the server's 10 seconds, with `timeout_ms`.
+    ///
+    /// The request goes on one connection, which is closed after the
+    /// response: the request line, then `host` (the URL's host, with its
+    /// port unless it is the scheme's own), `user-agent: nova`,
+    /// `connection: close`, `content-length` when there is a body, and the
+    /// request's own headers, in an order that can change from one run to
+    /// the next, then the body. A host name is looked up on a thread of the
+    /// runtime's, and each address it gives is tried in turn.
+    ///
+    /// A response of any status is `Ok`, a `404` or a `500` among them, and
+    /// a redirect too. Its headers' names are lower-cased, each value
+    /// without the spaces and tabs around it; a name sent more than once has
+    /// its values joined with `", "` in the order they came, except
+    /// `set-cookie`, of which the last is kept; `connection`, `keep-alive`
+    /// and `transfer-encoding` are removed, and `content-length` is set to
+    /// the body's length, except in the answer to a `HEAD` and in a `304`,
+    /// where it is kept as sent. Its `body` is read by `content-length`, as
+    /// chunks, or to the connection's close, and is empty in the answer to a
+    /// `HEAD`, a `204` and a `304`. Its `cookies` are empty: the
+    /// `set-cookie` header is not parsed. Interim responses, such as `100
+    /// Continue`, are skipped.
+    ///
+    /// Returns an `HttpError`, before anything is sent, of kind `Timeout`
+    /// for a deadline below 1, `BadRequestLine` for a method that is not an
+    /// HTTP token, `BadHeader` for a header that cannot be sent, `InvalidUrl`
+    /// for a URL the client cannot read, and `Tls` for an `https` one; then
+    /// `Resolve` if the host cannot be looked up, `Connect` if no address
+    /// takes the connection, `Timeout` once the deadline passes, `Transport`
+    /// if a write or a read fails or the connection closes before the
+    /// response is whole, `HeadTooLarge` or `TooManyHeaders` for a head over
+    /// 65,536 bytes or 100 headers, `InvalidUtf8` for a header value that is
+    /// not UTF-8, `BodyTooLarge` for a body over `max_body_bytes`, and
+    /// `BadResponse` for a response it cannot read.
+    ///
+    /// A request to a server this example starts on the loopback address,
+    /// and one the client refuses:
+    ///
+    /// ```
+    /// async fn serve_one(listener: TcpListener) {
+    ///     let conn = listener.accept().await.unwrap()
+    ///     let req = read_request(conn, Limits::default()).await.unwrap()
+    ///     let agent = req.headers.get("user-agent").unwrap_or("")
+    ///     write_response(conn, Response::text(200, "${req.body.len()} bytes from ${agent}")).await.unwrap()
+    ///     conn.close().await.unwrap()
+    /// }
+    ///
+    /// async fn main() {
+    ///     let listener = bind("127.0.0.1:0").unwrap()
+    ///     let server = spawn(serve_one(listener))
+    ///     let url = "http://127.0.0.1:${listener.local_port().unwrap()}/notes"
+    ///     let req = ClientRequest::new(Put, url).body(bytes_from_string("hello"))
+    ///     let resp = req.send().await.unwrap()
+    ///     assert_eq(resp.body.to_string().unwrap(), "5 bytes from nova")
+    ///     server.join().await
+    ///     listener.close().await.unwrap()
+    ///
+    ///     // A URL with a space in it is refused before anything is sent.
+    ///     let refused = ClientRequest::new(Get, "http://127.0.0.1/a b").send().await
+    ///     match refused {
+    ///         Ok(_) => assert(false, "a space is not visible ASCII")
+    ///         Err(e) => assert_eq(e.message, "invalid URL: a character that is not visible ASCII")
+    ///     }
+    /// }
+    /// ```
+    pub async fn send(self) -> Result<Response, HttpError> { spawn(exchange(self)).join().await }
+}
+
+// A copy of `r`, for a builder to change one field of.
+fn copied(r: ClientRequest) -> ClientRequest {
+    ClientRequest {
+        method: r.method,
+        url: r.url,
+        fields: r.fields,
+        content: r.content,
+        deadline_ms: r.deadline_ms,
+        body_limit: r.body_limit,
+        redirect_limit: r.redirect_limit,
+    }
+}
+
+// A URL as the client reads it (spec §3.3.1): its scheme, lower-cased; its
+// host, lower-cased, an IPv6 address without its brackets; its port; and the
+// target its request line carries.
+record ClientUrl { scheme: String, host: String, port: Int, target: String }
+
+// A response being read: its connection, the bytes read and not yet used,
+// from `at` on, and the deadline, `ms` milliseconds from `started`.
+record Incoming { conn: TcpStream, buf: Bytes, at: Int, ms: Int, started: Instant }
+
+// One request and its response, in the task `send` spawns (spec §3.3.2):
+// the deadline and the request checked, the URL read, the connection made
+// with what is left of the deadline, the exchange, and the connection
+// closed, whatever the exchange's result.
+async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
+    let started = Instant::now()
+    if r.deadline_ms < 1 { return Err(too_late(r.deadline_ms)) }
+    if !is_token(method_name(r.method)) {
+        return Err(HttpError { kind: BadRequestLine, message: "the method is not an HTTP token" })
+    }
+    let names = r.fields.keys()
+    let mut i = 0
+    while i < names.len() {
+        let name = names[i]
+        if !is_token(name) {
+            let message = "the header name ${name} is not an HTTP token"
+            return Err(HttpError { kind: BadHeader, message: message })
+        }
+        if !all_chars(r.fields.get(name).unwrap_or(""), is_field_char) {
+            let message = "the header ${name} holds a carriage return, a line feed or a NUL"
+            return Err(HttpError { kind: BadHeader, message: message })
+        }
+        i = i + 1
+    }
+    let u = match url_of(r.url) {
+        Ok(u) => u
+        Err(e) => return Err(e)
+    }
+    if u.scheme == "https" {
+        return Err(HttpError { kind: Tls, message: "https is not supported yet" })
+    }
+    let left = r.deadline_ms - started.elapsed().as_millis()
+    if left < 1 { return Err(too_late(r.deadline_ms)) }
+    let addr = "${bracketed(u.host)}:${u.port}"
+    // Straight-line from the await to the slot reads, as `std/net`'s
+    // `connect` is: the status's message and descriptor are the task's.
+    let status = net_connect_timeout(addr, left).await
+    if status != 0 {
+        let why = fs_last_error_message()
+        // `NotFound` is a failed lookup and `TimedOut` the deadline
+        // (`crates/nova-runtime/src/net.rs`); anything else, the connect.
+        if status == 1 { return Err(HttpError { kind: Resolve, message: why }) }
+        if status == 6 { return Err(too_late(r.deadline_ms)) }
+        return Err(HttpError { kind: Connect, message: "cannot connect to ${addr}: ${why}" })
+    }
+    let conn = TcpStream { fd: decode_count(fs_take_bytes()) }
+    let c = Incoming {
+        conn: conn,
+        buf: bytes_from_string(""),
+        at: 0,
+        ms: r.deadline_ms,
+        started: started,
+    }
+    let result = exchanged(r, u, c).await
+    let _ = conn.close().await
+    result
+}
+
+// The request written on `c`'s connection, and its response read.
+async fn exchanged(r: ClientRequest, u: ClientUrl, c: Incoming) -> Result<Response, HttpError> {
+    let left = c.ms - c.started.elapsed().as_millis()
+    if left < 1 { return Err(too_late(c.ms)) }
+    match timeout(Duration::from_millis(left), written(c.conn, request_bytes(r, u))).await {
+        Ok(w) => {
+            match w {
+                Ok(_) => {}
+                Err(e) => return Err(HttpError { kind: Transport, message: e.message })
+            }
+        }
+        Err(_) => return Err(too_late(c.ms))
+    }
+    let head_only = method_name(r.method) == "HEAD"
+    response_of(c, head_only, r.body_limit).await
+}
+
+// The request as it goes on the wire (spec §3.2): the request line, `host`,
+// `user-agent`, `connection: close` and `content-length`, then the request's
+// own headers but those, a blank line, and the body.
+fn request_bytes(r: ClientRequest, u: ClientUrl) -> Bytes {
+    let verb = method_name(r.method)
+    let default_port = if u.scheme == "https" { 443 } else { 80 }
+    let host = if u.port == default_port {
+        bracketed(u.host)
+    } else {
+        "${bracketed(u.host)}:${u.port}"
+    }
+    let mut head = "${verb} ${u.target} HTTP/1.1\r\n"
+    head = "${head}host: ${r.fields.get("host").unwrap_or(host)}\r\n"
+    head = "${head}user-agent: ${r.fields.get("user-agent").unwrap_or("nova")}\r\n"
+    head = "${head}connection: close\r\n"
+    let n = r.content.len()
+    if n > 0 || verb == "POST" || verb == "PUT" || verb == "PATCH" {
+        head = "${head}content-length: ${n}\r\n"
+    }
+    let names = r.fields.keys()
+    let mut i = 0
+    while i < names.len() {
+        let name = names[i]
+        if !is_written_by_the_client(name) {
+            head = "${head}${name}: ${r.fields.get(name).unwrap_or("")}\r\n"
+        }
+        i = i + 1
+    }
+    bytes_from_string("${head}\r\n").concat(r.content)
+}
+
+// Whether the client writes the header `name` itself, so a request's own is
+// not sent: the framing headers, and `host` and `user-agent`, which a
+// request's own replaces in their place.
+fn is_written_by_the_client(name: String) -> Bool {
+    name == "host"
+        || name == "user-agent"
+        || name == "connection"
+        || name == "content-length"
+        || name == "transfer-encoding"
+}
+
+// All of `wire` written to `conn`, as `write_response` writes a response.
+async fn written(conn: TcpStream, wire: Bytes) -> Result<Int, IoError> {
+    let total = wire.len()
+    let mut sent = 0
+    while sent < total {
+        let n = match conn.write(wire.slice(sent, total)).await {
+            Ok(n) => n
+            Err(e) => return Err(e)
+        }
+        if n <= 0 { return Err(IoError { kind: Other, message: "write made no progress" }) }
+        sent = sent + n
+    }
+    Ok(total)
+}
+
+// The response on `c` (spec §3.3.3, §3.3.4): heads read until a final one,
+// an interim `1xx` skipped and a `101` refused; its headers, joined; its
+// body by its framing, none for a `HEAD` (`head_only`), a `204` or a `304`.
+async fn response_of(mut c: Incoming, head_only: Bool, limit: Int) -> Result<Response, HttpError> {
+    let mut t: [Int] = []
+    while t.len() == 0 {
+        let window = head_window(c.buf, CLIENT_HEAD_BYTES)
+        let parsed = http_parse_response(window)
+        if parsed[0] == 0 {
+            let start = parsed[parsed.len() - 1]
+            if parsed[1] == 101 {
+                return Err(bad_response("101 Switching Protocols was not asked for"))
+            }
+            if parsed[1] >= 100 && parsed[1] < 200 {
+                c.buf = c.buf.slice(start, c.buf.len())
+            } else {
+                t = parsed
+            }
+        } else if parsed[0] == 1 {
+            if window.len() >= CLIENT_HEAD_BYTES {
+                let message = "the response's head is longer than 65536 bytes"
+                return Err(HttpError { kind: HeadTooLarge, message: message })
+            }
+            match more(c).await {
+                Ok(got) => {
+                    if !got {
+                        return Err(
+                            HttpError { kind: Transport, message: "connection closed mid-head" },
+                        )
+                    }
+                }
+                Err(e) => return Err(e)
+            }
+        } else if parsed[0] == -1 {
+            let message = "the response's head is longer than 65536 bytes"
+            return Err(HttpError { kind: HeadTooLarge, message: message })
+        } else if parsed[0] == -2 {
+            let message = "the response has more than 100 headers"
+            return Err(HttpError { kind: TooManyHeaders, message: message })
+        } else {
+            return Err(bad_response("the response's head is malformed"))
+        }
+    }
+    let status = t[1]
+    let n = t[2]
+    let mut headers: Map<String, String> = Map::new()
+    let mut lengths = 0
+    let mut i = 0
+    while i < n {
+        let at = 3 + 4 * i
+        let name = text_at(c.buf, t[at], t[at + 1]).to_lower()
+        let mut value = match text_at_utf8(c.buf, t[at + 2], t[at + 3]) {
+            Ok(v) => v
+            Err(e) => return Err(e)
+        }
+        if name == "content-length" { lengths = lengths + 1 }
+        if name != "set-cookie" {
+            match headers.get(name) {
+                Some(before) => value = "${before}, ${value}"
+                None => {}
+            }
+        }
+        let _ = headers.insert(name, value)
+        i = i + 1
+    }
+    c.at = t[3 + 4 * n]
+    let mut body = bytes_from_string("")
+    if !head_only && status != 204 && status != 304 {
+        match framed_body(c, headers, lengths, limit).await {
+            Ok(b) => body = b
+            Err(e) => return Err(e)
+        }
+    }
+    let _ = headers.remove("connection")
+    let _ = headers.remove("keep-alive")
+    let _ = headers.remove("transfer-encoding")
+    if !head_only && status != 304 { let _ = headers.insert("content-length", "${body.len()}") }
+    Ok(Response { status: status, headers: headers, body: body, cookies: [] })
+}
+
+// The body `headers` frame on `c` (spec §3.3.4): chunked when the last
+// coding of `transfer-encoding` is, and to the close for any other coding;
+// else `content-length`'s bytes, seen `lengths` times; else to the close.
+async fn framed_body(
+    c: Incoming,
+    headers: Map<String, String>,
+    lengths: Int,
+    limit: Int,
+) -> Result<Bytes, HttpError> {
+    match headers.get("transfer-encoding") {
+        Some(codings) => {
+            let all = codings.split(",")
+            if all[all.len() - 1].trim().to_lower() == "chunked" {
+                return chunked_body(c, limit).await
+            }
+            return body_to_close(c, limit).await
+        }
+        None => {}
+    }
+    match headers.get("content-length") {
+        Some(v) => {
+            if lengths > 1 { return Err(bad_response("duplicate Content-Length header")) }
+            let want = length_of(v)
+            if want < 0 {
+                return Err(bad_response("content-length is not a whole number written in digits"))
+            }
+            if want > limit { return Err(too_large(limit)) }
+            body_of_length(c, want).await
+        }
+        None => body_to_close(c, limit).await
+    }
+}
+
+// A `content-length`: 1 to 18 digits, or -1.
+fn length_of(v: String) -> Int {
+    let cs = v.chars()
+    if cs.len() == 0 || cs.len() > 18 { return -1 }
+    let mut n = 0
+    let mut i = 0
+    while i < cs.len() {
+        let d = char_digit(cs[i])
+        if d < 0 { return -1 }
+        n = n * 10 + d
+        i = i + 1
+    }
+    n
+}
+
+// `want` bytes, those `c` holds first: the connection closing before them is
+// `Transport`, and bytes after them are left unread.
+async fn body_of_length(c: Incoming, want: Int) -> Result<Bytes, HttpError> {
+    let first = c.buf.slice(c.at, c.buf.len())
+    if first.len() >= want { return Ok(first.slice(0, want)) }
+    let mut pieces: Vec<Bytes> = Vec::new()
+    pieces.push(first)
+    let mut have = first.len()
+    while have < want {
+        let ask = if want - have < CLIENT_READ_BYTES { want - have } else { CLIENT_READ_BYTES }
+        let piece = match read_within(c, ask).await {
+            Ok(b) => b
+            Err(e) => return Err(e)
+        }
+        if piece.len() == 0 { return Err(closed_mid_body()) }
+        pieces.push(piece)
+        have = have + piece.len()
+    }
+    Ok(joined(pieces))
+}
+
+// Every byte to the end of the stream, those `c` holds first, at most
+// `limit` of them.
+async fn body_to_close(c: Incoming, limit: Int) -> Result<Bytes, HttpError> {
+    let first = c.buf.slice(c.at, c.buf.len())
+    if first.len() > limit { return Err(too_large(limit)) }
+    let mut pieces: Vec<Bytes> = Vec::new()
+    pieces.push(first)
+    let mut have = first.len()
+    let mut open = true
+    while open {
+        let piece = match read_within(c, CLIENT_READ_BYTES).await {
+            Ok(b) => b
+            Err(e) => return Err(e)
+        }
+        if piece.len() == 0 {
+            open = false
+        } else {
+            have = have + piece.len()
+            if have > limit { return Err(too_large(limit)) }
+            pieces.push(piece)
+        }
+    }
+    Ok(joined(pieces))
+}
+
+// A chunked body (spec §3.3.4): each chunk-size line, 1 to 15 hex digits
+// and any `;` extensions, which are dropped, then that many bytes and a line
+// end, until the size 0; then the trailers, read to an empty line and
+// dropped, within the head's wall. A line ends with a carriage return and a
+// line feed, or a line feed alone. The sum of the sizes over `limit` is
+// `BodyTooLarge`, before the chunk is read.
+async fn chunked_body(mut c: Incoming, limit: Int) -> Result<Bytes, HttpError> {
+    let malformed = bad_response("malformed chunked body")
+    let mut pieces: Vec<Bytes> = Vec::new()
+    let mut total = 0
+    let mut size = 1
+    while size > 0 {
+        let line = match next_line(c, CLIENT_SIZE_LINE_BYTES, malformed).await {
+            Ok(l) => l
+            Err(e) => return Err(e)
+        }
+        size = chunk_size(line)
+        if size < 0 { return Err(malformed) }
+        if size > 0 {
+            if total + size > limit { return Err(too_large(limit)) }
+            total = total + size
+            let held = c.buf.len() - c.at
+            if held >= size {
+                pieces.push(c.buf.slice(c.at, c.at + size))
+                c.at = c.at + size
+            } else {
+                pieces.push(c.buf.slice(c.at, c.buf.len()))
+                c.buf = bytes_from_string("")
+                c.at = 0
+                let mut need = size - held
+                while need > 0 {
+                    let ask = if need < CLIENT_READ_BYTES { need } else { CLIENT_READ_BYTES }
+                    let piece = match read_within(c, ask).await {
+                        Ok(b) => b
+                        Err(e) => return Err(e)
+                    }
+                    if piece.len() == 0 { return Err(closed_mid_body()) }
+                    pieces.push(piece)
+                    need = need - piece.len()
+                }
+            }
+            match next_line(c, 1, malformed).await {
+                Ok(end) => { if end.len() > 0 { return Err(malformed) } }
+                Err(e) => return Err(e)
+            }
+        }
+    }
+    let over = HttpError {
+        kind: HeadTooLarge,
+        message: "the response's trailers are longer than 65536 bytes",
+    }
+    let mut room = CLIENT_HEAD_BYTES
+    let mut trailing = true
+    while trailing {
+        let line = match next_line(c, room, over).await {
+            Ok(l) => l
+            Err(e) => return Err(e)
+        }
+        if line.len() == 0 { trailing = false } else { room = room - line.len() }
+    }
+    Ok(joined(pieces))
+}
+
+// The size a chunk-size line gives: 1 to 15 hex digits, then nothing, or
+// spaces or tabs and nothing, or a `;` and extensions; otherwise -1.
+fn chunk_size(line: Bytes) -> Int {
+    let mut n = 0
+    let mut i = 0
+    while i < line.len() && hex_value(bytes_at(line, i)) >= 0 {
+        n = n * 16 + hex_value(bytes_at(line, i))
+        i = i + 1
+    }
+    if i == 0 || i > 15 { return -1 }
+    while i < line.len() && (bytes_at(line, i) == 32 || bytes_at(line, i) == 9) { i = i + 1 }
+    if i < line.len() && bytes_at(line, i) != 59 { return -1 }
+    n
+}
+
+// The next line of `c`, without its line end, a line feed and any carriage
+// return before it: `over` once more than `max` bytes have gone without a
+// line feed, and `Transport` if the stream ends first. Each byte is read
+// with `bytes_at`, inside the bounds checked here, since `Bytes::byte_at`'s
+// `Option` would allocate once a byte.
+async fn next_line(mut c: Incoming, max: Int, over: HttpError) -> Result<Bytes, HttpError> {
+    let mut i = c.at
+    while true {
+        if i - c.at > max { return Err(over) }
+        if i >= c.buf.len() {
+            let scanned = i - c.at
+            match more(c).await {
+                Ok(got) => { if !got { return Err(closed_mid_body()) } }
+                Err(e) => return Err(e)
+            }
+            i = c.at + scanned
+        } else if bytes_at(c.buf, i) == 10 {
+            let mut end = i
+            if end > c.at && bytes_at(c.buf, end - 1) == 13 { end = end - 1 }
+            let line = c.buf.slice(c.at, end)
+            c.at = i + 1
+            return Ok(line)
+        } else {
+            i = i + 1
+        }
+    }
+    Err(over)
+}
+
+// Up to 65,536 more bytes for `c`, after those it holds and has not used:
+// `false` at the end of the stream.
+async fn more(mut c: Incoming) -> Result<Bool, HttpError> {
+    let got = match read_within(c, CLIENT_READ_BYTES).await {
+        Ok(b) => b
+        Err(e) => return Err(e)
+    }
+    if got.len() == 0 { return Ok(false) }
+    c.buf = c.buf.slice(c.at, c.buf.len()).concat(got)
+    c.at = 0
+    Ok(true)
+}
+
+// Up to `max` bytes from `c`'s connection within what is left of its
+// deadline: empty at the end of the stream, `Timeout` once the deadline has
+// passed, `Transport` for a read that fails. `read_timeout` keeps its
+// deadline in whole milliseconds of the runtime's clock, from a reading cut
+// to the millisecond, so it can give up up to a millisecond before the time
+// it was given: a `TimedOut` is checked against this exchange's own clock,
+// and the read tried again with what is left, so `Timeout` never comes
+// early.
+async fn read_within(c: Incoming, max: Int) -> Result<Bytes, HttpError> {
+    let mut left = c.ms - c.started.elapsed().as_millis()
+    while left >= 1 {
+        match c.conn.read_timeout(max, left).await {
+            Ok(b) => return Ok(b)
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => return Err(HttpError { kind: Transport, message: e.message })
+                }
+            }
+        }
+        left = c.ms - c.started.elapsed().as_millis()
+    }
+    Err(too_late(c.ms))
+}
+
+// `pieces` joined pairwise, so a body of `k` pieces has its bytes copied
+// about `log2 k` times (spec §3.3.4), where joining them one by one onto the
+// whole would copy them about `k / 2` times.
+fn joined(pieces: Vec<Bytes>) -> Bytes {
+    let mut level = pieces.to_array()
+    if level.len() == 0 { return bytes_from_string("") }
+    while level.len() > 1 {
+        let mut next = [level[0]; (level.len() + 1) / 2]
+        let mut i = 0
+        while i < next.len() {
+            if 2 * i + 1 < level.len() {
+                next[i] = level[2 * i].concat(level[2 * i + 1])
+            } else {
+                next[i] = level[2 * i]
+            }
+            i = i + 1
+        }
+        level = next
+    }
+    level[0]
+}
+
+// `url` read by spec §3.3.1's grammar, or the `InvalidUrl` that says why
+// not.
+fn url_of(url: String) -> Result<ClientUrl, HttpError> {
+    if !all_chars(url, is_visible) { return Err(bad_url("a character that is not visible ASCII")) }
+    let scheme_end = match url.index_of("://") {
+        Some(at) => at
+        None => return Err(bad_url("the scheme is not http or https"))
+    }
+    let scheme = url.slice(0, scheme_end).to_lower()
+    if scheme != "http" && scheme != "https" {
+        return Err(bad_url("the scheme is not http or https"))
+    }
+    let rest = url.slice(scheme_end + 3, url.len())
+    // The authority ends at the first `/`, `?` or `#`.
+    let mut end = rest.len()
+    for mark in ["/", "?", "#"] {
+        match rest.index_of(mark) {
+            Some(at) => { if at < end { end = at } }
+            None => {}
+        }
+    }
+    let authority = rest.slice(0, end)
+    if authority.contains("@") { return Err(bad_url("user information is not supported")) }
+    let mut host = authority
+    let mut port_text = ""
+    let mut has_port = false
+    let not_a_host = bad_url("the host is not a name or an address")
+    if authority.starts_with("[") {
+        let close = match authority.index_of("]") {
+            Some(at) => at
+            None => return Err(not_a_host)
+        }
+        host = authority.slice(1, close)
+        let after = authority.slice(close + 1, authority.len())
+        if after != "" {
+            if !after.starts_with(":") { return Err(not_a_host) }
+            has_port = true
+            port_text = after.slice(1, after.len())
+        }
+        if host == "" { return Err(bad_url("no host")) }
+        if !all_chars(host, is_address6_char) { return Err(not_a_host) }
+    } else {
+        match authority.index_of(":") {
+            Some(at) => {
+                host = authority.slice(0, at)
+                has_port = true
+                port_text = authority.slice(at + 1, authority.len())
+            }
+            None => {}
+        }
+        if host == "" { return Err(bad_url("no host")) }
+        if !all_chars(host, is_name_char) { return Err(not_a_host) }
+    }
+    let mut port = if scheme == "https" { 443 } else { 80 }
+    if has_port {
+        port = port_of(port_text)
+        if port < 1 { return Err(bad_url("the port is not a number from 1 to 65535")) }
+    }
+    // The path, `/` when it is empty, then the query as written; the
+    // fragment dropped.
+    let mut tail = rest.slice(end, rest.len())
+    match tail.index_of("#") {
+        Some(at) => tail = tail.slice(0, at)
+        None => {}
+    }
+    let target = if tail.starts_with("/") { tail } else { "/${tail}" }
+    Ok(ClientUrl { scheme: scheme, host: host.to_lower(), port: port, target: target })
+}
+
+// A port: 1 to 5 digits naming 1 to 65535, or -1.
+fn port_of(text: String) -> Int {
+    let cs = text.chars()
+    if cs.len() == 0 || cs.len() > 5 { return -1 }
+    let mut n = 0
+    let mut i = 0
+    while i < cs.len() {
+        let d = char_digit(cs[i])
+        if d < 0 { return -1 }
+        n = n * 10 + d
+        i = i + 1
+    }
+    if n > 65535 { return -1 }
+    n
+}
+
+// `host` as an authority writes it: an IPv6 address in brackets.
+fn bracketed(host: String) -> String { if host.contains(":") { "[${host}]" } else { host } }
+
+// Visible ASCII, `!` to `~`.
+fn is_visible(code: Int) -> Bool { code >= 33 && code <= 126 }
+
+// A host name's characters: ASCII letters and digits, `-` and `.`.
+fn is_name_char(code: Int) -> Bool {
+    if code >= 48 && code <= 57 { return true }
+    if code >= 65 && code <= 90 { return true }
+    if code >= 97 && code <= 122 { return true }
+    code == 45 || code == 46
+}
+
+// An IPv6 address's characters, as the grammar has them: hex digits, `:`
+// and `.`; whether they make an address is the connect's to say.
+fn is_address6_char(code: Int) -> Bool { hex_value(code) >= 0 || code == 58 || code == 46 }
+
+// What a header value the client sends may hold: anything but a carriage
+// return, a line feed or a NUL.
+fn is_field_char(code: Int) -> Bool { code != 0 && code != 10 && code != 13 }
+
+fn bad_url(what: String) -> HttpError {
+    HttpError { kind: InvalidUrl, message: "invalid URL: ${what}" }
+}
+
+fn bad_response(what: String) -> HttpError { HttpError { kind: BadResponse, message: what } }
+
+fn too_late(ms: Int) -> HttpError {
+    HttpError { kind: Timeout, message: "the request took longer than ${ms} ms" }
+}
+
+fn too_large(limit: Int) -> HttpError {
+    HttpError { kind: BodyTooLarge, message: "the response's body is longer than ${limit} bytes" }
+}
+
+fn closed_mid_body() -> HttpError {
+    HttpError { kind: Transport, message: "connection closed mid-body" }
 }

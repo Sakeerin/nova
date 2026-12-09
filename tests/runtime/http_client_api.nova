@@ -1,0 +1,274 @@
+// `std/http`'s client (6.5a spec §3.2, §3.3.1, §3.5; §5 item 1): `get`,
+// `post` and `ClientRequest` against a `Server` in this program, on a port it
+// bound itself, whose `/echo` handler answers with what it got: the method,
+// the target, the `host`, `user-agent`, `connection`, `content-type`,
+// `content-length` and `x-probe` headers, and the body, the port shown as
+// PORT. Then `header`, `body`, `timeout_ms`, `max_body_bytes` and
+// `max_redirects`; a `404` and a `500`, each `Ok`; `HEAD`; `json_body`; and
+// each error the client gives before it connects, and a refused connect. No
+// host but `127.0.0.1` is named or looked up. `listen_on` serves until a
+// signal, so the program ends with `exit`.
+
+// `m` as a request line writes it.
+fn verb(m: Method) -> String {
+    match m {
+        Get => "GET"
+        Post => "POST"
+        Put => "PUT"
+        Delete => "DELETE"
+        Patch => "PATCH"
+        Head => "HEAD"
+        Options => "OPTIONS"
+        Unknown(name) => name
+    }
+}
+
+// What `req` arrived as, the port in `host` shown as PORT.
+async fn echo(port: Int, req: Request) -> Response {
+    let field = |name: String| req.headers.get(name).unwrap_or("-")
+    let host = field("host")
+    let shown = if host == "127.0.0.1:${port}" { "127.0.0.1:PORT" } else { host }
+    let body = req.body.to_string().unwrap_or("<not utf-8>")
+    let parts = [
+        "${verb(req.method)} ${req.path}",
+        "host ${shown}",
+        "ua ${field("user-agent")}",
+        "conn ${field("connection")}",
+        "type ${field("content-type")}",
+        "length ${field("content-length")}",
+        "x ${field("x-probe")}",
+        "body [${body}]",
+    ]
+    Response::text(200, " | ".join(parts))
+}
+
+async fn fail(req: Request) -> Response { Response::text(500, "it broke") }
+
+async fn json(req: Request) -> Response { Response::text(200, "[1, \"two\", true, null]") }
+
+async fn raw(req: Request) -> Response { Response::ok(bytes_from_ints([255, 254, 0])) }
+
+async fn big(req: Request) -> Response { Response::text(200, "a".repeat(100)) }
+
+async fn moved(req: Request) -> Response { Response::redirect("/echo") }
+
+// The name of each kind, as a match on all seventeen writes it.
+fn kind_name(k: HttpErrorKind) -> String {
+    match k {
+        HeadTooLarge => "HeadTooLarge"
+        TooManyHeaders => "TooManyHeaders"
+        BadRequestLine => "BadRequestLine"
+        BadHeader => "BadHeader"
+        BadNewline => "BadNewline"
+        IncompleteHeadFields => "IncompleteHeadFields"
+        SliceOutOfBuffer => "SliceOutOfBuffer"
+        InvalidUtf8 => "InvalidUtf8"
+        BodyTooLarge => "BodyTooLarge"
+        Transport => "Transport"
+        InvalidUrl => "InvalidUrl"
+        Resolve => "Resolve"
+        Connect => "Connect"
+        Timeout => "Timeout"
+        Tls => "Tls"
+        TooManyRedirects => "TooManyRedirects"
+        BadResponse => "BadResponse"
+    }
+}
+
+// A response's status and body, or an error's kind and message.
+fn shown(label: String, r: Result<Response, HttpError>) -> String {
+    match r {
+        Ok(resp) => "${label}: ${resp.status} ${resp.body.to_string().unwrap_or("<not utf-8>")}"
+        Err(e) => "${label}: ${kind_name(e.kind)} ${e.message}"
+    }
+}
+
+async fn main() {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let h = |req: Request| echo(port, req)
+    let app = Server::new()
+        .get("/", h)
+        .get("/echo", h)
+        .post("/echo", h)
+        .put("/echo", h)
+        .route(Head, "/echo", h)
+        .route(Unknown("PURGE"), "/echo", h)
+        .get("/fail", fail)
+        .get("/json", json)
+        .get("/raw", raw)
+        .get("/big", big)
+        .get("/moved", moved)
+    let _ = spawn(app.listen_on(l))
+    let base = "http://127.0.0.1:${port}"
+
+    // `get` and `post`, and what the server got.
+    println(shown("get", get("${base}/echo?x=1").await))
+    println(shown("post", post("${base}/echo", "text/plain", bytes_from_string("hello")).await))
+    println(shown("scheme in capitals", get("HTTP://127.0.0.1:${port}/echo").await))
+    println(shown("fragment dropped", get("${base}/echo?a=b#top").await))
+    println(shown("no path", get("${base}?q=1").await))
+
+    // `ClientRequest`: a body, a header set twice, a `POST` with no body, a
+    // method of its own.
+    let put = ClientRequest::new(Put, "${base}/echo")
+        .body(bytes_from_string("abc"))
+        .header("X-Probe", "1")
+        .header("x-probe", "2")
+    println(shown("put", put.send().await))
+    println(shown("empty post", ClientRequest::new(Post, "${base}/echo").send().await))
+    println(shown("purge", ClientRequest::new(Unknown("PURGE"), "${base}/echo").send().await))
+
+    // `host` and `user-agent` replaced; the framing headers a request sets
+    // are not sent.
+    let own = ClientRequest::new(Post, "${base}/echo")
+        .header("User-Agent", "probe/1")
+        .header("Host", "127.0.0.1:9")
+        .header("content-length", "999")
+        .header("Connection", "keep-alive")
+        .header("transfer-encoding", "chunked")
+        .body(bytes_from_string("xy"))
+    println(shown("own headers", own.send().await))
+
+    // Each builder returns a copy: the base keeps its own header.
+    let first = ClientRequest::new(Get, "${base}/echo").header("x-probe", "base")
+    let second = first.header("x-probe", "copy")
+    println(shown("base", first.send().await))
+    println(shown("copy", second.send().await))
+
+    // `timeout_ms`: a request well within it, and values below 1.
+    let within = ClientRequest::new(Get, "${base}/echo").timeout_ms(30000)
+    println(shown("within the deadline", within.send().await))
+    println(shown("timeout 0", ClientRequest::new(Get, "${base}/echo").timeout_ms(0).send().await))
+    println(
+        shown("timeout -1", ClientRequest::new(Get, "${base}/echo").timeout_ms(-1).send().await),
+    )
+
+    // `max_body_bytes`: at the limit, over it, and a negative one taken as 0.
+    let exact = ClientRequest::new(Get, "${base}/big").max_body_bytes(100).send().await
+    match exact {
+        Ok(r) => println("body of 100 under 100: ${r.status} ${r.body.len()}")
+        Err(e) => println("body of 100 under 100: ${kind_name(e.kind)} ${e.message}")
+    }
+    println(
+        shown(
+            "body over 10",
+            ClientRequest::new(Get, "${base}/big").max_body_bytes(10).send().await,
+        ),
+    )
+    println(
+        shown(
+            "body over -5",
+            ClientRequest::new(Get, "${base}/big").max_body_bytes(-5).send().await,
+        ),
+    )
+
+    // `max_redirects(0)`: a redirect is returned as any response is.
+    for n in [0, -2] {
+        match ClientRequest::new(Get, "${base}/moved").max_redirects(n).send().await {
+            Ok(r) => println(
+                "max_redirects ${n}: ${r.status} location ${r.headers.get("location").unwrap_or("-")}",
+            )
+            Err(e) => println("max_redirects ${n}: ${kind_name(e.kind)} ${e.message}")
+        }
+    }
+
+    // A `404` and a `500` are responses, not errors.
+    println(shown("missing", get("${base}/missing").await))
+    println(shown("fail", get("${base}/fail").await))
+
+    // `HEAD`: no body is read; `content-length` is kept as sent.
+    match ClientRequest::new(Head, "${base}/echo").send().await {
+        Ok(r) => {
+            let length = r.headers.get("content-length").unwrap_or("-")
+            println("head: ${r.status} body ${r.body.len()} content-length ${length}")
+        }
+        Err(e) => println("head: ${kind_name(e.kind)} ${e.message}")
+    }
+
+    // The response's headers: names lower-cased, `content-length` the body's.
+    match get("${base}/echo").await {
+        Ok(r) => {
+            let length = r.headers.get("content-length").unwrap_or("-")
+            println("headers: content-type ${r.headers.get("content-type").unwrap_or("-")}")
+            println(
+                "headers: content-length ${length} of ${r.body.len()}, cookies ${r.cookies.len()}",
+            )
+        }
+        Err(e) => println("headers: ${kind_name(e.kind)} ${e.message}")
+    }
+
+    // `json_body`, on JSON and on a body that is not UTF-8.
+    match get("${base}/json").await {
+        Ok(r) => match r.json_body() {
+            Ok(v) => println("json: ${stringify(v)}")
+            Err(e) => println("json: error ${e.msg} at ${e.at}")
+        }
+        Err(e) => println("json: ${kind_name(e.kind)} ${e.message}")
+    }
+    match get("${base}/raw").await {
+        Ok(r) => match r.json_body() {
+            Ok(v) => println("not utf-8: ${stringify(v)}")
+            Err(e) => println("not utf-8: error ${e.msg} at ${e.at}")
+        }
+        Err(e) => println("not utf-8: ${kind_name(e.kind)} ${e.message}")
+    }
+
+    // Every URL the client refuses, and `https`, before any lookup; PORT
+    // stands for the server's port.
+    let refused = [
+        "ftp://127.0.0.1/",
+        "127.0.0.1/echo",
+        "http:/127.0.0.1/",
+        "http:///echo",
+        "http://:PORT/echo",
+        "http://[]:PORT/",
+        "http://user:secret@127.0.0.1:PORT/",
+        "http://127.0.0.1:0/",
+        "http://127.0.0.1:65536/",
+        "http://127.0.0.1:/",
+        "http://127.0.0.1:8a/",
+        "http://127.0.0.1:123456/",
+        "http://127.0.0.1/a b",
+        "http://127.0.0.1/café",
+        "http://127.0.0_1/",
+        "http://[127.0.0.1;]/",
+        "https://127.0.0.1/",
+        "HTTPS://127.0.0.1:PORT/",
+    ]
+    for url in refused {
+        println(shown("url ${url}", get("${port}".join(url.split("PORT"))).await))
+    }
+
+    // A method that is not a token, and headers that cannot be sent.
+    println(shown("bad method", ClientRequest::new(Unknown("MY METHOD"), "${base}/").send().await))
+    println(
+        shown("line feed", ClientRequest::new(Get, "${base}/").header("x-a", "1\n2").send().await),
+    )
+    println(shown("return", ClientRequest::new(Get, "${base}/").header("x-a", "1\r2").send().await))
+    println(shown("bad name", ClientRequest::new(Get, "${base}/").header("x a", "1").send().await))
+
+    // A refused connect, to a port this program bound and closed, and an
+    // address in brackets that is not an IPv6 address.
+    let gone = match bind("127.0.0.1:0") {
+        Ok(g) => g
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let closed = gone.local_port().unwrap()
+    let _ = gone.close().await
+    match get("http://127.0.0.1:${closed}/").await {
+        Ok(r) => println("refused: ${r.status}")
+        Err(e) => {
+            let says = e.message.starts_with("cannot connect to 127.0.0.1:${closed}: ")
+            println("refused: ${kind_name(e.kind)} names the address ${says}")
+        }
+    }
+    println(shown("not ipv6", get("http://[1::2::3]:9/").await))
+    exit(0)
+}

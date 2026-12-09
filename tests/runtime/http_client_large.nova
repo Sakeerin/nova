@@ -1,0 +1,138 @@
+// `std/http`'s client reading large bodies (6.5a spec §3.3.4, §6 item 4; §5
+// item 1): a server in this program, on a port it bound itself, sends the
+// same body of 16 MiB three ways, with `content-length`, chunked in 4 KiB
+// chunks, and to the connection's close, and the client, with a
+// `max_body_bytes` above it, reads each whole, the same bytes, within a
+// bound. The pieces a body arrives in are joined pairwise, so its bytes are
+// copied a few times; joined one by one, a piece at a time onto the whole,
+// the chunked body's 4,096 pieces copy about 32 GB. The size and the bound
+// were chosen in 6.5a's prototype on Linux: each body took under 0.2 s,
+// about a twenty-fifth of the bound, and the chunked one, joined one by one,
+// 15 to 18 s, three times the bound. The time is printed only as `bounded
+// true`. Run without GC stress: it allocates hundreds of megabytes. No host
+// but `127.0.0.1` is named. The server serves until the program ends, so it
+// ends with `exit`.
+
+// The body: `BLOCKS` blocks of 4,096 bytes, each starting with its number.
+const BLOCKS: Int = 4096
+
+const BLOCK: Int = 4096
+
+// The most each body may take to arrive, in milliseconds.
+const BOUND_MS: Int = 5000
+
+// What the server writes for each path.
+record Wires { length: Bytes, chunked: Bytes, close: Bytes }
+
+// Block `i`: its number and a bar, then filler, 4,096 bytes in all.
+fn block(i: Int, filler: Bytes) -> Bytes {
+    let mark = bytes_from_string("${i}|")
+    mark.concat(filler.slice(0, BLOCK - mark.len()))
+}
+
+// `parts` joined pairwise, so each byte is copied once per level.
+fn joined(parts: [Bytes]) -> Bytes {
+    if parts.len() == 0 { return bytes_from_string("") }
+    let mut level = parts
+    while level.len() > 1 {
+        let mut next = [level[0]; (level.len() + 1) / 2]
+        let mut i = 0
+        while i < next.len() {
+            next[i] = if 2 * i + 1 < level.len() {
+                level[2 * i].concat(level[2 * i + 1])
+            } else {
+                level[2 * i]
+            }
+            i = i + 1
+        }
+        level = next
+    }
+    level[0]
+}
+
+// One connection: the request read, its path's bytes written, the
+// connection closed.
+async fn answer(conn: TcpStream, wires: Wires) {
+    match read_request(conn, Limits::default()).await {
+        Ok(req) => {
+            let wire = if req.path == "/length" {
+                wires.length
+            } else if req.path == "/chunked" {
+                wires.chunked
+            } else {
+                wires.close
+            }
+            let mut sent = 0
+            let mut writing = true
+            while writing && sent < wire.len() {
+                match conn.write(wire.slice(sent, wire.len())).await {
+                    Ok(n) => { if n <= 0 { writing = false } else { sent = sent + n } }
+                    Err(_) => writing = false
+                }
+            }
+        }
+        Err(_) => {}
+    }
+    let _ = conn.close().await
+}
+
+async fn serve(l: TcpListener, wires: Wires) {
+    let mut open = true
+    while open {
+        match l.accept().await {
+            Ok(conn) => { let _ = spawn(answer(conn, wires)) }
+            Err(_) => open = false
+        }
+    }
+}
+
+async fn main() {
+    let filler = bytes_from_string("abcdefghijklmnopqrstuvwxyz0123456789".repeat(114))
+    let mut blocks = [filler; BLOCKS]
+    let mut chunks = [filler; BLOCKS + 1]
+    let mut i = 0
+    while i < BLOCKS {
+        blocks[i] = block(i, filler)
+        chunks[i] = bytes_from_string("1000\r\n")
+            .concat(blocks[i])
+            .concat(bytes_from_string("\r\n"))
+        i = i + 1
+    }
+    chunks[BLOCKS] = bytes_from_string("0\r\n\r\n")
+    let body = joined(blocks)
+    let ok = "HTTP/1.1 200 OK\r\n"
+    let wires = Wires {
+        length: bytes_from_string("${ok}content-length: ${body.len()}\r\n\r\n").concat(body),
+        chunked: bytes_from_string("${ok}transfer-encoding: chunked\r\n\r\n").concat(
+            joined(chunks),
+        ),
+        close: bytes_from_string("${ok}\r\n").concat(body),
+    }
+
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let _ = spawn(serve(l, wires))
+    println("body ${body.len()} bytes")
+    for path in ["/length", "/chunked", "/close"] {
+        let started = Instant::now()
+        let r = ClientRequest::new(Get, "http://127.0.0.1:${port}${path}")
+            .max_body_bytes(4 * body.len())
+            .timeout_ms(120000)
+            .send().await
+        let ms = started.elapsed().as_millis()
+        match r {
+            Ok(resp) => {
+                let same = resp.body.eq(body)
+                println("${path}: ${resp.status} same ${same} bounded ${ms <= BOUND_MS}")
+            }
+            Err(e) => println("${path}: ${e.message}")
+        }
+    }
+    exit(0)
+}
