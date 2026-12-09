@@ -785,6 +785,7 @@ impl<'a> Lowerer<'a> {
                     Builtin::BytesEq => Lowering::Runtime(RtFunc::BytesEq),
                     Builtin::IntHashSeed => Lowering::Runtime(RtFunc::IntHashSeed),
                     Builtin::HttpParseRequest => Lowering::Runtime(RtFunc::HttpParseRequest),
+                    Builtin::HttpParseResponse => Lowering::Runtime(RtFunc::HttpParseResponse),
                     Builtin::CryptoHash => Lowering::Runtime(RtFunc::CryptoHash),
                     Builtin::CryptoRandomBytes => Lowering::Runtime(RtFunc::CryptoRandomBytes),
                     Builtin::CryptoRandomInt => Lowering::Runtime(RtFunc::CryptoRandomInt),

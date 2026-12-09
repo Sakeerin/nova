@@ -775,6 +775,7 @@ pub fn builtin_signature(builtin: Int) -> (Vec<Ty>, Ty) {
         "BytesEq" => (Vec::from_array([TyBytes, TyBytes]), TyBool)
         "IntHashSeed" => (Vec::new(), TyInt)
         "HttpParseRequest" => (Vec::from_array([TyBytes]), TyArray(TyInt))
+        "HttpParseResponse" => (Vec::from_array([TyBytes]), TyArray(TyInt))
         "CryptoHash" => (Vec::from_array([TyInt, TyBytes, TyBytes, TyBytes]), TyInt)
         "CryptoRandomBytes" => (Vec::from_array([TyInt]), TyInt)
         "CryptoRandomInt" => (Vec::from_array([TyInt, TyInt]), TyInt)

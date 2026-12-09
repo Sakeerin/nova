@@ -858,6 +858,18 @@ builtins! {
     /// `crates/nova-runtime/src/http.rs`, which is the half that writes it.
     /// Std-only.
     HttpParseRequest,
+    /// `http_parse_response(buf: Bytes) -> [Int]` — an HTTP/1.x response
+    /// head parsed into a flat table of byte offsets into `buf`, for
+    /// `std/http`'s client: [`Builtin::HttpParseRequest`]'s twin (spec
+    /// `docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md`
+    /// §3.3.3), with the same properties -- nothing copied, nothing kept,
+    /// length 1 on any status but 0 -- a wall of 65,536 bytes, and its own
+    /// table: the status, the code, the header count, four offsets a header
+    /// and the body's start. Neither the reason phrase nor the version is
+    /// carried. The full encoding lives on `nova_rt_http_parse_response` in
+    /// `crates/nova-runtime/src/http.rs`. Native only, and with no caller in
+    /// `std` until the client's. Std-only.
+    HttpParseResponse,
     /// `crypto_hash(op: Int, key: Bytes, data: Bytes, tag: Bytes) -> Int` —
     /// `std/crypto`'s hash/HMAC intrinsic: SHA-256, SHA-512, HMAC-SHA-256, or
     /// HMAC-SHA-256's constant-time tag check, selected by `op` (the `OP_*`
@@ -1194,6 +1206,7 @@ impl Builtin {
             Builtin::BytesEq => "bytes_eq",
             Builtin::IntHashSeed => "int_hash_seed",
             Builtin::HttpParseRequest => "http_parse_request",
+            Builtin::HttpParseResponse => "http_parse_response",
             Builtin::CryptoHash => "crypto_hash",
             Builtin::CryptoRandomBytes => "crypto_random_bytes",
             Builtin::CryptoRandomInt => "crypto_random_int",
@@ -1260,7 +1273,7 @@ impl Builtin {
     /// consecutive review rounds (see the Phase 2.2b whole-branch review),
     /// because the roster is duplicated information that only this array
     /// needs to stay exact.
-    pub const STD_ONLY: [Builtin; 101] = [
+    pub const STD_ONLY: [Builtin; 102] = [
         Builtin::StrCmp,
         Builtin::StrHash,
         Builtin::CharToInt,
@@ -1365,6 +1378,7 @@ impl Builtin {
         // differential's numbered `no_std_only_builtin_is_callable_from_user_code`
         // cases and its reserved-word case follow this array's order.
         Builtin::NetConnectTimeout,
+        Builtin::HttpParseResponse,
     ];
 
     /// Builtins seeded into an std module's scope only when the target is
