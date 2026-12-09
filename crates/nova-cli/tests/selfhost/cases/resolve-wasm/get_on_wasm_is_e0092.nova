@@ -1,0 +1,4 @@
+// The client is native only (6.5a §3.2, §3.7): `get` is a name of
+// `std/http`, which WASM does not compile, so on WASM it is E0092, as
+// `Server` is.
+async fn main() { let r = get("http://127.0.0.1:8080/").await }

@@ -2,6 +2,16 @@
 source: crates/nova-cli/tests/stability.rs
 description: "std::http"
 ---
+pub record ClientRequest
+  (private fields)
+  impl ClientRequest
+    pub fn body(self, body: Bytes) -> ClientRequest
+    pub fn header(self, name: String, value: String) -> ClientRequest
+    pub fn max_body_bytes(self, n: Int) -> ClientRequest
+    pub fn max_redirects(self, n: Int) -> ClientRequest
+    pub fn new(method: Method, url: String) -> ClientRequest
+    pub async fn send(self) -> Result<Response, HttpError>
+    pub fn timeout_ms(self, ms: Int) -> ClientRequest
 pub record Cookie
   pub name: String
   pub value: String
@@ -27,6 +37,13 @@ pub type HttpErrorKind
   InvalidUtf8
   BodyTooLarge
   Transport
+  InvalidUrl
+  Resolve
+  Connect
+  Timeout
+  Tls
+  TooManyRedirects
+  BadResponse
 pub record Limits
   pub max_head_bytes: Int
   pub max_header_count: Int
@@ -60,6 +77,7 @@ pub record Response
   impl Response
     pub fn html(status: Int, s: String) -> Response
     pub fn json(v: JsonValue) -> Response
+    pub fn json_body(self) -> Result<JsonValue, JsonError>
     pub fn not_found() -> Response
     pub fn ok(body: Bytes) -> Response
     pub fn redirect(location: String) -> Response
@@ -79,8 +97,10 @@ pub record Server
     pub fn post(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
     pub fn put(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
     pub fn route(self, method: Method, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+pub async fn get(url: String) -> Result<Response, HttpError>
 pub fn http_error_kind_of(code: Int) -> HttpErrorKind
 pub fn parse_offsets(buf: Bytes) -> [Int]
 pub fn parse_request_head(buf: Bytes, limits: Limits) -> Result<Option<Request>, HttpError>
+pub async fn post(url: String, content_type: String, body: Bytes) -> Result<Response, HttpError>
 pub async fn read_request(conn: TcpStream, limits: Limits) -> Result<Request, HttpError>
 pub async fn write_response(conn: TcpStream, resp: Response) -> Result<Int, IoError>

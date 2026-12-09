@@ -1,0 +1,3 @@
+never answers: Timeout the request took longer than 300 ms bounded true
+part of a head: Timeout the request took longer than 300 ms bounded true
+a trickling body: Timeout the request took longer than 300 ms bounded true

@@ -1,0 +1,22 @@
+// `HttpErrorKind`'s deadline kind is `Timeout` (6.5a §3.5, H13): a bare
+// `Timeout` matches it, and a bare `TimedOut`, which is `std/io`'s
+// `IoErrorKind`'s in every module, is E0001 on an `HttpError`'s kind, a
+// compile error rather than a wrong match (6.5a §3.7).
+fn late(e: HttpError) -> Bool {
+    match e.kind {
+        Timeout => true
+        _ => false
+    }
+}
+
+fn mistaken(e: HttpError) -> Bool {
+    match e.kind {
+        TimedOut => true
+        _ => false
+    }
+}
+
+fn main() {
+    let e = HttpError { kind: Timeout, message: "the request took longer than 300 ms" }
+    println("${late(e)} ${mistaken(e)}")
+}

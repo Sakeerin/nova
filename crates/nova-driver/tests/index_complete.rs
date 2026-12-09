@@ -257,8 +257,10 @@ fn every_name_in_the_corpora_is_indexed() {
     // after `std_bodies_keep_their_impls`; 189 after 6.4 added
     // `regex_errors`, 191 after `regex_syntax` and `regex_semantics`, 193
     // after `regex_replace` and `regex_api`, 195 after `regex_limits` and
-    // `regex_linear`, 196 after `regex_tour`.
-    assert_eq!(programs.len(), 196, "{programs:#?}");
+    // `regex_linear`, 196 after `regex_tour`; 200 after 6.5a added
+    // `http_client_api`, `http_client_framing`, `http_client_timeouts` and
+    // `http_client_large`.
+    assert_eq!(programs.len(), 200, "{programs:#?}");
     let mut files = 0;
     let mut failures: Vec<String> = Vec::new();
     for (k, path) in programs.iter().enumerate() {
@@ -293,8 +295,10 @@ fn every_name_in_the_corpora_is_indexed() {
     // `std_bodies_keep_their_impls`; 223 after 6.4's `std/regex`, 224 after
     // `regex_errors`, 226 after `regex_syntax` and `regex_semantics`, 228
     // after `regex_replace` and `regex_api`, 230 after `regex_limits` and
-    // `regex_linear`, 231 after `regex_tour`.
-    assert_eq!(files, 231);
+    // `regex_linear`, 231 after `regex_tour`; 235 after 6.5a added
+    // `http_client_api`, `http_client_framing`, `http_client_timeouts` and
+    // `http_client_large`.
+    assert_eq!(files, 235);
     failures.sort();
     failures.dedup();
     assert!(

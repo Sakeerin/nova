@@ -1,0 +1,50 @@
+get: 200 GET /echo?x=1 | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+post: 200 POST /echo | host 127.0.0.1:PORT | ua nova | conn close | type text/plain | length 5 | x - | body [hello]
+scheme in capitals: 200 GET /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+fragment dropped: 200 GET /echo?a=b | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+no path: 200 GET /?q=1 | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+put: 200 PUT /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length 3 | x 2 | body [abc]
+empty post: 200 POST /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length 0 | x - | body []
+purge: 200 PURGE /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+own headers: 200 POST /echo | host 127.0.0.1:9 | ua probe/1 | conn close | type - | length 2 | x - | body [xy]
+base: 200 GET /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x base | body []
+copy: 200 GET /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x copy | body []
+within the deadline: 200 GET /echo | host 127.0.0.1:PORT | ua nova | conn close | type - | length - | x - | body []
+timeout 0: Timeout the request took longer than 0 ms
+timeout -1: Timeout the request took longer than -1 ms
+body of 100 under 100: 200 100
+body over 10: BodyTooLarge the response's body is longer than 10 bytes
+body over -5: BodyTooLarge the response's body is longer than 0 bytes
+max_redirects 0: 303 location /echo
+max_redirects -2: 303 location /echo
+missing: 404 not found
+fail: 500 it broke
+head: 200 body 0 content-length 91
+headers: content-type text/plain; charset=utf-8
+headers: content-length 90 of 90, cookies 0
+json: [1,"two",true,null]
+not utf-8: error the body is not valid UTF-8 at 0
+url ftp://127.0.0.1/: InvalidUrl invalid URL: the scheme is not http or https
+url 127.0.0.1/echo: InvalidUrl invalid URL: the scheme is not http or https
+url http:/127.0.0.1/: InvalidUrl invalid URL: the scheme is not http or https
+url http:///echo: InvalidUrl invalid URL: no host
+url http://:PORT/echo: InvalidUrl invalid URL: no host
+url http://[]:PORT/: InvalidUrl invalid URL: no host
+url http://user:secret@127.0.0.1:PORT/: InvalidUrl invalid URL: user information is not supported
+url http://127.0.0.1:0/: InvalidUrl invalid URL: the port is not a number from 1 to 65535
+url http://127.0.0.1:65536/: InvalidUrl invalid URL: the port is not a number from 1 to 65535
+url http://127.0.0.1:/: InvalidUrl invalid URL: the port is not a number from 1 to 65535
+url http://127.0.0.1:8a/: InvalidUrl invalid URL: the port is not a number from 1 to 65535
+url http://127.0.0.1:123456/: InvalidUrl invalid URL: the port is not a number from 1 to 65535
+url http://127.0.0.1/a b: InvalidUrl invalid URL: a character that is not visible ASCII
+url http://127.0.0.1/café: InvalidUrl invalid URL: a character that is not visible ASCII
+url http://127.0.0_1/: InvalidUrl invalid URL: the host is not a name or an address
+url http://[127.0.0.1;]/: InvalidUrl invalid URL: the host is not a name or an address
+url https://127.0.0.1/: Tls https is not supported yet
+url HTTPS://127.0.0.1:PORT/: Tls https is not supported yet
+bad method: BadRequestLine the method is not an HTTP token
+line feed: BadHeader the header x-a holds a carriage return, a line feed or a NUL
+return: BadHeader the header x-a holds a carriage return, a line feed or a NUL
+bad name: BadHeader the header name x a is not an HTTP token
+refused: Connect names the address true
+not ipv6: Connect cannot connect to [1::2::3]:9: invalid socket address

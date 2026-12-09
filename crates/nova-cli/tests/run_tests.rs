@@ -10029,6 +10029,199 @@ fn http_handler_deadline() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The programs [`http_abandoned_send`] runs. In each, a server of the
+/// program's own accepts the request and never answers, and `main` abandons
+/// a `send` after 50 ms, under its own `timeout`. In the first, the
+/// request's deadline is 300 ms and `main` returns: the request's own task
+/// runs on and closes its connection at that deadline, and the server, which
+/// waits for the close, prints whether it came then, after `main` has
+/// returned. In the second, the deadline is 60 seconds and `main` calls
+/// `exit`, which ends the program at once.
+const ABANDONED_SEND_RETURNS: &str = r#"// An abandoned `send`, then `main` returns (6.5a §3.3.6).
+async fn watch(l: TcpListener, started: Instant) {
+    let conn = match l.accept().await {
+        Ok(c) => c
+        Err(e) => panic("accept: ${e.message}")
+    }
+    let mut closed = false
+    while !closed && started.elapsed().as_millis() < 10000 {
+        match conn.read_timeout(4096, 10000).await {
+            Ok(chunk) => { if chunk.len() == 0 { closed = true } }
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => closed = true
+                }
+            }
+        }
+    }
+    let ms = started.elapsed().as_millis()
+    println("server: closed by the client at its deadline ${closed && ms >= 300 && ms < 10000}")
+    let _ = conn.close().await
+}
+
+async fn main() {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let started = Instant::now()
+    let _ = spawn(watch(l, started))
+    let req = ClientRequest::new(Get, "http://127.0.0.1:${port}/never").timeout_ms(300)
+    match timeout(Duration::from_millis(50), req.send()).await {
+        Ok(_) => println("main: the send finished first")
+        Err(_) => println("main: abandoned the send")
+    }
+    println("main: returns")
+}
+"#;
+
+/// See [`ABANDONED_SEND_RETURNS`].
+const ABANDONED_SEND_EXITS: &str = r#"// An abandoned `send`, then `main` calls `exit` (6.5a §3.3.6).
+async fn hold(l: TcpListener) {
+    let conn = match l.accept().await {
+        Ok(c) => c
+        Err(e) => panic("accept: ${e.message}")
+    }
+    let _ = conn.read_timeout(4096, 60000).await
+    let _ = conn.read_timeout(4096, 60000).await
+}
+
+async fn main() {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let _ = spawn(hold(l))
+    let req = ClientRequest::new(Get, "http://127.0.0.1:${port}/never").timeout_ms(60000)
+    match timeout(Duration::from_millis(50), req.send()).await {
+        Ok(_) => println("main: the send finished first")
+        Err(_) => println("main: abandoned the send")
+    }
+    println("main: exits")
+    exit(0)
+}
+"#;
+
+/// An abandoned `send` (6.5a spec §3.3.6; `send`'s doc): the request is
+/// sent from a task of its own, which a `timeout` around the call leaves
+/// running. A `main` that returns waits for that task, up to the request's
+/// deadline, so the task closes its connection at that deadline, after
+/// `main` has returned, and the program has run at least that long; `exit`
+/// ends the program at once, without waiting for it. Each program
+/// ([`ABANDONED_SEND_RETURNS`], [`ABANDONED_SEND_EXITS`]) is written to
+/// `nova-http-test-abandoned-send`, not a golden, and run under `nova run`
+/// and built. The bounds are wide (6.4's lesson, slow runners): the first
+/// program at least 250 ms, its deadline less the 50 ms before `send`
+/// starts, and at most 60 s; the second at most 30 s, half the deadline it
+/// abandons.
+#[test]
+fn http_abandoned_send() {
+    let dir = std::env::temp_dir().join("nova-http-test-abandoned-send");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let cases = [
+        (
+            "returns",
+            ABANDONED_SEND_RETURNS,
+            "main: abandoned the send\nmain: returns\nserver: closed by the client at its deadline true\n",
+            250..=60_000u128,
+        ),
+        (
+            "exits",
+            ABANDONED_SEND_EXITS,
+            "main: abandoned the send\nmain: exits\n",
+            0..=30_000u128,
+        ),
+    ];
+    for (name, program, expected, bounds) in cases {
+        let file = dir.join(format!("{name}.nova"));
+        std::fs::write(&file, program).expect("write the program");
+        let started = std::time::Instant::now();
+        let out = nova()
+            .arg("run")
+            .arg(&file)
+            .timeout(std::time::Duration::from_secs(120))
+            .assert()
+            .success();
+        let ms = started.elapsed().as_millis();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, expected, "{name}, nova run");
+        assert!(
+            bounds.contains(&ms),
+            "{name}, nova run: {ms} ms, not within {bounds:?}"
+        );
+        let exe = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        nova()
+            .arg("build")
+            .arg(&file)
+            .arg("-o")
+            .arg(&exe)
+            .assert()
+            .success();
+        let started = std::time::Instant::now();
+        let out = Command::new(&exe)
+            .timeout(std::time::Duration::from_secs(120))
+            .assert()
+            .success();
+        let ms = started.elapsed().as_millis();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, expected, "{name}, built");
+        assert!(
+            bounds.contains(&ms),
+            "{name}, built: {ms} ms, not within {bounds:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `std/http`'s client (6.5a spec §3.2, §3.3.1, §3.5; §5 item 1): `get`,
+/// `post` and `ClientRequest` against a `Server` the program serves on a
+/// port it bound itself, the request on the wire as the server got it, each
+/// builder, a `404` and a `500` as responses, `HEAD`, `json_body`, every
+/// URL refused, `https` as `Tls`, a bad method and bad headers, and a
+/// refused connect; under `nova run`, `nova build` and GC stress.
+#[test]
+fn http_client_api_runs() {
+    golden_three_ways("http_client_api", true);
+}
+
+/// `std/http`'s client reading responses (6.5a spec §3.3.3, §3.3.4): each
+/// framing, interim responses, the answers with no body, joined headers and
+/// the hop-by-hop fields, and every response it refuses, from a raw server
+/// in the program; under `nova run`, `nova build` and GC stress.
+#[test]
+fn http_client_framing_runs() {
+    golden_three_ways("http_client_framing", true);
+}
+
+/// `std/http`'s client under its one deadline (6.5a spec §3.3.6): a server
+/// that never answers, a head sent in part and a body that trickles, each
+/// `Timeout` within wide bounds; under `nova run`, `nova build` and GC
+/// stress.
+#[test]
+fn http_client_timeouts_runs() {
+    golden_three_ways("http_client_timeouts", true);
+}
+
+/// `std/http`'s client reading large bodies (6.5a spec §3.3.4, §6 item 4):
+/// the same body with `content-length`, chunked in 4 KiB chunks and to the
+/// close, each read whole within a bound that a client joining its pieces
+/// one by one misses; under `nova run` and `nova build`, not under GC
+/// stress, since it allocates tens of megabytes.
+#[test]
+fn http_client_large_runs() {
+    golden_three_ways("http_client_large", false);
+}
+
 /// `std/process`'s `args()` under `nova run FILE -- ARGS`: index 0 is FILE as
 /// written, and an argument with spaces and an empty one each arrive whole.
 /// Run from the repository root so FILE is a fixed relative path. Design:

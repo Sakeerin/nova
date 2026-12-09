@@ -1,0 +1,259 @@
+// `std/http`'s client reading responses (6.5a spec §3.2, §3.3.3, §3.3.4,
+// §3.5; §5 item 1): a server over a raw `TcpListener` in this program, on a
+// port it bound itself, writes each response by hand, chosen by the path, and
+// closes the connection. The client reads `content-length`, chunked with
+// extensions and trailers, and close-delimited bodies; skips `100` and `103`
+// and refuses `101`; reads no body after a `HEAD`, a `204` or a `304`; joins
+// a repeated header, keeps the last `set-cookie`, removes the hop-by-hop
+// fields and sets `content-length`; and refuses what it cannot read, each
+// error's kind and message printed. No host but `127.0.0.1` is named. The
+// server serves until the program ends, so it ends with `exit`.
+
+// The bytes the server writes for `path`.
+fn canned(path: String) -> Bytes {
+    let ok = "HTTP/1.1 200 OK\r\n"
+    let chunked = "${ok}transfer-encoding: chunked\r\n\r\n"
+    if path == "/length" { return text("${ok}content-length: 5\r\n\r\nhelloEXTRA") }
+    if path == "/chunked" {
+        let trailers = "x-trailer: t\r\nx-other: u\r\n\r\n"
+        return text(
+            "${chunked}4;ext=1\r\nWiki\r\n5;a=\"b\";c\r\npedia\r\n0;last\r\n${trailers}AFTER",
+        )
+    }
+    if path == "/chunked-lf" {
+        return text("HTTP/1.1 200 OK\ntransfer-encoding: chunked\n\n3\nabc\nA\n0123456789\n0\n\n")
+    }
+    if path == "/chunked-last" {
+        let head = "${ok}content-length: 3\r\ntransfer-encoding: gzip, Chunked\r\n\r\n"
+        return text("${head}1\r\nz\r\n0\r\n\r\n")
+    }
+    if path == "/close" { return text("${ok}content-type: text/plain\r\n\r\nall of it") }
+    if path == "/close-te" { return text("${ok}transfer-encoding: chunked, gzip\r\n\r\nraw bytes") }
+    if path == "/continue" {
+        let interim = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nlink: </a.css>\r\n\r\n"
+        return text("${interim}${ok}content-length: 2\r\n\r\nok")
+    }
+    if path == "/switch" {
+        return text("HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n")
+    }
+    if path == "/204" { return text("HTTP/1.1 204 No Content\r\ncontent-length: 5\r\n\r\nhello") }
+    if path == "/304" { return text("HTTP/1.1 304 Not Modified\r\ncontent-length: 5\r\n\r\nhello") }
+    if path == "/head" { return text("${ok}content-length: 5\r\n\r\nhello") }
+    if path == "/joined" {
+        let multi = "X-Multi: a\r\nx-multi: b\r\nx-multi:   c  \r\nx-tab:\tv\t\r\n"
+        let cookies = "set-cookie: a=1\r\nSet-Cookie: b=2\r\n"
+        return text("${ok}${multi}${cookies}content-length: 0\r\n\r\n")
+    }
+    if path == "/hop" {
+        let hop = "connection: keep-alive\r\nkeep-alive: timeout=5\r\ntransfer-encoding: chunked\r\n"
+        return text("${ok}${hop}x-kept: yes\r\n\r\n2\r\nhi\r\n0\r\n\r\n")
+    }
+    if path == "/dup-length" {
+        return text("${ok}content-length: 2\r\ncontent-length: 2\r\n\r\nok")
+    }
+    if path == "/bad-length" { return text("${ok}content-length: 2x\r\n\r\nok") }
+    if path == "/neg-length" { return text("${ok}content-length: -1\r\n\r\nok") }
+    if path == "/long-length" { return text("${ok}content-length: 1234567890123456789\r\n\r\nok") }
+    if path == "/bad-chunk" { return text("${chunked}zz\r\nab\r\n0\r\n\r\n") }
+    if path == "/long-chunk" { return text("${chunked}0000000000000001\r\nx\r\n0\r\n\r\n") }
+    if path == "/chunk-no-end" { return text("${chunked}3\r\nabcX\r\n0\r\n\r\n") }
+    if path == "/long-size-line" {
+        return text("${chunked}1;${"x".repeat(5000)}\r\nx\r\n0\r\n\r\n")
+    }
+    if path == "/short-length" { return text("${ok}content-length: 10\r\n\r\nabcd") }
+    if path == "/short-chunked" { return text("${chunked}5\r\nab") }
+    if path == "/short-head" { return text("${ok}content-") }
+    if path == "/garbage" { return text("HELLO\r\n\r\n") }
+    if path == "/huge-head" { return text("${ok}x-pad: ${"a".repeat(70000)}\r\n\r\n") }
+    if path == "/big-head" || path == "/huge-ok-split" {
+        let pad = "x-pad: ${"a".repeat(59950)}\r\n"
+        return text("${ok}${pad}content-length: 100000\r\n\r\n${"b".repeat(100000)}")
+    }
+    if path == "/huge-trailers" { return text("${chunked}0\r\nx-t: ${"a".repeat(70000)}\r\n\r\n") }
+    if path == "/many-headers" {
+        let mut head = ok
+        let mut i = 0
+        while i < 101 {
+            head = "${head}x-h${i}: v\r\n"
+            i = i + 1
+        }
+        return text("${head}\r\n")
+    }
+    if path == "/not-utf8" {
+        let before = text("${ok}x-bad: a")
+        return before.concat(bytes_from_ints([255])).concat(text("\r\ncontent-length: 0\r\n\r\n"))
+    }
+    if path == "/over-length" { return text("${ok}content-length: 100\r\n\r\n${"c".repeat(100)}") }
+    if path == "/over-chunked" {
+        let piece = "c".repeat(30)
+        return text("${chunked}1e\r\n${piece}\r\n1e\r\n${piece}\r\n0\r\n\r\n")
+    }
+    if path == "/over-close" { return text("${ok}\r\n${"c".repeat(100)}") }
+    text("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+}
+
+fn text(s: String) -> Bytes { bytes_from_string(s) }
+
+// Where the server stops writing `path`'s answer for 100 ms: past the end
+// but for `/huge-ok-split`, whose 60,000-byte head comes in two parts.
+fn pause_at(path: String) -> Int {
+    if path == "/huge-ok-split" { return 30000 }
+    -1
+}
+
+// Writes `wire`'s bytes from `sent` up to `upto`; returns how far it got, or
+// -1 once the client has given up.
+async fn written(conn: TcpStream, wire: Bytes, sent: Int, upto: Int) -> Int {
+    let mut at = sent
+    while at < upto {
+        match conn.write(wire.slice(at, upto)).await {
+            Ok(n) => { if n <= 0 { return -1 } else { at = at + n } }
+            Err(_) => return -1
+        }
+    }
+    at
+}
+
+// One connection: the request read, `canned`'s answer written, the
+// connection closed. A client that has given up makes the write fail, which
+// is ignored.
+async fn answer(conn: TcpStream) {
+    match read_request(conn, Limits::default()).await {
+        Ok(req) => {
+            let wire = canned(req.path)
+            let pause = pause_at(req.path)
+            let mut sent = 0
+            if pause > 0 {
+                sent = written(conn, wire, 0, pause).await
+                sleep(Duration::from_millis(100)).await
+            }
+            if sent >= 0 { let _ = written(conn, wire, sent, wire.len()).await }
+        }
+        Err(_) => {}
+    }
+    let _ = conn.close().await
+}
+
+async fn serve(l: TcpListener) {
+    let mut open = true
+    while open {
+        match l.accept().await {
+            Ok(conn) => { let _ = spawn(answer(conn)) }
+            Err(_) => open = false
+        }
+    }
+}
+
+// The name of each kind, as a match on all seventeen writes it.
+fn kind_name(k: HttpErrorKind) -> String {
+    match k {
+        HeadTooLarge => "HeadTooLarge"
+        TooManyHeaders => "TooManyHeaders"
+        BadRequestLine => "BadRequestLine"
+        BadHeader => "BadHeader"
+        BadNewline => "BadNewline"
+        IncompleteHeadFields => "IncompleteHeadFields"
+        SliceOutOfBuffer => "SliceOutOfBuffer"
+        InvalidUtf8 => "InvalidUtf8"
+        BodyTooLarge => "BodyTooLarge"
+        Transport => "Transport"
+        InvalidUrl => "InvalidUrl"
+        Resolve => "Resolve"
+        Connect => "Connect"
+        Timeout => "Timeout"
+        Tls => "Tls"
+        TooManyRedirects => "TooManyRedirects"
+        BadResponse => "BadResponse"
+    }
+}
+
+// A response's status, body and the headers `names`, or an error's kind and
+// message.
+fn shown(label: String, r: Result<Response, HttpError>, names: [String]) -> String {
+    match r {
+        Ok(resp) => {
+            let body = resp.body.to_string().unwrap_or("<not utf-8>")
+            let mut line = "${label}: ${resp.status} [${body}]"
+            for n in names { line = "${line} ${n}=${resp.headers.get(n).unwrap_or("-")}" }
+            line
+        }
+        Err(e) => "${label}: ${kind_name(e.kind)} ${e.message}"
+    }
+}
+
+async fn main() {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let _ = spawn(serve(l))
+    let at = |path: String| "http://127.0.0.1:${port}${path}"
+    let length = ["content-length"]
+
+    // The three framings.
+    println(shown("length", get(at("/length")).await, length))
+    println(shown("chunked", get(at("/chunked")).await, ["content-length", "x-trailer"]))
+    println(shown("chunked, LF alone", get(at("/chunked-lf")).await, length))
+    println(shown("chunked last", get(at("/chunked-last")).await, length))
+    println(shown("close", get(at("/close")).await, ["content-length", "content-type"]))
+    println(shown("chunked not last", get(at("/close-te")).await, length))
+
+    // Interim responses, and the answers with no body.
+    println(shown("100 and 103", get(at("/continue")).await, ["content-length", "link"]))
+    println(shown("101", get(at("/switch")).await, length))
+    println(shown("204", get(at("/204")).await, length))
+    println(shown("304", get(at("/304")).await, length))
+    println(shown("head", ClientRequest::new(Head, at("/head")).send().await, length))
+
+    // Headers joined, the last cookie kept, hop-by-hop fields removed.
+    println(shown("joined", get(at("/joined")).await, ["x-multi", "set-cookie", "x-tab"]))
+    let hop = ["connection", "keep-alive", "transfer-encoding", "content-length", "x-kept"]
+    println(shown("hop-by-hop", get(at("/hop")).await, hop))
+
+    // What the client cannot read.
+    for path in [
+        "/dup-length",
+        "/bad-length",
+        "/neg-length",
+        "/long-length",
+        "/bad-chunk",
+        "/long-chunk",
+        "/chunk-no-end",
+        "/long-size-line",
+        "/short-length",
+        "/short-chunked",
+        "/short-head",
+        "/garbage",
+        "/huge-head",
+        "/huge-trailers",
+        "/many-headers",
+        "/not-utf8",
+    ] {
+        println(shown(path, get(at(path)).await, length))
+    }
+
+    // A head of 60,000 bytes with a body of 100,000: the body's bytes do not
+    // count against the head's 65,536. Written at once, the first read holds
+    // the whole head; written in two parts 100 ms apart, the client holds
+    // more than 65,536 bytes, body and all, before the head is whole, and
+    // only the first 65,536 go to the parser.
+    match get(at("/big-head")).await {
+        Ok(r) => println("big head: ${r.status} body ${r.body.len()}")
+        Err(e) => println("big head: ${kind_name(e.kind)} ${e.message}")
+    }
+    match get(at("/huge-ok-split")).await {
+        Ok(r) => println("/huge-ok-split: ${r.status} body ${r.body.len()}")
+        Err(e) => println("/huge-ok-split: ${kind_name(e.kind)} ${e.message}")
+    }
+
+    // A body over `max_body_bytes`, under each framing.
+    for path in ["/over-length", "/over-chunked", "/over-close"] {
+        let r = ClientRequest::new(Get, at(path)).max_body_bytes(50).send().await
+        println(shown(path, r, length))
+    }
+    exit(0)
+}
