@@ -60,7 +60,7 @@ fn mangle_ty_gives_each_type_its_code() {
 
 @test
 fn the_lowerings_runtime_functions_are_named_as_s0_names_them() {
-    assert(RT_FUNC_VARIANTS.len() == 112, "${RT_FUNC_VARIANTS.len()} runtime functions")
+    assert(RT_FUNC_VARIANTS.len() == 113, "${RT_FUNC_VARIANTS.len()} runtime functions")
     let named = [
         (RT_STR_CONCAT, "StrConcat"),
         (RT_STR_CONCAT_N, "StrConcatN"),

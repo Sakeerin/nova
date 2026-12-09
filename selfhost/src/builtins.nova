@@ -7,7 +7,7 @@
 // §3.3, ADR 0053).
 //
 // - A builtin is its index in `BUILTIN_VARIANTS`, the `builtins!` macro's
-//   declaration order, which is `Builtin::ALL`'s: S0's 119-variant enum is
+//   declaration order, which is `Builtin::ALL`'s: S0's 120-variant enum is
 //   a table of Rust variant names, which the resolution dump prints, and
 //   one of the names a program writes (`Builtin::name`). `GLOBAL`,
 //   `STD_ONLY` and `WASM_ONLY` list variant names, as the Rust lists
@@ -98,6 +98,7 @@ pub const BUILTIN_VARIANTS: [String] = [
     "BytesEq",
     "IntHashSeed",
     "HttpParseRequest",
+    "HttpParseResponse",
     "CryptoHash",
     "CryptoRandomBytes",
     "CryptoRandomInt",
@@ -221,6 +222,7 @@ pub const BUILTIN_NAMES: [String] = [
     "bytes_eq",
     "int_hash_seed",
     "http_parse_request",
+    "http_parse_response",
     "crypto_hash",
     "crypto_random_bytes",
     "crypto_random_int",
@@ -370,6 +372,7 @@ pub const STD_ONLY: [String] = [
     // Appended, as S0's list is: the differential's numbered harvest
     // cases follow its order.
     "NetConnectTimeout",
+    "HttpParseResponse",
 ]
 
 /// The builtins only std's modules see on the WASM target (`Builtin::WASM_ONLY`).

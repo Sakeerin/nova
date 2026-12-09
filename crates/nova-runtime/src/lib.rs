@@ -47,11 +47,12 @@ mod file;
 /// beside them, the same way this crate's other modules build on `task`.
 pub mod fs;
 mod gc;
-/// The request-head parser for `std/http`. Private, like [`file`], [`net`],
-/// [`poll`] and [`time`]: nothing outside this crate names `http::` directly
-/// -- the `nova_rt_http_parse_request` symbol reaches the JIT and linked
-/// binaries through its `#[no_mangle]` C name and through [`symbols`], which
-/// needs only this module's *items* public, not the module path itself.
+/// The request-head and response-head parsers for `std/http`. Private, like
+/// [`file`], [`net`], [`poll`] and [`time`]: nothing outside this crate names
+/// `http::` directly -- the `nova_rt_http_parse_request` and
+/// `nova_rt_http_parse_response` symbols reach the JIT and linked binaries
+/// through their `#[no_mangle]` C names and through [`symbols`], which needs
+/// only this module's *items* public, not the module path itself.
 mod http;
 /// The three standard streams' intrinsics for `std/io`. `pub`, not private,
 /// for the same reason as [`fs`] and [`bytes`]: its own doc comment explains
@@ -1238,6 +1239,10 @@ pub fn symbols() -> Vec<(&'static str, *const u8)> {
         (
             "nova_rt_http_parse_request",
             http::nova_rt_http_parse_request as *const u8,
+        ),
+        (
+            "nova_rt_http_parse_response",
+            http::nova_rt_http_parse_response as *const u8,
         ),
         (
             "nova_rt_crypto_hash",

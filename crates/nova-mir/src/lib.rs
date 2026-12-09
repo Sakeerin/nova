@@ -506,6 +506,10 @@ rt_funcs! {
     /// `(bytes) -> ptr` — a Nova `[Int]` offset table for an HTTP/1.1 request
     /// head. Element 0 is a status; a non-zero status yields a length-1 array.
     HttpParseRequest,
+    /// `(bytes) -> ptr` — a Nova `[Int]` offset table for an HTTP/1.x
+    /// response head, `HttpParseRequest`'s twin: element 0 a status, a
+    /// non-zero status a length-1 array.
+    HttpParseResponse,
     /// `(i64, ptr, ptr, ptr) -> i64` — `std/crypto`'s hash/HMAC intrinsic.
     /// Status word, not the digest: `0` on success for the digest
     /// operations, with the digest waiting in `FsTakeBytes`; `1` for a
@@ -685,6 +689,7 @@ impl RtFunc {
             RtFunc::BytesEq => "nova_rt_bytes_eq",
             RtFunc::IntHashSeed => "nova_rt_int_hash_seed",
             RtFunc::HttpParseRequest => "nova_rt_http_parse_request",
+            RtFunc::HttpParseResponse => "nova_rt_http_parse_response",
             RtFunc::CryptoHash => "nova_rt_crypto_hash",
             RtFunc::CryptoRandomBytes => "nova_rt_crypto_random_bytes",
             RtFunc::CryptoRandomInt => "nova_rt_crypto_random_int",
@@ -889,6 +894,7 @@ impl RtFunc {
             RtFunc::BytesEq => (vec![MirTy::Ptr, MirTy::Ptr], MirTy::I8),
             RtFunc::IntHashSeed => (vec![], MirTy::I64),
             RtFunc::HttpParseRequest => (vec![MirTy::Ptr], MirTy::Ptr),
+            RtFunc::HttpParseResponse => (vec![MirTy::Ptr], MirTy::Ptr),
             RtFunc::CryptoHash => (
                 vec![MirTy::I64, MirTy::Ptr, MirTy::Ptr, MirTy::Ptr],
                 MirTy::I64,
@@ -1082,6 +1088,7 @@ impl RtFunc {
             | RtFunc::NetAccept
             | RtFunc::NetConnectTimeout
             | RtFunc::HttpParseRequest
+            | RtFunc::HttpParseResponse
             | RtFunc::CryptoHash
             | RtFunc::CryptoRandomBytes
             | RtFunc::CryptoRandomInt

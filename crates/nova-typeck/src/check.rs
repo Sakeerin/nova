@@ -4715,6 +4715,7 @@ impl<'a> Checker<'a> {
             | Builtin::BytesEq
             | Builtin::IntHashSeed
             | Builtin::HttpParseRequest
+            | Builtin::HttpParseResponse
             | Builtin::CryptoHash
             | Builtin::CryptoRandomBytes
             | Builtin::CryptoRandomInt
@@ -9280,6 +9281,7 @@ pub(crate) fn builtin_signature(builtin: Builtin) -> (Vec<Ty>, Ty) {
         Builtin::BytesEq => (vec![Ty::Bytes, Ty::Bytes], Ty::Bool),
         Builtin::IntHashSeed => (vec![], Ty::Int),
         Builtin::HttpParseRequest => (vec![Ty::Bytes], Ty::Array(Box::new(Ty::Int))),
+        Builtin::HttpParseResponse => (vec![Ty::Bytes], Ty::Array(Box::new(Ty::Int))),
         Builtin::CryptoHash => (vec![Ty::Int, Ty::Bytes, Ty::Bytes, Ty::Bytes], Ty::Int),
         Builtin::CryptoRandomBytes => (vec![Ty::Int], Ty::Int),
         Builtin::CryptoRandomInt => (vec![Ty::Int, Ty::Int], Ty::Int),
@@ -17675,6 +17677,11 @@ mod tests {
                 Builtin::HttpParseRequest => (
                     (vec![Ty::Bytes], Ty::Array(Box::new(Ty::Int))),
                     "`http_parse_request(buf)` in `std/http`'s `parse_offsets`",
+                ),
+                Builtin::HttpParseResponse => (
+                    (vec![Ty::Bytes], Ty::Array(Box::new(Ty::Int))),
+                    "`http_parse_response(window)`, the HTTP client's head parse in \
+                     `std/http` (6.5a); no std code calls it before the client lands",
                 ),
                 Builtin::CryptoHash => (
                     (vec![Ty::Int, Ty::Bytes, Ty::Bytes, Ty::Bytes], Ty::Int),
