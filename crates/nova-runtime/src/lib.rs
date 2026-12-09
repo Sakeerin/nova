@@ -91,6 +91,10 @@ mod poll;
 /// doc and `docs/adr/0023-program-arguments.md`). `pub` so the driver's JIT
 /// path can set the list, and so `tests/process_args_*.rs` can drive it.
 pub mod process;
+/// Name lookups off the executor's thread, for `net`'s two connect futures:
+/// the lookup threads, their cap, and the table of connects in progress.
+/// Private, like [`net`]: nothing outside this crate names it.
+mod resolve;
 /// The process-wide shutdown flag `std/http`'s `Server::listen` polls (see
 /// its module doc and `docs/adr/0022-process-shutdown-signals.md`). `pub`,
 /// unlike [`time`], so `tests/signal_*.rs` can drive it.
@@ -1194,6 +1198,10 @@ pub fn symbols() -> Vec<(&'static str, *const u8)> {
         (
             "nova_rt_net_accept_future",
             net::nova_rt_net_accept_future as *const u8,
+        ),
+        (
+            "nova_rt_net_connect_timeout_future",
+            net::nova_rt_net_connect_timeout_future as *const u8,
         ),
         ("nova_rt_bytes_len", bytes::nova_rt_bytes_len as *const u8),
         (

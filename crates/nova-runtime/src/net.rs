@@ -1,5 +1,6 @@
 //! Open TCP handles, keyed by descriptor; the two-phase, non-blocking
-//! `connect` that populates the table; the `read`, `write`, and
+//! `connect` that populates the table, with or without a deadline; the
+//! `read`, `write`, and
 //! `read_timeout` futures that act on it; the `listen` that puts the table's
 //! other kind of entry -- a listening socket -- into it; the `local_port`
 //! that reads back which port the kernel gave one; and the `accept` that
@@ -45,6 +46,19 @@
 //! staging a park and returning `POLL_PENDING` on the first call, writing the
 //! output and returning `POLL_READY` on the second.
 //!
+//! # Host names are looked up off this thread, and every address is tried
+//!
+//! A connect's address is a `"host:port"` string. One that parses as a socket
+//! address is connected at once; a host name is looked up on a thread of the
+//! runtime's (`resolve.rs`, whose module doc says why that thread is sound)
+//! while other tasks run, and each address it gives is tried in turn, each
+//! with all that is left of the connect's deadline, the last failure being the
+//! result. A failed lookup is `NOT_FOUND`. `nova_rt_net_connect_timeout_future`
+//! is the connect with a deadline, which closes its socket in progress when
+//! the deadline passes; `nova_rt_net_connect_future` is the same connect with
+//! none. `listen` is the one operation here that still looks a name up on this
+//! thread (see [`nova_rt_net_listen`]).
+//!
 //! # `CONNECTION_REFUSED` gets its first producer
 //!
 //! `fs.rs`'s status table already declares `CONNECTION_REFUSED` and maps
@@ -89,7 +103,7 @@
 //! Two fields inside that arm remain unmeasured, and cannot reasonably be
 //! otherwise: `sin6_flowinfo` and `sin6_scope_id` are both zero for `::1`, and
 //! `std`'s own `SocketAddr` parser accepts no textual syntax for either, so no
-//! address string that can reach [`resolve_addr`] from `std/net`'s
+//! address string that parses as a socket address in `std/net`'s
 //! `connect(addr: String)` produces a non-zero value for them at all. That
 //! bounds the exposure rather than leaving it open: the two assignments are
 //! unreachable as anything but zero from the only surface a Nova program has.
@@ -103,13 +117,13 @@
 use crate::fs::{fail, stash, Slot, OK};
 use crate::poll::{set_nonblocking, Interest, RawSocket};
 use crate::task::{
-    build_future, stage_io_park, PollFn, POLL_PENDING, POLL_READY, STATE_MIN_SIZE,
-    STATE_SLOT_OUTPUT, STATE_SLOT_TAG, STATE_SLOT_TEMPS,
+    build_future, stage_deadline_park, stage_io_park, PollFn, POLL_PENDING, POLL_READY,
+    STATE_MIN_SIZE, STATE_SLOT_OUTPUT, STATE_SLOT_TAG, STATE_SLOT_TEMPS,
 };
 use crate::NovaStr;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -224,8 +238,10 @@ fn register_new_socket(sock: Sock) -> i64 {
 
 /// Remove `fd` from the table, dropping the underlying [`Sock`] and closing
 /// its OS handle. Silent (not an error) if `fd` is already absent -- this is
-/// the shared body [`nova_rt_net_close`] exposes directly and
-/// [`finish_connect`] uses to release a socket whose connection was refused.
+/// the shared body [`nova_rt_net_close`] exposes directly, [`connecting`] uses
+/// to release a socket whose connection was refused or cut off by its
+/// deadline, and [`start_connect`] uses to close the socket of an abandoned
+/// connect the lookup table swept.
 ///
 /// **Removes by key regardless of which variant the entry holds**, which is
 /// the whole reason [`nova_rt_net_close`] serves a listener as well as a
@@ -251,7 +267,7 @@ fn remove_socket(fd: i64) {
 /// imports from `fs`.
 ///
 /// **Every payload this module encodes as an *integer* goes through it**:
-/// `connect`'s new fd ([`finish_connect`]), `write`'s reported byte count
+/// `connect`'s new fd ([`connecting`]), `write`'s reported byte count
 /// ([`try_write`]), `listen`'s new listener fd ([`nova_rt_net_listen`]), a
 /// listener's bound port ([`nova_rt_net_local_port`]) and an accepted
 /// connection's new fd ([`try_accept`]).
@@ -330,25 +346,21 @@ pub unsafe extern "C" fn nova_rt_net_close(fd: i64) -> i64 {
 /// decodes it with the same `decode_count`.
 ///
 /// **Name resolution is the one path that can still block this thread, and the
-/// sentence above deliberately does not cover it.** `addr` reaches
-/// `TcpListener::bind` as a `&str`, so `std` resolves it through
-/// `ToSocketAddrs`: a numeric address parses in userspace and never blocks,
-/// but `std/net`'s `bind(addr: String)` is reachable from user Nova code with
-/// a hostname, and that lookup blocks with no future to park on. This is
-/// exactly the caveat [`resolve_addr`] already records for `connect`, with the
-/// same status -- out of scope for this increment rather than handled -- so it
-/// is not restated in full here. "Cannot suspend" is therefore a claim about
-/// the syscalls, not about every string a caller can pass.
+/// sentence above deliberately does not cover it: `bind` alone still looks a
+/// name up on the executor's thread.** `addr` reaches `TcpListener::bind` as a
+/// `&str`, so `std` resolves it through `ToSocketAddrs`: a numeric address
+/// parses in userspace and never blocks, but `std/net`'s `bind(addr: String)`
+/// is reachable from user Nova code with a hostname, and that lookup blocks
+/// with no future to park on. `connect` looks a name up on a thread of the
+/// runtime's (`resolve.rs`); `bind` is not `async`, so it cannot wait for one
+/// without a signature change, a break for every caller (spec 6.5a §3.4.4).
+/// "Cannot suspend" is therefore a claim about the syscalls, not about every
+/// string a caller can pass.
 ///
-/// **Resolution also differs from this module's `connect` in a second way,
-/// written down nowhere until now:** `connect` goes through [`resolve_addr`],
-/// which takes only the *first* address a multi-address name yields; this
-/// hands the whole string to `std`, whose `TcpListener::bind` attempts each
-/// resolved address in turn and reports a failure only once every one of them
-/// has failed. So a multi-address name gets a try-each policy here and a
-/// first-only policy there. Neither is wrong, but they are not the same
-/// policy, and a reader assuming the two intrinsics resolve identically would
-/// be wrong.
+/// **Both try every address a name gives**, in the system's order: `std`'s
+/// `TcpListener::bind` attempts each resolved address in turn and reports a
+/// failure only once every one of them has failed, and `connect` does the
+/// same over the addresses its lookup thread found.
 ///
 /// `set_nonblocking(true)` is load-bearing rather than hygiene: an `accept`
 /// against a blocking listener would block this whole executor thread instead
@@ -470,33 +482,6 @@ pub unsafe extern "C" fn nova_rt_net_local_port(fd: i64) -> i64 {
         Some(Err(e)) => fail(&e),
         None => closed_fd_error(),
     }
-}
-
-/// Resolve `addr` ("host:port") to one socket address.
-///
-/// Uses `std`'s own `ToSocketAddrs` -- the identical resolution
-/// `std::net::TcpStream::connect` performs -- and takes the first result.
-///
-/// **That first-only choice is *not* what `std` does, and the sentence here
-/// used to claim it was.** `std::net::TcpStream::connect` attempts each
-/// resolved address in turn and reports a failure only once every one of them
-/// has failed; this attempts exactly one. The behaviour is deliberate and
-/// unchanged -- the two-phase, non-blocking `connect` this module builds has
-/// no place to hold "the addresses not tried yet" across a suspension, and
-/// [`nova_rt_net_listen`]'s own doc comment already records that the two
-/// intrinsics therefore resolve by different policies -- but the *reason*
-/// given was false, so it is gone. A multi-address name that resolves to a
-/// dead address first fails here where `std` would have moved on.
-///
-/// Every caller in this project's own fixtures passes a numeric loopback
-/// address, for which this never reaches real DNS; a hostname would, and
-/// this module does not attempt to make that lookup itself non-blocking --
-/// out of scope for this task, which specifies the `connect` *syscall* as
-/// the non-blocking half.
-fn resolve_addr(addr: &str) -> std::io::Result<SocketAddr> {
-    addr.to_socket_addrs()?
-        .next()
-        .ok_or_else(|| std::io::Error::other("no addresses resolved for connect"))
 }
 
 /// The raw OS handle underneath `stream`, widened to the `RawSocket` this
@@ -760,153 +745,363 @@ fn platform_connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
     Err(std::io::Error::from_raw_os_error(err))
 }
 
-/// Where the connect future keeps its socket between polls. One past the
-/// last slot the ABI reserves, so the state object is one word larger than
-/// `STATE_MIN_SIZE` -- the same arrangement `SLEEP_SLOT_DEADLINE_NANOS` uses.
-///
-/// Reused for two different values across the future's short life: before
-/// the first poll it holds the address argument's `NovaStr` pointer (kept
-/// alive by this state object's own GC root/scan, exactly as
-/// `SLEEP_SLOT_DEADLINE_NANOS` needs no rooting of its own for a plain
-/// `Int`); the first poll reads that out and overwrites this same slot with
-/// the socket's table fd for the second poll to look back up.
+// ---------------------------------------------------------------------------
+// `connect` and `connect_timeout`: one state machine (spec 6.5a §3.4.4).
+//
+// Both futures run [`poll_connect`]: `nova_rt_net_connect_future` with no
+// deadline, `nova_rt_net_connect_timeout_future` with one. Its first poll
+// reads the address: a numeric one goes straight to connecting, a host name
+// starts a lookup on a thread (`resolve.rs`) and parks on a bare deadline
+// until the answer is there. Then every address is tried in turn, each with
+// all that is left of the deadline: a refused or failed one has its socket
+// closed and the next is tried, and when every one has failed the last
+// failure is the result. A socket still connecting when the deadline passes
+// is closed and the result is `TimedOut`, so a connect cut off by its
+// deadline leaves no socket behind.
+//
+// What lives where between polls: the state object holds the address (kept
+// for the future's whole life), the deadline argument, the phase in its
+// resume tag, the id of the connect's `resolve.rs` entry, and the socket's
+// table descriptor once there is one; the entry holds the deadline, the
+// lookup, the addresses not yet tried and the socket in progress. That entry
+// is the place to hold "the addresses not tried yet across a suspension" that
+// this module once lacked, which is why a connect used to try only the
+// first.
+// ---------------------------------------------------------------------------
+
+/// The connect's socket: the table descriptor of the socket in progress, and
+/// of the connection once it is made, which the success path also stashes.
+/// Zero until a socket exists.
 const CONNECT_SLOT_SOCK: usize = STATE_SLOT_TEMPS;
 
-/// State size for a connect future: the ABI minimum plus the one temp slot
-/// holding the address pointer, and later the socket.
-const CONNECT_STATE_SIZE: usize = STATE_MIN_SIZE + 8;
+/// The address argument's `NovaStr` pointer, kept for the future's whole life
+/// (kept alive by this state object's own GC root and scan), so a poll can
+/// always name the address in a message -- even after the connect's entry was
+/// swept.
+const CONNECT_SLOT_ADDR: usize = STATE_SLOT_TEMPS + 1;
 
-const _: () = assert!(CONNECT_STATE_SIZE >= (CONNECT_SLOT_SOCK + 1) * 8);
+/// The `ms` argument: the deadline, counted from the first poll, or below 0
+/// for none.
+const CONNECT_SLOT_MS: usize = STATE_SLOT_TEMPS + 2;
 
-/// What starting a connect attempt produced.
-enum Started {
-    /// The `connect` syscall is in progress (or, rarely, already
-    /// succeeded) -- park on write readiness and let the next poll's
-    /// `SO_ERROR` check settle it. Carries the raw socket to park on.
-    WouldBlock(RawSocket),
-    /// The `connect` syscall failed synchronously, most commonly
-    /// `ECONNREFUSED`/`WSAECONNREFUSED` for a loopback RST (see this
-    /// module's own doc comment on why that can arrive before any park is
-    /// ever staged). Carries the status [`fail`] already produced.
-    Failed(i64),
+/// The id of the connect's entry in `resolve.rs`'s table, once it has one.
+const CONNECT_SLOT_ENTRY: usize = STATE_SLOT_TEMPS + 3;
+
+/// State size for a connect future: the ABI minimum plus the four temp slots
+/// above.
+const CONNECT_STATE_SIZE: usize = STATE_MIN_SIZE + 32;
+
+const _: () = assert!(CONNECT_STATE_SIZE >= (CONNECT_SLOT_ENTRY + 1) * 8);
+
+/// The phases a connect's resume tag records: not yet polled, waiting for its
+/// lookup, connecting. The tag tells a poll whose entry is gone which of the
+/// two `TimedOut` messages is its own.
+const PHASE_START: i64 = 0;
+const PHASE_LOOKING_UP: i64 = 1;
+const PHASE_CONNECTING: i64 = 2;
+
+#[cfg(test)]
+thread_local! {
+    /// When set, a connect's syscall is replaced by a socket that never
+    /// becomes writable (see [`never_writable_for_test`]): a loopback connect
+    /// settles at once, so only this can hold a connect still pending at its
+    /// deadline without a network.
+    static CONNECT_PENDS_FOR_TEST: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The first poll's work: read the address out of `slots`, resolve it,
-/// create a non-blocking socket, and issue `connect`.
-///
-/// On success, registers the new `TcpStream` in [`SOCKETS`] and overwrites
-/// `slots[CONNECT_SLOT_SOCK]` with its table fd -- the address pointer that
-/// slot held until this point is never read again after this call.
-fn start_connect(slots: *mut i64) -> Started {
-    // SAFETY: `slots` is the connect future's own state object, at least
-    // `CONNECT_STATE_SIZE` bytes; `nova_rt_net_connect_future` wrote the
-    // address pointer into `CONNECT_SLOT_SOCK` at construction, and this is
-    // the first poll, so nothing has overwritten it yet.
-    let ptr = unsafe { slots.add(CONNECT_SLOT_SOCK).read() } as *const NovaStr;
-    // SAFETY: `ptr` is the address `nova_rt_net_connect_future` was given,
-    // kept alive by this state object's own GC root and scan for as long as
-    // this slot has not yet been overwritten -- true up to this read.
-    let addr_str = unsafe { crate::as_str(ptr) };
-
-    let addr = match resolve_addr(addr_str) {
-        Ok(addr) => addr,
-        Err(e) => return Started::Failed(fail(&e)),
-    };
-
-    match platform_connect(addr) {
-        Ok(stream) => {
-            let raw = raw_socket_of(&stream);
-            let table_fd = register_new_socket(Sock::Stream(stream));
-            // SAFETY: same object; the address has been read out above, so
-            // overwriting this slot with the table fd loses nothing
-            // `finish_connect` still needs.
-            unsafe { slots.add(CONNECT_SLOT_SOCK).write(table_fd) };
-            Started::WouldBlock(raw)
-        }
-        Err(e) => Started::Failed(fail(&e)),
-    }
+/// What one poll of a connect came to.
+enum Step {
+    /// Parked: a wait is staged.
+    Pending,
+    /// Finished, with this status.
+    Done(i64),
 }
 
-/// The second poll's work: look up the socket `start_connect` registered and
-/// check whether it finished connecting or was refused.
-///
-/// `TcpStream::take_error` is `std`'s own `SO_ERROR` check -- reused rather
-/// than a second, raw `getsockopt` call, since it already does exactly what
-/// this needs. `Ok(None)` is success; anything else -- a pending socket
-/// error, or the table lookup itself missing -- removes the entry (nothing
-/// further can be done with a failed connection) and reports the failure
-/// through the same [`fail`] every other status in this module already uses.
-fn finish_connect(slots: *mut i64) -> i64 {
-    // SAFETY: same object; `start_connect` overwrote this slot with the
-    // table fd before parking, and this is the second poll.
-    let table_fd = unsafe { slots.add(CONNECT_SLOT_SOCK).read() };
-    match with_stream(table_fd, |stream| stream.take_error()) {
-        Some(Ok(None)) => {
-            stash_i64(table_fd);
-            OK
-        }
-        Some(Ok(Some(e))) => {
-            remove_socket(table_fd);
-            fail(&e)
-        }
-        Some(Err(e)) => {
-            remove_socket(table_fd);
-            fail(&e)
-        }
-        None => closed_fd_error(),
-    }
+/// What became of a socket in progress, read when its task is woken.
+enum Settled {
+    /// Connected: `SO_ERROR` is clear and the peer answers `getpeername`.
+    Connected,
+    /// Still connecting: no error, and no peer yet. Carries the raw socket to
+    /// park on again.
+    Connecting(RawSocket),
+    /// The attempt failed.
+    Failed(std::io::Error),
+    /// The descriptor is not in the table at all.
+    Gone,
 }
 
-/// The connect future's poll function: non-blocking `connect`, parked on
-/// write readiness, resolved by checking the socket error on the second
-/// poll.
+/// The connect future's poll function: [`connect_step`], with its status
+/// written to the output slot once it is done.
 ///
 /// Must not unwind, as `poll_sleep` and `poll_join` must not (see `task.rs`'s
-/// `PollFn` doc comment): every fallible step here -- the borrow in
-/// `with_stream`/`register_new_socket`/`remove_socket`, and every I/O call --
-/// already returns a `Result` this function maps into a status rather than
-/// unwrapping.
+/// `PollFn` doc comment): every fallible step -- the table borrows, the
+/// lookup's slot, every I/O call -- returns a value this maps into a status
+/// rather than unwrapping.
 unsafe extern "C-unwind" fn poll_connect(state: *mut u8, _task_ctx: *mut u8) -> i64 {
     let slots = state as *mut i64;
-    // SAFETY: `state` is the object `nova_rt_net_connect_future` built, at
-    // least `CONNECT_STATE_SIZE` bytes, so every slot below is in bounds.
-    let tag = unsafe { slots.add(STATE_SLOT_TAG).read() };
-    if tag == 0 {
-        unsafe { slots.add(STATE_SLOT_TAG).write(1) };
-        // Non-blocking connect: expect would-block, park on WRITE readiness.
-        // A blocking connect would pass every loopback test in this project
-        // while defeating this whole increment -- see this module's own doc
-        // comment.
-        match start_connect(slots) {
-            Started::WouldBlock(sock) => {
-                stage_io_park(sock, Interest::Write, None);
-                return POLL_PENDING;
+    match connect_step(slots) {
+        Step::Pending => POLL_PENDING,
+        Step::Done(status) => {
+            // SAFETY: `state` is the object `connect_future` built, at least
+            // `CONNECT_STATE_SIZE` bytes; this is its output slot.
+            unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
+            POLL_READY
+        }
+    }
+}
+
+/// One poll of a connect: its start, or a look at its lookup or its socket.
+/// The connect's entry is taken out of `resolve.rs`'s table for the poll and
+/// put back only if the connect is still pending, so a finished connect's
+/// entry is gone with it.
+fn connect_step(slots: *mut i64) -> Step {
+    // SAFETY: `slots` is the connect future's own state object, at least
+    // `CONNECT_STATE_SIZE` bytes, so every slot read here is in bounds.
+    let (tag, ptr) = unsafe {
+        (
+            slots.add(STATE_SLOT_TAG).read(),
+            slots.add(CONNECT_SLOT_ADDR).read() as *const NovaStr,
+        )
+    };
+    // SAFETY: `ptr` is the address `connect_future` was given, kept alive by
+    // this state object's own GC root and scan for the future's whole life.
+    let addr = unsafe { crate::as_str(ptr) };
+    if tag == PHASE_START {
+        return start_connect(slots, addr);
+    }
+    // SAFETY: same object; the first poll wrote the entry's id before it
+    // returned pending.
+    let id = unsafe { slots.add(CONNECT_SLOT_ENTRY).read() };
+    let Some(mut entry) = crate::resolve::take(id) else {
+        // Swept by another connect's start, which happens only once the
+        // deadline has passed.
+        return Step::Done(timed_out(tag, addr));
+    };
+    let step = if tag == PHASE_LOOKING_UP {
+        looking_up(slots, &mut entry, addr)
+    } else {
+        connecting(slots, &mut entry, addr)
+    };
+    if let Step::Pending = step {
+        crate::resolve::put_back(id, entry);
+    }
+    step
+}
+
+/// The first poll: sweep the entries abandoned past their deadlines (closing
+/// their sockets), fix this connect's deadline, read its address, and look it
+/// up or connect to it.
+fn start_connect(slots: *mut i64, addr: &str) -> Step {
+    let now = Instant::now();
+    for fd in crate::resolve::sweep(now) {
+        remove_socket(fd);
+    }
+    // SAFETY: same object; written at construction.
+    let ms = unsafe { slots.add(CONNECT_SLOT_MS).read() };
+    let deadline = match u64::try_from(ms) {
+        Ok(ms) => now.checked_add(Duration::from_millis(ms)),
+        Err(_) => None,
+    };
+    let mut entry = match crate::resolve::target_of(addr) {
+        Ok(crate::resolve::Target::Numeric(at)) => crate::resolve::Entry::numeric(at, deadline),
+        Ok(crate::resolve::Target::Name { host, port }) => {
+            crate::resolve::Entry::named(host, port, deadline)
+        }
+        Err(e) => return Step::Done(fail(&e)),
+    };
+    let step = if entry.looking_up() {
+        // SAFETY: same object, its resume tag.
+        unsafe { slots.add(STATE_SLOT_TAG).write(PHASE_LOOKING_UP) };
+        looking_up(slots, &mut entry, addr)
+    } else {
+        // SAFETY: same object, its resume tag.
+        unsafe { slots.add(STATE_SLOT_TAG).write(PHASE_CONNECTING) };
+        connecting(slots, &mut entry, addr)
+    };
+    if let Step::Pending = step {
+        let id = crate::resolve::insert(entry);
+        // SAFETY: same object; read back by every later poll.
+        unsafe { slots.add(CONNECT_SLOT_ENTRY).write(id) };
+    }
+    step
+}
+
+/// Waiting for the lookup: take its answer and go on to connecting, or park
+/// on a bare deadline until it is worth looking again, or report a failed
+/// lookup (`NotFound`) or the deadline (`TimedOut`).
+fn looking_up(slots: *mut i64, entry: &mut crate::resolve::Entry, addr: &str) -> Step {
+    match entry.poll_lookup(Instant::now()) {
+        crate::resolve::LookupStep::Found => {
+            // SAFETY: same object, its resume tag.
+            unsafe { slots.add(STATE_SLOT_TAG).write(PHASE_CONNECTING) };
+            connecting(slots, entry, addr)
+        }
+        crate::resolve::LookupStep::Wait(at) => {
+            stage_deadline_park(at);
+            Step::Pending
+        }
+        crate::resolve::LookupStep::Failed(e) => Step::Done(fail(&e)),
+        crate::resolve::LookupStep::TimedOut => Step::Done(timed_out(PHASE_LOOKING_UP, addr)),
+    }
+}
+
+/// Connecting: settle the socket in progress if there is one, then try the
+/// addresses not yet tried, in order, until one is in progress, connects, or
+/// every one has failed. A socket in progress parks on write readiness with
+/// the deadline; one still connecting once the deadline has passed is closed
+/// and `TimedOut`.
+fn connecting(slots: *mut i64, entry: &mut crate::resolve::Entry, addr: &str) -> Step {
+    if let Some(fd) = entry.sock {
+        match settle(fd) {
+            Settled::Connected => {
+                entry.sock = None;
+                stash_i64(fd);
+                return Step::Done(OK);
             }
-            Started::Failed(status) => {
-                // SAFETY: same object, output slot.
-                unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
-                return POLL_READY;
+            Settled::Connecting(socket) => {
+                if entry.past_deadline(Instant::now()) {
+                    remove_socket(fd);
+                    entry.sock = None;
+                    return Step::Done(timed_out(PHASE_CONNECTING, addr));
+                }
+                stage_io_park(socket, Interest::Write, entry.deadline);
+                return Step::Pending;
+            }
+            Settled::Failed(e) => {
+                remove_socket(fd);
+                entry.sock = None;
+                if entry.addrs.is_empty() {
+                    return Step::Done(fail(&e));
+                }
+            }
+            Settled::Gone => {
+                entry.sock = None;
+                return Step::Done(closed_fd_error());
             }
         }
     }
-    // Second poll: the socket is write-ready (or its deadline is irrelevant
-    // here -- `connect` parks with none); `SO_ERROR` says whether the
-    // connection actually established or was refused.
-    let status = finish_connect(slots);
-    // SAFETY: same object, output slot.
-    unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
-    POLL_READY
+    loop {
+        if entry.past_deadline(Instant::now()) {
+            return Step::Done(timed_out(PHASE_CONNECTING, addr));
+        }
+        let Some(next) = entry.addrs.pop_front() else {
+            // Not reached: a numeric address gives one address, a lookup is
+            // `Found` only with at least one, and a failure with none left
+            // returns before the loop comes round again.
+            return Step::Done(fail(&std::io::Error::other("no address to connect to")));
+        };
+        match open_connect(next) {
+            Ok(stream) => {
+                let socket = raw_socket_of(&stream);
+                let fd = register_new_socket(Sock::Stream(stream));
+                entry.sock = Some(fd);
+                // SAFETY: same object; the socket slot.
+                unsafe { slots.add(CONNECT_SLOT_SOCK).write(fd) };
+                stage_io_park(socket, Interest::Write, entry.deadline);
+                return Step::Pending;
+            }
+            Err(e) => {
+                if entry.addrs.is_empty() {
+                    return Step::Done(fail(&e));
+                }
+            }
+        }
+    }
+}
+
+/// What became of the socket in progress behind `fd`: an error `SO_ERROR`
+/// holds (`take_error`, `std`'s own `getsockopt`) is a failure; no error and
+/// a peer `getpeername` reports is a connection; no error and
+/// `NotConnected` is a connect still in progress -- woken by its deadline, or
+/// by nothing at all, the transient `await_peer_addr_for_test` records.
+fn settle(fd: i64) -> Settled {
+    let seen = with_stream(fd, |stream| match stream.take_error() {
+        Ok(None) => match stream.peer_addr() {
+            Ok(_) => Settled::Connected,
+            Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+                Settled::Connecting(raw_socket_of(stream))
+            }
+            Err(e) => Settled::Failed(e),
+        },
+        Ok(Some(e)) | Err(e) => Settled::Failed(e),
+    });
+    seen.unwrap_or(Settled::Gone)
+}
+
+/// Start a connect to `addr`: [`platform_connect`], or in a test that asked
+/// for it, a socket that never becomes writable.
+fn open_connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    #[cfg(test)]
+    if CONNECT_PENDS_FOR_TEST.with(Cell::get) {
+        return never_writable_for_test();
+    }
+    platform_connect(addr)
+}
+
+/// A socket no poll ever reports writable, as a `TcpStream`: a listening
+/// socket, which `select` and `WSAPoll` report only for reading, and whose
+/// `getpeername` is `NotConnected`, so [`settle`] reads it as a connect still
+/// in progress for as long as it is asked.
+#[cfg(test)]
+fn never_writable_for_test() -> std::io::Result<TcpStream> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::{FromRawFd, IntoRawFd};
+        // SAFETY: the descriptor is the listener's, given up by
+        // `into_raw_fd`, so this stream is its only owner.
+        Ok(unsafe { TcpStream::from_raw_fd(listener.into_raw_fd()) })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{FromRawSocket, IntoRawSocket};
+        // SAFETY: the socket is the listener's, given up by
+        // `into_raw_socket`, so this stream is its only owner.
+        Ok(unsafe { TcpStream::from_raw_socket(listener.into_raw_socket()) })
+    }
+}
+
+/// The deadline's status and message: "timed out looking up <host>" while the
+/// lookup ran, "timed out connecting to <host>:<port>" after, the address as
+/// it was given.
+fn timed_out(phase: i64, addr: &str) -> i64 {
+    let mut message = String::with_capacity(addr.len() + 24);
+    if phase == PHASE_LOOKING_UP {
+        message.push_str("timed out looking up ");
+        message.push_str(addr.rsplit_once(':').map_or(addr, |(host, _)| host));
+    } else {
+        message.push_str("timed out connecting to ");
+        message.push_str(addr);
+    }
+    fail(&std::io::Error::new(std::io::ErrorKind::TimedOut, message))
+}
+
+/// A connect future for `addr` with the deadline `ms`, or none for `ms`
+/// below 0. Fresh on every call, for the reason
+/// `nova_rt_task_sleep_future_nanos`'s doc comment gives: everything carried
+/// across a suspension is in this state object, so two connects in flight at
+/// once would otherwise corrupt each other.
+fn connect_future(addr: *const NovaStr, ms: i64) -> *mut u8 {
+    let poll: PollFn = poll_connect;
+    build_future(poll, CONNECT_STATE_SIZE, |slots| {
+        // SAFETY: `slots` addresses a live `CONNECT_STATE_SIZE` block, and
+        // both slots are in bounds by the assertion above. Stores the address
+        // pointer itself, not a copy, kept alive by this state object's own
+        // GC root and scan.
+        unsafe {
+            slots.add(CONNECT_SLOT_ADDR).write(addr as i64);
+            slots.add(CONNECT_SLOT_MS).write(ms);
+        }
+    })
 }
 
 /// A fresh `Future<Int>` (a status, per this module's boundary design -- see
 /// `fs.rs`'s own module doc comment) that connects to `addr` ("host:port"),
-/// non-blockingly.
+/// non-blockingly, with no deadline: `std/net`'s `connect`.
 ///
-/// **The state object is fresh on every call**, not shared, for the same
-/// reason `nova_rt_task_sleep_future_nanos`'s doc comment gives: the whole value
-/// carried across a suspension is this state object's own resume tag and
-/// socket slot, so two connects in flight at once would otherwise corrupt
-/// each other.
+/// A host name is looked up on a thread of the runtime's (`resolve.rs`) while
+/// other tasks run, and each address it gives is tried in turn; the result is
+/// the last address's, or `NOT_FOUND` if the name cannot be looked up.
 ///
 /// On success, the new fd is stashed via `Slot::Buffer` exactly as
 /// `file.rs`'s `nova_rt_file_open` stashes its own new fd -- the status word
@@ -916,15 +1111,24 @@ unsafe extern "C-unwind" fn poll_connect(state: *mut u8, _task_ctx: *mut u8) -> 
 /// `addr` must point to a live `NovaStr`.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn nova_rt_net_connect_future(addr: *const NovaStr) -> *mut u8 {
-    let poll: PollFn = poll_connect;
-    build_future(poll, CONNECT_STATE_SIZE, |slots| {
-        // SAFETY: `slots` addresses a live `CONNECT_STATE_SIZE` block, and
-        // `CONNECT_SLOT_SOCK` is in bounds by the assertion above. Stores the
-        // address pointer itself, not a copy -- kept alive by this state
-        // object's own GC root and scan until `start_connect` reads it back
-        // on the first poll and overwrites this slot with the socket.
-        unsafe { slots.add(CONNECT_SLOT_SOCK).write(addr as i64) };
-    })
+    connect_future(addr, -1)
+}
+
+/// A fresh `Future<Int>` that connects to `addr` ("host:port") as
+/// [`nova_rt_net_connect_future`] does, giving up `ms` milliseconds after its
+/// first poll: `TIMED_OUT`, "timed out looking up <host>" or "timed out
+/// connecting to <host>:<port>", with the socket in progress closed, so a
+/// connect cut off by its deadline leaves none behind. Each address is tried
+/// with all that is left of the deadline. `ms` below 0 is no deadline.
+///
+/// # Safety
+/// `addr` must point to a live `NovaStr`.
+#[no_mangle]
+pub unsafe extern "C-unwind" fn nova_rt_net_connect_timeout_future(
+    addr: *const NovaStr,
+    ms: i64,
+) -> *mut u8 {
+    connect_future(addr, ms)
 }
 
 // ---------------------------------------------------------------------------
@@ -1247,8 +1451,8 @@ const _: () = assert!(RT_STATE_SIZE >= (RT_SLOT_DEADLINE + 1) * 8);
 /// (`wake_ready`/`wake_due`) just move a parked task back onto the ready
 /// queue -- neither records *why* for this function to read back on its next
 /// call. So this never asks; it re-derives the answer directly, the same way
-/// `finish_connect` re-derives a refusal from `SO_ERROR` rather than being
-/// told one occurred. Every poll retries [`try_read`] first -- if data (or
+/// [`settle`] re-derives a refusal from `SO_ERROR` rather than being told one
+/// occurred. Every poll retries [`try_read`] first -- if data (or
 /// EOF) is there, that settles it regardless of what woke this task. Only a
 /// [`ReadStep::WouldBlock`] needs the second check: has [`RT_SLOT_DEADLINE`]
 /// (an absolute deadline by now) already passed? If so, this reports
@@ -1319,9 +1523,10 @@ unsafe extern "C-unwind" fn poll_read_timeout(state: *mut u8, _task_ctx: *mut u8
 /// including EOF/short-read semantics and where the bytes land on success.
 ///
 /// Stages `Wait::Io { socket, interest: Interest::Read, deadline: Some(_) }`
-/// through `task.rs`'s `stage_io_park` seam -- the only operation in this
-/// module that ever passes a deadline through it; `connect`, plain `read`,
-/// plain `write` and `accept` each stage `None`.
+/// through `task.rs`'s `stage_io_park` seam -- one of the two operations in
+/// this module that pass a deadline through it, with a connect that has one
+/// (`nova_rt_net_connect_timeout_future`); `std/net`'s `connect`, plain
+/// `read`, plain `write` and `accept` each stage `None`.
 ///
 /// # Safety
 /// No pointer argument, so no dereference precondition beyond `build_future`'s
@@ -1533,7 +1738,7 @@ pub unsafe extern "C-unwind" fn nova_rt_net_accept_future(fd: i64) -> *mut u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs::{CONNECTION_REFUSED, OTHER, TIMED_OUT};
+    use crate::fs::{CONNECTION_REFUSED, NOT_FOUND, OTHER, TIMED_OUT};
 
     /// Test-only: a `Future<unit>` that completes on its very first poll --
     /// used only to "pump" this thread's executor queue in
@@ -1611,8 +1816,8 @@ mod tests {
     /// through `fs::Slot::Buffer`.
     ///
     /// **Why read the state directly at all, rather than always going
-    /// through `Slot::Buffer` and `take_fd`.** `finish_connect`'s success
-    /// path stashes the new fd via `fs::Slot::Buffer`, keyed per-task by
+    /// through `Slot::Buffer` and `take_fd`.** A connect's success path
+    /// ([`connecting`]) stashes the new fd via `fs::Slot::Buffer`, keyed per-task by
     /// `crate::task::current_task()` (`fs.rs`'s module doc comment explains
     /// why `SLOTS` is per-task). In a compiled Nova program `connect` is
     /// always polled *inline*, as part of the awaiting task's own generated
@@ -1625,8 +1830,8 @@ mod tests {
     /// releases that task's `fs::Slot` storage
     /// (`take_output_internal`'s `release_task_slots`) before control ever
     /// returns to the caller, so a plain `take_fd()` call after `block_on`
-    /// returns always finds it already gone. `finish_connect` never
-    /// overwrites `CONNECT_SLOT_SOCK` after reading it, and `poll_connect`
+    /// returns always finds it already gone. The success path leaves the
+    /// connection's fd in `CONNECT_SLOT_SOCK`, and `poll_connect`
     /// writes the final status to `STATE_SLOT_OUTPUT` the same way every
     /// other future in this crate does -- both slots are still sitting in
     /// the state object itself, unrooted but not yet swept (nothing
@@ -1945,18 +2150,21 @@ mod tests {
     /// to `block_on`. The manual poll sets `STATE_SLOT_TAG` to 1 and stages its
     /// park into a `CURRENT` borrowed by `with_test_current`, which is restored
     /// on the way out -- so no task ever exists to commit that park to
-    /// `PARKED`. `block_on` then spawns the future fresh, its first poll of it
-    /// reads `tag == 1`, and [`poll_connect`] drops straight into
-    /// [`finish_connect`]. **`crate::poll::wait` never runs for this socket at
-    /// all**, so `SO_ERROR` is clear here because nothing has *failed* yet --
-    /// microseconds after `connect` was issued -- not because the connection
-    /// completed. On loopback it usually has anyway; on Darwin, sometimes it
-    /// has not, and `getpeername` says `NotConnected`/`ENOTCONN` (errno 57).
+    /// `PARKED`. `block_on` then spawns the future fresh, and before 6.5a its
+    /// first poll went straight to reading `SO_ERROR`: **`crate::poll::wait`
+    /// never ran for this socket at all**, so `SO_ERROR` was clear because
+    /// nothing had *failed* yet -- microseconds after `connect` was issued --
+    /// not because the connection completed. On loopback it usually had
+    /// anyway; on Darwin, sometimes it had not, and `getpeername` said
+    /// `NotConnected`/`ENOTCONN` (errno 57). **Since 6.5a [`settle`] asks
+    /// `getpeername` too, and a connect that answers `NotConnected` parks
+    /// again**, so `block_on`'s `OK` now means the peer answered; this helper
+    /// stays as the test's own reading of which address answered.
     ///
     /// **What that retires.** An earlier version of this comment read the same
     /// failure as Darwin reporting a socket write-ready before it was usable,
-    /// and left a question standing about whether [`finish_connect`]'s success
-    /// condition -- write-readiness plus a clear `SO_ERROR`, the POSIX
+    /// and left a question standing about whether the connect's success
+    /// condition then -- write-readiness plus a clear `SO_ERROR`, the POSIX
     /// completion test for a non-blocking connect -- could tell "not finished
     /// yet" from "finished successfully" on any platform. A throwaway probe
     /// settled it (`macos-latest` CI, PR #15, closed unmerged): of **522**
@@ -1965,8 +2173,9 @@ mod tests {
     /// `crate::poll::wait` readiness report had a usable connection every
     /// time, and the **2** that reported `ENOTCONN` were *not* write-ready and
     /// had been woken by nothing at all. Darwin never claimed readiness it did
-    /// not have. `finish_connect` needs no stronger check, and its
-    /// precondition is simply not satisfied by a pre-polled future.
+    /// not have. That condition needed no stronger check; a pre-polled future
+    /// simply did not satisfy its precondition, and [`settle`]'s `getpeername`
+    /// now covers that shape as well.
     ///
     /// Those 2 samples came one from this helper's caller and one from
     /// [`connect_parks_on_its_first_poll_rather_than_completing_synchronously`],
@@ -2642,12 +2851,12 @@ mod tests {
     /// **The bracketed literal is the Nova-visible spelling, and this pins
     /// that it resolves.** `std/net`'s `connect` takes a `String` and hands it
     /// to this module unchanged, so whether a Nova caller can reach the V6 arm
-    /// at all is entirely a question about [`resolve_addr`] -- which runs
-    /// `std`'s own `ToSocketAddrs`, and that parses a `[::1]:0`-style bracketed
-    /// literal as a `SocketAddr` before it ever considers a name lookup. Hence
-    /// the address below is `TcpListener::local_addr().to_string()`, already
-    /// bracketed exactly as a caller would have to write it, and hence the
-    /// `resolve_addr` assertion: with a V4 address coming back out of it
+    /// at all is entirely a question about `resolve::target_of` -- which
+    /// parses a `[::1]:0`-style bracketed literal as a `SocketAddr` before it
+    /// ever considers a name lookup. Hence the address below is
+    /// `TcpListener::local_addr().to_string()`, already bracketed exactly as a
+    /// caller would have to write it, and hence the `target_of` assertion:
+    /// with a V4 address or a name coming back out of it
     /// nothing that follows would touch the arm this test exists for, and the
     /// test would pass while covering the V4 arm one more redundant time.
     ///
@@ -2679,7 +2888,7 @@ mod tests {
     /// either passes this test. That limit is real and not reasonably
     /// closable, but it is also bounded: `std`'s `SocketAddr` parser accepts no
     /// textual syntax for either field, so no `String` a Nova caller can write
-    /// yields a non-zero value for them through [`resolve_addr`] at all. The
+    /// yields a non-zero value for them through `resolve::target_of` at all. The
     /// two assignments are unreachable from the Nova surface as anything but
     /// zero, which makes dropping them unobservable rather than
     /// untested-and-load-bearing.
@@ -2705,7 +2914,10 @@ mod tests {
         );
         let addr = listener.local_addr().expect("addr").to_string();
         assert!(
-            matches!(resolve_addr(&addr), Ok(SocketAddr::V6(_))),
+            matches!(
+                crate::resolve::target_of(&addr),
+                Ok(crate::resolve::Target::Numeric(SocketAddr::V6(_)))
+            ),
             "test setup: {addr} must resolve to a V6 socket address, or \
              nothing below reaches platform_connect's V6 arm at all"
         );
@@ -2737,12 +2949,11 @@ mod tests {
         );
 
         // The other half: it really connects. `block_on` drives the same
-        // future the rest of the way, and `finish_connect`'s `OK` is
-        // `SO_ERROR` reporting no error. Read that `OK` for no more than it is
-        // worth here: because the poll above already set the tag, this poll
-        // runs without any `poll::wait` in between, so `OK` says nothing had
-        // failed yet -- see [`await_peer_addr_for_test`]'s own doc comment for
-        // the measurement behind that, and for what it retires.
+        // future the rest of the way, and [`settle`]'s `OK` is `SO_ERROR`
+        // reporting no error and `getpeername` answering: a connect still in
+        // progress parks again rather than reporting `OK` -- see
+        // [`await_peer_addr_for_test`]'s own doc comment for the measurement
+        // that made that matter.
         //
         // A sockaddr this arm built wrong is therefore caught at one of the
         // two ends rather than in the middle: a family the socket does not
@@ -2765,7 +2976,7 @@ mod tests {
         assert_eq!(unsafe { nova_rt_net_close(fd) }, OK);
     }
 
-    /// The one test that proves `finish_connect`'s successful path really
+    /// The one test that proves the connect's successful path really
     /// does stash the new fd via `fs::Slot::Buffer` -- the side channel
     /// Task 5's Nova-facing wrapper will read from, and the piece every other
     /// ***connect*** test in this file deliberately bypasses (see
@@ -2777,7 +2988,7 @@ mod tests {
     /// tests have always read `Slot::Buffer` through `take_bytes_for_test`, and
     /// `net_listen`'s and `net_local_port`'s tests read it through `take_fd`.
     /// What is special here is not touching the slot at all -- it is being the
-    /// only test that reads *`finish_connect`'s* fd from it rather than out of
+    /// only test that reads *the connect's* fd from it rather than out of
     /// the state object, which is the ordering hazard [`state_slot_of`]
     /// documents.
     ///
@@ -2857,9 +3068,34 @@ mod tests {
         assert_eq!(
             crate::gc::object_info(state),
             Some((CONNECT_STATE_SIZE, true)),
-            "the state object must be the ABI minimum plus the one temp slot \
-             holding the address pointer and later the socket, scanned"
+            "the state object must be the ABI minimum plus the four temp slots \
+             (socket, address, deadline argument, entry id), scanned"
         );
+        assert_eq!(state_slot_of(fut, CONNECT_SLOT_ADDR), addr_ptr as i64);
+        assert_eq!(
+            state_slot_of(fut, CONNECT_SLOT_MS),
+            -1,
+            "std/net's connect: no deadline"
+        );
+        assert_eq!(
+            state_slot_of(fut, CONNECT_SLOT_SOCK),
+            0,
+            "no socket before the first poll"
+        );
+        let timed = unsafe { nova_rt_net_connect_timeout_future(addr_ptr, 250) };
+        // SAFETY: `timed` is this call's own `FUTURE_SIZE`-byte block.
+        let timed_state = unsafe {
+            (timed as *mut usize)
+                .add(crate::task::FUTURE_SLOT_STATE)
+                .read()
+        };
+        assert_eq!(
+            crate::gc::object_info(timed_state),
+            Some((CONNECT_STATE_SIZE, true)),
+            "the connect with a deadline builds the same state object"
+        );
+        assert_eq!(state_slot_of(timed, CONNECT_SLOT_ADDR), addr_ptr as i64);
+        assert_eq!(state_slot_of(timed, CONNECT_SLOT_MS), 250);
         // SAFETY: same block.
         let poll = unsafe {
             (fut as *mut usize)
@@ -3903,6 +4139,442 @@ mod tests {
             poll, expected as usize,
             "word 0 must be the poll function's address, not the state's"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Name lookups off this thread, every address tried, and the connect's
+    // deadline (spec 6.5a §3.4, §5 item 5, §6 item 7).
+    //
+    // No test here resolves a public name. The one real lookup is
+    // `localhost`'s; every other test replaces the resolver for its own
+    // thread (`resolve::set_resolver_for_test`) and still writes `localhost`
+    // as the name, so that a seam broken under mutation would look up a name
+    // the hosts file answers rather than send a query anywhere.
+    // -----------------------------------------------------------------------
+
+    /// Test-only: how many entries this thread's socket table holds, read
+    /// directly (spec 6.5a §6 item 7): a connect cut off by its deadline, or
+    /// swept after it was abandoned, must leave none behind.
+    fn sockets_for_test() -> usize {
+        SOCKETS.with(|sockets| sockets.try_borrow().map(|s| s.len()).unwrap_or(usize::MAX))
+    }
+
+    /// Test-only: `connect`'s future for `addr`, `std/net`'s, with no deadline.
+    fn connect_future_for_test(addr: &str) -> *mut u8 {
+        let addr_ptr = crate::gc_str(addr);
+        // SAFETY: `addr_ptr` is the live `NovaStr` allocated just above.
+        unsafe { nova_rt_net_connect_future(addr_ptr) }
+    }
+
+    /// Test-only: `net_connect_timeout`'s future for `addr`, `ms` its deadline.
+    fn connect_timeout_future_for_test(addr: &str, ms: i64) -> *mut u8 {
+        let addr_ptr = crate::gc_str(addr);
+        // SAFETY: `addr_ptr` is the live `NovaStr` allocated just above.
+        unsafe { nova_rt_net_connect_timeout_future(addr_ptr, ms) }
+    }
+
+    /// Test-only: one poll of `fut` by hand, in a borrowed task context, as
+    /// `connect_parks_on_its_first_poll_rather_than_completing_synchronously`
+    /// polls its own.
+    fn poll_by_hand_for_test(fut: *mut u8) -> i64 {
+        let (poll, state) = poll_fn_and_state(fut);
+        // SAFETY: `poll`/`state` are the pair inside `fut`, a well-formed
+        // future this module built; `task_ctx` is null, as `poll_one` passes.
+        with_test_current(0, || unsafe { poll(state, std::ptr::null_mut()) })
+    }
+
+    /// Test-only: `fut` driven to completion through the real executor, with
+    /// its status and the message its failure stashed (empty when nothing
+    /// was), read back under its own task's id.
+    fn outcome_for_test(fut: *mut u8) -> (i64, String) {
+        let (id, status) = spawn_and_pump_for_test(fut);
+        let message = with_test_current(id, || {
+            let ptr = crate::fs::take_for_test(Slot::Message) as *const NovaStr;
+            if ptr.is_null() {
+                String::new()
+            } else {
+                // SAFETY: test-only; the message is the one this task's last
+                // poll stashed, taken just now with nothing allocated since.
+                unsafe { crate::as_str(ptr) }.to_string()
+            }
+        });
+        (status, message)
+    }
+
+    /// Test-only: a gate the replaced resolvers wait at, so that a lookup
+    /// never ends until the test opens it. A thread waits at most 60 seconds,
+    /// so a test that fails before opening its gate leaves no thread waiting
+    /// for ever.
+    struct GateForTest {
+        open: std::sync::Mutex<bool>,
+        opened: std::sync::Condvar,
+    }
+
+    impl GateForTest {
+        fn new() -> std::sync::Arc<GateForTest> {
+            std::sync::Arc::new(GateForTest {
+                open: std::sync::Mutex::new(false),
+                opened: std::sync::Condvar::new(),
+            })
+        }
+
+        fn wait(&self) {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut open = self.open.lock().unwrap_or_else(|p| p.into_inner());
+            while !*open {
+                let now = Instant::now();
+                if now >= deadline {
+                    return;
+                }
+                open = match self.opened.wait_timeout(open, deadline - now) {
+                    Ok((guard, _)) => guard,
+                    Err(poisoned) => poisoned.into_inner().0,
+                };
+            }
+        }
+
+        fn open(&self) {
+            *self.open.lock().unwrap_or_else(|p| p.into_inner()) = true;
+            self.opened.notify_all();
+        }
+    }
+
+    /// Test-only: a resolver whose lookup waits at `gate` and then fails.
+    fn gated_resolver_for_test(gate: std::sync::Arc<GateForTest>) -> crate::resolve::Resolver {
+        std::sync::Arc::new(move |_host: &str, _port: u16| {
+            gate.wait();
+            Err(std::io::Error::other("released by the test"))
+        })
+    }
+
+    /// Test-only: wait, at most 10 seconds, until no lookup thread this
+    /// thread started is alive.
+    fn await_no_lookup_thread_for_test() {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while crate::resolve::alive_for_test() != 0 {
+            assert!(
+                Instant::now() < deadline,
+                "{} lookup threads still alive 10 s after their lookups ended",
+                crate::resolve::alive_for_test()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A numeric address is connected at once: no lookup thread starts for
+    /// it, through either connect (spec 6.5a §3.4.1). The counter is this
+    /// thread's own, so tests running beside this one cannot move it.
+    #[test]
+    fn a_numeric_address_starts_no_lookup_thread() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let before = crate::resolve::started_for_test();
+        for (what, fut) in [
+            ("connect", connect_future_for_test(&addr)),
+            (
+                "connect_timeout",
+                connect_timeout_future_for_test(&addr, 5_000),
+            ),
+        ] {
+            // SAFETY: `fut` is a well-formed future built above.
+            assert_eq!(
+                unsafe { crate::task::nova_rt_task_block_on(fut) },
+                OK,
+                "{what}"
+            );
+            let fd = state_slot_of(fut, CONNECT_SLOT_SOCK);
+            assert_eq!(unsafe { nova_rt_net_close(fd) }, OK);
+        }
+        assert_eq!(
+            crate::resolve::started_for_test(),
+            before,
+            "a numeric address must be connected without a lookup thread"
+        );
+        assert_eq!(
+            crate::resolve::entries_for_test(),
+            0,
+            "each entry goes with its connect"
+        );
+    }
+
+    /// The one real lookup in this crate's tests: `localhost`, through the
+    /// thread, connected to a listener on `127.0.0.1` (spec 6.5a §3.4.6). It
+    /// passes whatever order the system gives `localhost`'s addresses in:
+    /// with every address tried, a `::1` before `127.0.0.1` is refused (or
+    /// cannot be reached at all) and the next is tried.
+    #[test]
+    fn localhost_connects_to_a_listener_on_127_0_0_1_in_either_order_of_its_addresses() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let target = listener.local_addr().expect("addr");
+        let addr = format!("localhost:{}", target.port());
+        for (what, fut) in [
+            ("connect", connect_future_for_test(&addr)),
+            (
+                "connect_timeout",
+                connect_timeout_future_for_test(&addr, 10_000),
+            ),
+        ] {
+            let before = crate::resolve::started_for_test();
+            // SAFETY: `fut` is a well-formed future built above.
+            let status = unsafe { crate::task::nova_rt_task_block_on(fut) };
+            assert_eq!(status, OK, "{what} to {addr}");
+            assert_eq!(
+                crate::resolve::started_for_test(),
+                before + 1,
+                "{what}: a name is looked up on a thread of its own"
+            );
+            let fd = state_slot_of(fut, CONNECT_SLOT_SOCK);
+            assert_eq!(await_peer_addr_for_test(fd), target, "{what}");
+            let (_server, _) = listener.accept().expect("accept");
+            assert_eq!(unsafe { nova_rt_net_close(fd) }, OK);
+        }
+        await_no_lookup_thread_for_test();
+    }
+
+    /// Every address a name gives is tried in turn: a refused one, then a
+    /// live one, connected to the second, through either connect (spec 6.5a
+    /// §3.4.3; the mutant "only the first address tried").
+    #[test]
+    fn a_name_giving_a_refused_address_then_a_live_one_connects_to_the_second() {
+        let live = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let live_addr = live.local_addr().expect("addr");
+        let dead: SocketAddr = dead_addr().parse().expect("a socket address");
+        crate::resolve::set_resolver_for_test(Some(std::sync::Arc::new(
+            move |_host: &str, _port: u16| Ok(vec![dead, live_addr]),
+        )));
+        // The port written is the dead one, so a connect that ignored the
+        // replaced resolver would be refused rather than pass.
+        let addr = format!("localhost:{}", dead.port());
+        for (what, fut) in [
+            ("connect", connect_future_for_test(&addr)),
+            (
+                "connect_timeout",
+                connect_timeout_future_for_test(&addr, 5_000),
+            ),
+        ] {
+            // SAFETY: `fut` is a well-formed future built above.
+            let status = unsafe { crate::task::nova_rt_task_block_on(fut) };
+            assert_eq!(status, OK, "{what}: the second address must be tried");
+            let fd = state_slot_of(fut, CONNECT_SLOT_SOCK);
+            assert_eq!(await_peer_addr_for_test(fd), live_addr, "{what}");
+            let (_server, _) = live.accept().expect("accept");
+            assert_eq!(unsafe { nova_rt_net_close(fd) }, OK);
+        }
+        assert_eq!(
+            sockets_for_test(),
+            0,
+            "the refused address's socket is closed"
+        );
+        crate::resolve::set_resolver_for_test(None);
+        await_no_lookup_thread_for_test();
+    }
+
+    /// A lookup that never ends: the connect is `TimedOut` at its deadline,
+    /// not before and not long after, and its entry goes with it; a second
+    /// one, polled once and abandoned, is swept by the next connect's start
+    /// once its deadline has passed (spec 6.5a §3.4.3; the mutant "the
+    /// lookup's deadline ignored", which the gate's 60-second bound turns into
+    /// a wrong status rather than a hang).
+    #[test]
+    fn a_lookup_that_never_ends_times_out_at_its_deadline_and_an_abandoned_one_is_swept() {
+        let gate = GateForTest::new();
+        crate::resolve::set_resolver_for_test(Some(gated_resolver_for_test(gate.clone())));
+        let addr = format!(
+            "localhost:{}",
+            dead_addr().rsplit(':').next().unwrap_or("1")
+        );
+
+        let fut = connect_timeout_future_for_test(&addr, 300);
+        let started = Instant::now();
+        let (status, message) = outcome_for_test(fut);
+        let elapsed = started.elapsed();
+        assert_eq!(status, TIMED_OUT, "a lookup past its deadline: {message}");
+        assert_eq!(message, "timed out looking up localhost");
+        assert!(elapsed >= Duration::from_millis(300), "early: {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "late: {elapsed:?}");
+        assert_eq!(
+            crate::resolve::entries_for_test(),
+            0,
+            "its entry goes with its connect"
+        );
+
+        let abandoned = connect_timeout_future_for_test(&addr, 100);
+        assert_eq!(poll_by_hand_for_test(abandoned), POLL_PENDING);
+        drain_stray_pending_park_for_test();
+        assert_eq!(crate::resolve::entries_for_test(), 1);
+        std::thread::sleep(Duration::from_millis(150));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let next = connect_future_for_test(&listener.local_addr().expect("addr").to_string());
+        // SAFETY: `next` is a well-formed future built above.
+        assert_eq!(unsafe { crate::task::nova_rt_task_block_on(next) }, OK);
+        assert_eq!(
+            unsafe { nova_rt_net_close(state_slot_of(next, CONNECT_SLOT_SOCK)) },
+            OK
+        );
+        assert_eq!(
+            crate::resolve::entries_for_test(),
+            0,
+            "the next connect's start sweeps an abandoned entry past its deadline"
+        );
+
+        gate.open();
+        crate::resolve::set_resolver_for_test(None);
+        await_no_lookup_thread_for_test();
+    }
+
+    /// At most eight lookup threads are alive at once: nine lookups that
+    /// never end start eight, the ninth waits, polled, and starts once one
+    /// has ended (spec 6.5a §3.4.3).
+    #[test]
+    fn nine_lookups_that_never_end_start_eight_threads_and_the_ninth_waits_at_the_cap() {
+        let gate = GateForTest::new();
+        crate::resolve::set_resolver_for_test(Some(gated_resolver_for_test(gate.clone())));
+        let before = crate::resolve::started_for_test();
+        // An array, so the futures stay on this stack, where the collector's
+        // conservative scan sees them, rather than in a `Vec`'s heap block.
+        let futs: [*mut u8; 9] =
+            std::array::from_fn(|_| connect_timeout_future_for_test("localhost:1", 10_000));
+        for (i, &fut) in futs.iter().enumerate() {
+            assert_eq!(poll_by_hand_for_test(fut), POLL_PENDING, "lookup {i}");
+            drain_stray_pending_park_for_test();
+        }
+        assert_eq!(
+            crate::resolve::started_for_test() - before,
+            8,
+            "eight threads, the cap"
+        );
+        assert_eq!(crate::resolve::alive_for_test(), 8);
+        for (i, &fut) in futs.iter().enumerate() {
+            let id = state_slot_of(fut, CONNECT_SLOT_ENTRY);
+            assert_eq!(
+                crate::resolve::waiting_at_the_cap_for_test(id),
+                Some(i == 8),
+                "lookup {i}: only the ninth waits at the cap"
+            );
+        }
+        assert_eq!(
+            poll_by_hand_for_test(futs[8]),
+            POLL_PENDING,
+            "still waiting"
+        );
+        drain_stray_pending_park_for_test();
+        assert_eq!(
+            crate::resolve::started_for_test() - before,
+            8,
+            "the ninth still waits"
+        );
+
+        gate.open();
+        await_no_lookup_thread_for_test();
+        let ninth_done = poll_by_hand_for_test(futs[8]) == POLL_READY;
+        drain_stray_pending_park_for_test();
+        assert_eq!(
+            crate::resolve::started_for_test() - before,
+            9,
+            "the ninth starts its thread once the others have ended"
+        );
+        for (i, &fut) in futs.iter().enumerate() {
+            if i == 8 && ninth_done {
+                continue;
+            }
+            // SAFETY: `fut` is a well-formed future built above, not yet spawned.
+            unsafe { crate::task::nova_rt_task_spawn(fut) };
+        }
+        drain_stray_pending_park_for_test();
+        for (i, &fut) in futs.iter().enumerate() {
+            assert_eq!(
+                state_slot_of(fut, STATE_SLOT_OUTPUT),
+                NOT_FOUND,
+                "lookup {i}: a failed lookup is NotFound"
+            );
+        }
+        assert_eq!(crate::resolve::entries_for_test(), 0);
+        crate::resolve::set_resolver_for_test(None);
+        await_no_lookup_thread_for_test();
+    }
+
+    /// A lookup thread that panics poisons its slot, and the connect reads
+    /// that as a failed lookup, `NotFound`, rather than panicking itself
+    /// (spec 6.5a §3.4.5). The thread's count goes as it unwinds.
+    #[test]
+    fn a_poisoned_slot_is_a_failed_lookup_not_a_panic() {
+        crate::resolve::set_resolver_for_test(Some(std::sync::Arc::new(
+            |_host: &str, _port: u16| -> std::io::Result<Vec<SocketAddr>> {
+                panic!("a resolver that panics, for this test")
+            },
+        )));
+        let fut = connect_timeout_future_for_test("localhost:1", 10_000);
+        let (status, message) = outcome_for_test(fut);
+        assert_eq!(status, NOT_FOUND, "{message}");
+        assert_eq!(message, "cannot look up localhost: the lookup failed");
+        crate::resolve::set_resolver_for_test(None);
+        await_no_lookup_thread_for_test();
+    }
+
+    /// With the connect syscall's outcome replaced by a socket that is never
+    /// writable, a connect still pending at its deadline is closed and
+    /// `TimedOut`, and no socket is left in the table; an abandoned one is
+    /// swept with its socket by the next connect's start (spec 6.5a §3.4.4,
+    /// §6 item 7). A loopback connect settles at once, so only such a seam
+    /// can hold the deadline's path without a network. The first poll's park
+    /// is read back, so the mutant "the connect parked with no deadline"
+    /// fails here rather than hanging below.
+    #[test]
+    fn a_connect_still_pending_at_its_deadline_is_closed_and_timed_out_leaving_no_socket() {
+        CONNECT_PENDS_FOR_TEST.with(|c| c.set(true));
+        let before = sockets_for_test();
+        let fut = connect_timeout_future_for_test("127.0.0.1:9", 300);
+        let started = Instant::now();
+        assert_eq!(poll_by_hand_for_test(fut), POLL_PENDING);
+        let fd = state_slot_of(fut, CONNECT_SLOT_SOCK);
+        let socket = with_stream(fd, |stream| raw_socket_of(stream))
+            .expect("the first poll registers the socket in progress");
+        let staged = crate::task::staged_io_for_test();
+        let Some((staged_socket, Interest::Write, Some(deadline))) = staged else {
+            panic!("the connect must park on write readiness with its deadline, staged {staged:?}");
+        };
+        assert_eq!(staged_socket, socket);
+        assert!(
+            deadline >= started + Duration::from_millis(300),
+            "{deadline:?}"
+        );
+        assert!(
+            deadline <= Instant::now() + Duration::from_millis(300),
+            "{deadline:?}"
+        );
+        assert_eq!(sockets_for_test(), before + 1);
+        drain_stray_pending_park_for_test();
+
+        let (status, message) = outcome_for_test(fut);
+        let elapsed = started.elapsed();
+        assert_eq!(status, TIMED_OUT, "{message}");
+        assert_eq!(message, "timed out connecting to 127.0.0.1:9");
+        assert!(elapsed >= Duration::from_millis(300), "early: {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "late: {elapsed:?}");
+        assert_eq!(sockets_for_test(), before, "no socket left in SOCKETS");
+        assert!(!is_open_for_test(fd));
+        assert_eq!(crate::resolve::entries_for_test(), 0);
+
+        let abandoned = connect_timeout_future_for_test("127.0.0.1:9", 100);
+        assert_eq!(poll_by_hand_for_test(abandoned), POLL_PENDING);
+        drain_stray_pending_park_for_test();
+        assert_eq!(sockets_for_test(), before + 1);
+        std::thread::sleep(Duration::from_millis(150));
+        CONNECT_PENDS_FOR_TEST.with(|c| c.set(false));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let next = connect_future_for_test(&listener.local_addr().expect("addr").to_string());
+        // SAFETY: `next` is a well-formed future built above.
+        assert_eq!(unsafe { crate::task::nova_rt_task_block_on(next) }, OK);
+        assert_eq!(
+            unsafe { nova_rt_net_close(state_slot_of(next, CONNECT_SLOT_SOCK)) },
+            OK
+        );
+        assert_eq!(
+            sockets_for_test(),
+            before,
+            "the next connect's start closes an abandoned connect's socket"
+        );
+        assert_eq!(crate::resolve::entries_for_test(), 0);
     }
 
     /// This module's own panic-freedom claim, pinned the same mechanical way

@@ -99,3 +99,4 @@ fn ui_state_store(a: Int, b: Int) -> Int { a + b }
 fn router_state_present(a: Int, b: Int) -> Int { a + b }
 fn router_state_load(a: Int, b: Int) -> Int { a + b }
 fn router_state_store(a: Int, b: Int) -> Int { a + b }
+fn net_connect_timeout(a: Int, b: Int) -> Int { a + b }

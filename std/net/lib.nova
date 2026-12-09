@@ -9,9 +9,11 @@
 //!
 //! The operations that wait suspend only the calling task: `connect`,
 //! `accept`, and a stream's `read`, `write` and `read_timeout` park the task
-//! until the socket is ready, and other tasks run meanwhile. A host name,
-//! where a numeric address could be given, is looked up first, and the lookup
-//! blocks every task until it finishes.
+//! until the socket is ready, and other tasks run meanwhile. A host name is
+//! looked up on a thread of the runtime's while other tasks run, and each
+//! address it gives is tried in turn; the error is the last address's, or one
+//! of kind `NotFound` if the name cannot be looked up. `bind` is the
+//! exception: it looks a host name up before it returns, blocking every task.
 //!
 //! A connection over the loopback address: a listener on a port the system
 //! picks, a client that connects to it, and a message read to its end:
@@ -96,16 +98,19 @@ pub record TcpStream { fd: Int }
 
 // Connect to `addr` ("host:port"), suspending the calling task until the
 // connection settles (or fails) rather than blocking every other task on
-// this thread for the round trip.
+// this thread for the round trip -- or for a host name's lookup, which the
+// runtime runs on a thread of its own (`crates/nova-runtime/src/resolve.rs`).
 /// Opens a TCP connection to `addr`, a `"host:port"` string such as
 /// `"127.0.0.1:8080"`.
 ///
 /// An `async fn`: it suspends the calling task until the connection is made
-/// or fails, and other tasks run meanwhile. A host name is looked up first,
-/// blocking every task, and only the first address found is tried. Returns an
-/// `IoError` of kind `ConnectionRefused` if nothing is listening at `addr`,
-/// and `Other` if `addr` is not a valid address. Abandoning a `connect` under
-/// `std/time`'s `timeout` leaves its socket open until the program exits.
+/// or fails, and other tasks run meanwhile. A host name is looked up on a
+/// thread of the runtime's while other tasks run, and each address it gives is
+/// tried in turn; the error is the last address's, or one of kind `NotFound`
+/// if the name cannot be looked up. Returns an `IoError` of kind
+/// `ConnectionRefused` if nothing is listening at `addr`, and `Other` if
+/// `addr` is not a valid address. Abandoning a `connect` under `std/time`'s
+/// `timeout` leaves its socket open until the program exits.
 pub async fn connect(addr: String) -> Result<TcpStream, IoError> {
     let status = net_connect(addr).await
     if status == 0 { return Ok(TcpStream { fd: decode_count(fs_take_bytes()) }) }
@@ -231,12 +236,11 @@ pub record TcpListener { fd: Int }
 // by the runtime through Rust's `ToSocketAddrs`, which is a blocking DNS
 // lookup with no future to park on -- so passing one blocks this whole
 // executor thread, every sibling task included, for as long as resolution
-// takes. `connect` above carries the identical caveat for the identical
-// reason (`resolve_addr` in `crates/nova-runtime/src/net.rs`); neither
-// function makes name resolution asynchronous, and this module does not
-// pretend otherwise. Pass a numeric address on any path where that matters.
-// The two also resolve by *different* policies for a name yielding several
-// addresses -- see `nova_rt_net_listen`'s own doc comment.
+// takes. `connect` above no longer does: the runtime looks its name up on a
+// thread of its own. `bind` cannot wait for one, not being `async`, and making
+// it `async` would break every caller; binding to a name is rare. Pass a
+// numeric address on any path where that matters. Both try every address a
+// name yields -- see `nova_rt_net_listen`'s own doc comment.
 //
 // An address already in use arrives as `IoError { kind: Other }`, not a
 // distinct kind: `IoErrorKind` has eight variants and `AddrInUse` is not
