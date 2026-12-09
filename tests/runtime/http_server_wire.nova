@@ -77,9 +77,22 @@ fn number(digits: String) -> Int {
     n
 }
 
+// A post's page, with the query's `tab` and three cookies, one with a name a
+// cookie cannot have.
+async fn post_page(r: Request) -> Response {
+    let tab = r.query().get("tab").unwrap_or("none")
+    Response::html(200, "<p>post ${r.params.get("id").unwrap_or("?")}, tab ${tab}</p>")
+        .with_cookie(Cookie::new("seen", "1"))
+        .with_cookie(Cookie::new("bad name", "2"))
+        .with_cookie(Cookie::new("theme", "dark"))
+}
+
+// The login form.
+async fn login_form(r: Request) -> Response { Response::html(200, "<form method=\"post\"></form>") }
+
 // The answer to a login form: who it names, the session it came with, and
 // two cookies back, one the browser keeps and one that removes another.
-fn log_in(r: Request) -> Response {
+async fn log_in(r: Request) -> Response {
     let form = r.form()
     let sid = r.cookies().get("sid").unwrap_or("none")
     let mut session = Cookie::new("sid", "new.${form.get("name").unwrap_or("?")}")
@@ -87,6 +100,9 @@ fn log_in(r: Request) -> Response {
     let to = "/admin?from=${sid}&password=${form.get("password").unwrap_or("?")}"
     Response::redirect(to).with_cookie(session).with_cookie(Cookie::expired("visitor"))
 }
+
+// The fallback's handler.
+async fn nowhere(r: Request) -> Response { Response::text(404, "no page at ${r.path}") }
 
 async fn main() {
     let l = match bind("127.0.0.1:0") {
@@ -98,19 +114,10 @@ async fn main() {
         Err(e) => panic("local_port: ${e.message}")
     }
     let app = Server::new()
-        .get(
-            "/posts/:id",
-            |r: Request| {
-                let tab = r.query().get("tab").unwrap_or("none")
-                Response::html(200, "<p>post ${r.params.get("id").unwrap_or("?")}, tab ${tab}</p>")
-                    .with_cookie(Cookie::new("seen", "1"))
-                    .with_cookie(Cookie::new("bad name", "2"))
-                    .with_cookie(Cookie::new("theme", "dark"))
-            },
-        )
-        .get("/login", |_| Response::html(200, "<form method=\"post\"></form>"))
+        .get("/posts/:id", post_page)
+        .get("/login", login_form)
         .post("/login", log_in)
-        .fallback(|r: Request| Response::text(404, "no page at ${r.path}"))
+        .fallback(nowhere)
     let _ = spawn(app.listen_on(l))
 
     let s = match connect("127.0.0.1:${port}").await {

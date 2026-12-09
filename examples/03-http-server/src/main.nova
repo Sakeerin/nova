@@ -26,12 +26,16 @@ fn status_ok() -> JsonValue {
     Object(m)
 }
 
+// The two handlers. A handler is an `async fn` from a `Request` to a
+// `Response`, passed by its name.
+async fn home(req: Request) -> Response { Response::text(200, "Hello from Nova!") }
+
+async fn health(req: Request) -> Response { Response::json(status_ok()) }
+
 async fn main() {
     Log::init()
 
-    let app = Server::new()
-        .get("/", |_| Response::text(200, "Hello from Nova!"))
-        .get("/health", |_| Response::json(status_ok()))
+    let app = Server::new().get("/", home).get("/health", health)
 
     Log::info("listening on :3000")
     app.listen("0.0.0.0:3000").await.unwrap()

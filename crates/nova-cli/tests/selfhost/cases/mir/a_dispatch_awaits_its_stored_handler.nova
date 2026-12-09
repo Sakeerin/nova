@@ -1,0 +1,20 @@
+// `Server::dispatch` reached from `main`, with a stored `async fn` handler, a
+// closure that calls one as the fallback, and the request awaited, so the
+// awaiting `dispatch` and its handlers lower to MIR alike in both compilers
+// (6.5a §3.7).
+async fn shown(req: Request) -> Response {
+    Response::text(200, "post ${req.params.get("id").unwrap_or("?")}")
+}
+
+async fn main() {
+    let app = Server::new().get("/posts/:id", shown).fallback(|req: Request| shown(req))
+    let req = Request {
+        method: Get,
+        path: "/posts/7",
+        headers: Map::new(),
+        body: bytes_from_string(""),
+        params: Map::new(),
+    }
+    let r = app.dispatch(req).await
+    println("${r.status} ${r.body.to_string().unwrap_or("")}")
+}

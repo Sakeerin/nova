@@ -5,7 +5,7 @@ The smallest `std/http` server: two routes, and a clean exit on SIGTERM.
 ## What this demonstrates
 
 - **`std/http`'s `Server`:** `Server::new()`, `get(path, handler)` and
-  `listen(addr)`, with handlers written as closures.
+  `listen(addr)`, with handlers written as `async fn`s.
 - **`Response::text` and `Response::json`.**
 - **`std/log`:** `Log::init()` and `Log::info(...)`, which write to stderr.
 - **Graceful shutdown.** On SIGTERM or SIGINT (Ctrl+Break or Ctrl+C on Windows)

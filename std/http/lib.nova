@@ -5,11 +5,12 @@
 //! pattern with `get`, `post`, `put`, `delete` or `route`, and one for every
 //! other `GET` with `fallback`, then `listen` on an address, or `listen_on` a
 //! listener already bound. A pattern such as `/posts/:id` puts the piece of
-//! the path it matched in the request's `params`. A handler is a plain
-//! function from a `Request` to a `Response`, so it cannot await anything.
-//! `Request`'s `query`, `form` and `cookies` read what a browser sends, and
-//! `Response`'s `html`, `redirect` and `with_cookie` build what it is sent
-//! back. `read_request`, `write_response` and `parse_request_head` are the
+//! the path it matched in the request's `params`. A handler is an `async fn`
+//! from a `Request` to a `Response`, or a closure that calls one, so it can
+//! await: its type is `fn(Request) -> Future<Response>`. `Request`'s
+//! `query`, `form` and `cookies` read what a browser sends, and `Response`'s
+//! `html`, `redirect` and `with_cookie` build what it is sent back.
+//! `read_request`, `write_response` and `parse_request_head` are the
 //! parts underneath, for serving a `std/net` `TcpStream` yourself. There is
 //! no HTTP client. Every module sees these names without an import, and a
 //! module's own definition of one of them shadows the one here.
@@ -21,29 +22,38 @@
 //! change from one run of a program to the next.
 //!
 //! `Server::listen` serves until the process is stopped, so this example
-//! has the server `dispatch` requests parsed from bytes, with no socket:
+//! has the server `dispatch` requests parsed from bytes, with no socket,
+//! awaiting each response:
 //!
 //! ```
-//! let app = Server::new()
-//!     .get("/hello", |_| Response::text(200, "hi"))
-//!     .get("/posts/:id", |r: Request| Response::text(200, "post ${r.params.get("id").unwrap()}"))
+//! async fn hello(req: Request) -> Response {
+//!     Response::text(200, "hi")
+//! }
 //!
-//! let raw = bytes_from_string("GET /hello HTTP/1.1\r\nHost: example\r\nX-Trace: abc\r\n\r\n")
-//! let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
-//! assert_eq(req.headers.get("x-trace").unwrap(), "abc") // names are lower-cased
+//! async fn show_post(req: Request) -> Response {
+//!     Response::text(200, "post ${req.params.get("id").unwrap()}")
+//! }
 //!
-//! let resp = app.dispatch(req)
-//! assert_eq(resp.status, 200)
-//! assert_eq(resp.headers.get("content-length").unwrap(), "2")
-//! let wire = resp.to_bytes().to_string().unwrap()
-//! assert(wire.starts_with("HTTP/1.1 200 OK\r\n"), "the status line comes first")
-//! assert(wire.ends_with("\r\n\r\nhi"), "then a blank line and the body")
+//! async fn main() {
+//!     let app = Server::new().get("/hello", hello).get("/posts/:id", show_post)
 //!
-//! // A pattern's `:id` takes the piece of the path it matched; the query
-//! // takes no part in matching.
-//! let post = bytes_from_string("GET /posts/7?tab=2 HTTP/1.1\r\n\r\n")
-//! let shown = app.dispatch(parse_request_head(post, Limits::default()).unwrap().unwrap())
-//! assert_eq(shown.body.to_string().unwrap(), "post 7")
+//!     let raw = bytes_from_string("GET /hello HTTP/1.1\r\nHost: example\r\nX-Trace: abc\r\n\r\n")
+//!     let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
+//!     assert_eq(req.headers.get("x-trace").unwrap(), "abc") // names are lower-cased
+//!
+//!     let resp = app.dispatch(req).await
+//!     assert_eq(resp.status, 200)
+//!     assert_eq(resp.headers.get("content-length").unwrap(), "2")
+//!     let wire = resp.to_bytes().to_string().unwrap()
+//!     assert(wire.starts_with("HTTP/1.1 200 OK\r\n"), "the status line comes first")
+//!     assert(wire.ends_with("\r\n\r\nhi"), "then a blank line and the body")
+//!
+//!     // A pattern's `:id` takes the piece of the path it matched; the query
+//!     // takes no part in matching.
+//!     let post = bytes_from_string("GET /posts/7?tab=2 HTTP/1.1\r\n\r\n")
+//!     let shown = app.dispatch(parse_request_head(post, Limits::default()).unwrap().unwrap()).await
+//!     assert_eq(shown.body.to_string().unwrap(), "post 7")
+//! }
 //! ```
 
 // Nova standard library -- HTTP/1.1, server side.
@@ -59,8 +69,13 @@
 // That alias does not parse -- measured, `P0001: expected type (in type
 // alias), found async` -- and a type alias of any kind is `E0900`, so
 // `Server` at the end of this file types each handler inline as
-// `fn(Request) -> Response`. A handler is therefore synchronous: it builds
-// its response without awaiting. Routes by method, `:name` parameters
+// `fn(Request) -> Future<Response>`, the type a named `async fn` from a
+// `Request` to a `Response` has: a handler awaits, and `dispatch` and `serve`
+// await it, under the request's one deadline (spec
+// docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+// §3.1; until 6.5a a handler was `fn(Request) -> Response`, synchronous).
+// Nova has no `async` closures, so a closure serves only by calling such a
+// function. Routes by method, `:name` parameters
 // (`req.params`), `405`, and the form, query and cookie readers shipped in
 // Phase 4.7 (docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md
 // §3); there is no client. `Server::listen` shuts down gracefully on SIGTERM or SIGINT
@@ -1514,17 +1529,20 @@ pub async fn write_response(conn: TcpStream, resp: Response) -> Result<Int, IoEr
 // The router: `Server`.
 //
 // Written in Nova over the pieces above. Handlers are `fn(Request) ->
-// Response` values -- this module's header says why not section 6's
-// `Handler` alias -- so a handler is synchronous: it builds its response
-// without awaiting.
+// Future<Response>` values -- this module's header says why not section 6's
+// `Handler` alias -- so a handler is an `async fn`, or a closure that calls
+// one, and may await: `dispatch` awaits it, and `serve` awaits `dispatch`
+// and the write under the request's one deadline.
 
 // How often `Server::listen` and every connection it serves look at the
 // shutdown flag, in milliseconds. A signal is noticed within one tick.
 const SERVER_TICK_MS: Int = 100
 
 // How long one request may take, in milliseconds: from the moment `serve`
-// takes it up until its response has been written. A stalled client is
-// dropped at this deadline, so a shutdown always finishes.
+// takes it up until its handler has answered and its response has been
+// written, the handler's every await included. A stalled client, or a
+// handler still waiting, is dropped at this deadline, so a shutdown always
+// finishes.
 const SERVER_REQUEST_MS: Int = 10000
 
 // A routing table, and the handler of a `GET` no route matches. Build one
@@ -1539,11 +1557,22 @@ const SERVER_REQUEST_MS: Int = 10000
 /// `delete` or `route` for each route, and `fallback` for the `GET`s no route
 /// matches, then serve it with `listen`, or `listen_on` a listener already
 /// bound. `dispatch` says which handler answers a request.
-pub record Server { routes: Vec<Route>, unmatched: Option<fn(Request) -> Response> }
+///
+/// A handler is `fn(Request) -> Future<Response>`: an `async fn` that takes
+/// a `Request` and returns a `Response`, passed by its name, as in
+/// `.get("/", home)`, or, where it needs values from around it, a closure
+/// that calls one, as in `|req: Request| page(store, req)`. A closure that
+/// returns a `Response` itself, such as `|_| Response::text(200, "hi")`, is
+/// `E0010`, a type mismatch.
+///
+/// A handler runs in turns: at each `.await` in it, the handlers of other
+/// connections run, so what they share, such as a store or a session table,
+/// can change between two lines of one handler.
+pub record Server { routes: Vec<Route>, unmatched: Option<fn(Request) -> Future<Response>> }
 
 // One route: the method it answers, its pattern's pieces, as `path_pieces`
 // splits it once when the route is added, and its handler.
-record Route { method: Method, pattern: [String], handler: fn(Request) -> Response }
+record Route { method: Method, pattern: [String], handler: fn(Request) -> Future<Response> }
 
 // A request read off a connection, and the bytes that followed it: a
 // pipelined next request, or the start of one.
@@ -1568,18 +1597,26 @@ impl Server {
     /// takes no part: `/add` matches `/add?x=1`, and so does `/add/`.
     ///
     /// ```
-    /// let app = Server::new()
-    ///     .get("/", |_| Response::text(200, "home"))
-    ///     .get("/posts/:id", |r: Request| Response::text(200, "post ${r.params.get("id").unwrap()}"))
-    /// let get = |target: String| parse_request_head(
-    ///     bytes_from_string("GET ${target} HTTP/1.1\r\n\r\n"),
-    ///     Limits::default(),
-    /// ).unwrap().unwrap()
-    /// assert_eq(app.dispatch(get("/?ref=mail")).body.to_string().unwrap(), "home")
-    /// assert_eq(app.dispatch(get("/posts/a%20b/")).body.to_string().unwrap(), "post a b")
-    /// assert_eq(app.dispatch(get("/posts/7/edit")).status, 404)
+    /// async fn home(req: Request) -> Response {
+    ///     Response::text(200, "home")
+    /// }
+    ///
+    /// async fn show_post(req: Request) -> Response {
+    ///     Response::text(200, "post ${req.params.get("id").unwrap()}")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().get("/", home).get("/posts/:id", show_post)
+    ///     let get = |target: String| parse_request_head(
+    ///         bytes_from_string("GET ${target} HTTP/1.1\r\n\r\n"),
+    ///         Limits::default(),
+    ///     ).unwrap().unwrap()
+    ///     assert_eq(app.dispatch(get("/?ref=mail")).await.body.to_string().unwrap(), "home")
+    ///     assert_eq(app.dispatch(get("/posts/a%20b/")).await.body.to_string().unwrap(), "post a b")
+    ///     assert_eq(app.dispatch(get("/posts/7/edit")).await.status, 404)
+    /// }
     /// ```
-    pub fn get(self, pattern: String, handler: fn(Request) -> Response) -> Server {
+    pub fn get(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server {
         self.route(Get, pattern, handler)
     }
 
@@ -1588,15 +1625,23 @@ impl Server {
     /// `route(Post, pattern, handler)`, which says how a pattern matches.
     ///
     /// ```
-    /// let app = Server::new()
-    ///     .get("/posts/:id", |_| Response::html(200, "<form method=post>…</form>"))
-    ///     .post("/posts/:id", |r: Request| Response::redirect("/posts/${r.params.get("id").unwrap()}"))
-    /// let raw = bytes_from_string("POST /posts/7 HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
-    /// let saved = app.dispatch(parse_request_head(raw, Limits::default()).unwrap().unwrap())
-    /// assert_eq(saved.status, 303)
-    /// assert_eq(saved.headers.get("location").unwrap(), "/posts/7")
+    /// async fn edit(req: Request) -> Response {
+    ///     Response::html(200, "<form method=post>…</form>")
+    /// }
+    ///
+    /// async fn save(req: Request) -> Response {
+    ///     Response::redirect("/posts/${req.params.get("id").unwrap()}")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().get("/posts/:id", edit).post("/posts/:id", save)
+    ///     let raw = bytes_from_string("POST /posts/7 HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+    ///     let saved = app.dispatch(parse_request_head(raw, Limits::default()).unwrap().unwrap()).await
+    ///     assert_eq(saved.status, 303)
+    ///     assert_eq(saved.headers.get("location").unwrap(), "/posts/7")
+    /// }
     /// ```
-    pub fn post(self, pattern: String, handler: fn(Request) -> Response) -> Server {
+    pub fn post(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server {
         self.route(Post, pattern, handler)
     }
 
@@ -1605,12 +1650,18 @@ impl Server {
     /// `route(Put, pattern, handler)`, which says how a pattern matches.
     ///
     /// ```
-    /// let app = Server::new().put("/notes/:name", |r: Request| Response::text(200, "stored ${r.body.len()} bytes"))
-    /// let raw = bytes_from_string("PUT /notes/todo HTTP/1.1\r\n\r\n")
-    /// let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
-    /// assert_eq(app.dispatch(req).body.to_string().unwrap(), "stored 0 bytes")
+    /// async fn store(req: Request) -> Response {
+    ///     Response::text(200, "stored ${req.body.len()} bytes")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().put("/notes/:name", store)
+    ///     let raw = bytes_from_string("PUT /notes/todo HTTP/1.1\r\n\r\n")
+    ///     let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
+    ///     assert_eq(app.dispatch(req).await.body.to_string().unwrap(), "stored 0 bytes")
+    /// }
     /// ```
-    pub fn put(self, pattern: String, handler: fn(Request) -> Response) -> Server {
+    pub fn put(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server {
         self.route(Put, pattern, handler)
     }
 
@@ -1619,12 +1670,18 @@ impl Server {
     /// `route(Delete, pattern, handler)`, which says how a pattern matches.
     ///
     /// ```
-    /// let app = Server::new().delete("/notes/:name", |_| Response::text(204, ""))
-    /// let raw = bytes_from_string("DELETE /notes/todo HTTP/1.1\r\n\r\n")
-    /// let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
-    /// assert_eq(app.dispatch(req).status, 204)
+    /// async fn remove(req: Request) -> Response {
+    ///     Response::text(204, "")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().delete("/notes/:name", remove)
+    ///     let raw = bytes_from_string("DELETE /notes/todo HTTP/1.1\r\n\r\n")
+    ///     let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
+    ///     assert_eq(app.dispatch(req).await.status, 204)
+    /// }
     /// ```
-    pub fn delete(self, pattern: String, handler: fn(Request) -> Response) -> Server {
+    pub fn delete(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server {
         self.route(Delete, pattern, handler)
     }
 
@@ -1650,16 +1707,22 @@ impl Server {
     /// `dispatch` says which of several matching routes answers.
     ///
     /// ```
-    /// let app = Server::new().route(Patch, "/notes/:name", |r: Request| Response::text(200, "patched ${r.params.get("name").unwrap()}"))
-    /// let raw = bytes_from_string("PATCH /notes/to%2Fdo HTTP/1.1\r\n\r\n")
-    /// let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
-    /// assert_eq(app.dispatch(req).body.to_string().unwrap(), "patched to/do")
+    /// async fn patch(req: Request) -> Response {
+    ///     Response::text(200, "patched ${req.params.get("name").unwrap()}")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().route(Patch, "/notes/:name", patch)
+    ///     let raw = bytes_from_string("PATCH /notes/to%2Fdo HTTP/1.1\r\n\r\n")
+    ///     let req = parse_request_head(raw, Limits::default()).unwrap().unwrap()
+    ///     assert_eq(app.dispatch(req).await.body.to_string().unwrap(), "patched to/do")
+    /// }
     /// ```
     pub fn route(
         self,
         method: Method,
         pattern: String,
-        handler: fn(Request) -> Response,
+        handler: fn(Request) -> Future<Response>,
     ) -> Server {
         let mut rs: Vec<Route> = Vec::new()
         let mut i = 0
@@ -1687,22 +1750,30 @@ impl Server {
     /// `dispatch` says. The request it gets has no `params`.
     ///
     /// ```
-    /// let app = Server::new()
-    ///     .get("/", |_| Response::text(200, "home"))
-    ///     .fallback(|r: Request| Response::text(404, "no page at ${r.path}"))
-    /// let get = |path: String| Request {
-    ///     method: Get,
-    ///     path: path,
-    ///     headers: Map::new(),
-    ///     body: bytes_from_string(""),
-    ///     params: Map::new(),
+    /// async fn home(req: Request) -> Response {
+    ///     Response::text(200, "home")
     /// }
-    /// assert_eq(app.dispatch(get("/")).body.to_string().unwrap(), "home")
-    /// let missing = app.dispatch(get("/nope?x=1"))
-    /// assert_eq(missing.status, 404)
-    /// assert_eq(missing.body.to_string().unwrap(), "no page at /nope?x=1")
+    ///
+    /// async fn nowhere(req: Request) -> Response {
+    ///     Response::text(404, "no page at ${req.path}")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().get("/", home).fallback(nowhere)
+    ///     let get = |path: String| Request {
+    ///         method: Get,
+    ///         path: path,
+    ///         headers: Map::new(),
+    ///         body: bytes_from_string(""),
+    ///         params: Map::new(),
+    ///     }
+    ///     assert_eq(app.dispatch(get("/")).await.body.to_string().unwrap(), "home")
+    ///     let missing = app.dispatch(get("/nope?x=1")).await
+    ///     assert_eq(missing.status, 404)
+    ///     assert_eq(missing.body.to_string().unwrap(), "no page at /nope?x=1")
+    /// }
     /// ```
-    pub fn fallback(self, handler: fn(Request) -> Response) -> Server {
+    pub fn fallback(self, handler: fn(Request) -> Future<Response>) -> Server {
         Server { routes: self.routes, unmatched: Some(handler) }
     }
 
@@ -1710,7 +1781,11 @@ impl Server {
     // method and pattern match, else `405` naming the methods of the routes
     // whose pattern matches, else the fallback's for a GET, else
     // `Response::not_found()`. Socket-free, so a test can call it directly.
-    /// Returns the response to `req`.
+    // An `async fn` since 6.5a: it awaits the handler that answers (spec
+    // docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+    // §3.1).
+    /// Returns the response to `req`, from the handler that answers it, once
+    /// that handler has finished.
     ///
     /// The routes are tried in the order they were added, and the first
     /// whose method and pattern both match `req` answers: its handler gets
@@ -1724,18 +1799,26 @@ impl Server {
     /// only by a route added for it.
     ///
     /// It touches no connection, so a test can call it directly with a
-    /// `Request` it builds.
+    /// `Request` it builds, and await what it returns.
     ///
     /// ```
-    /// let app = Server::new()
-    ///     .get("/login", |_| Response::html(200, "<form>…</form>"))
-    ///     .post("/login", |_| Response::redirect("/admin"))
-    /// let raw = bytes_from_string("DELETE /login HTTP/1.1\r\n\r\n")
-    /// let refused = app.dispatch(parse_request_head(raw, Limits::default()).unwrap().unwrap())
-    /// assert_eq(refused.status, 405)
-    /// assert_eq(refused.headers.get("allow").unwrap(), "GET, POST")
+    /// async fn login_form(req: Request) -> Response {
+    ///     Response::html(200, "<form>…</form>")
+    /// }
+    ///
+    /// async fn log_in(req: Request) -> Response {
+    ///     Response::redirect("/admin")
+    /// }
+    ///
+    /// async fn main() {
+    ///     let app = Server::new().get("/login", login_form).post("/login", log_in)
+    ///     let raw = bytes_from_string("DELETE /login HTTP/1.1\r\n\r\n")
+    ///     let refused = app.dispatch(parse_request_head(raw, Limits::default()).unwrap().unwrap()).await
+    ///     assert_eq(refused.status, 405)
+    ///     assert_eq(refused.headers.get("allow").unwrap(), "GET, POST")
+    /// }
     /// ```
-    pub fn dispatch(self, req: Request) -> Response {
+    pub async fn dispatch(self, req: Request) -> Response {
         let target = req.path
         let path = match target.index_of("?") {
             Some(at) => target.slice(0, at)
@@ -1762,7 +1845,7 @@ impl Server {
                                         body: req.body,
                                         params: params,
                                     },
-                                )
+                                ).await
                             }
                             if !holds(allowed, name) { allowed.push(name) }
                         }
@@ -1787,7 +1870,7 @@ impl Server {
         match req.method {
             Get => {
                 match self.unmatched {
-                    Some(h) => h(req)
+                    Some(h) => h(req).await
                     None => Response::not_found()
                 }
             }
@@ -1831,9 +1914,10 @@ impl Server {
     /// and they are answered in order, including requests sent before the
     /// previous response arrived; a `Connection: close` header does not close
     /// it. Requests are limited as `Limits::default()` says. A malformed or
-    /// oversized request, or one not read and answered within 10 seconds of
-    /// the server starting on it, closes its connection without a response.
-    /// No `100 Continue` is ever sent.
+    /// oversized request, or one not read, handled and answered within 10
+    /// seconds of the server starting on it, closes its connection without a
+    /// response: the 10 seconds cover every await of its handler, which is
+    /// then never resumed. No `100 Continue` is ever sent.
     ///
     /// On SIGTERM or SIGINT (Ctrl+C or Ctrl+Break on Windows) it stops
     /// accepting within about a tenth of a second, and returns `Ok(())`.
@@ -1905,9 +1989,13 @@ impl Server {
 //   time. EOF closes; a timeout closes once the shutdown flag is set and
 //   otherwise keeps waiting.
 // - **In flight (buffer not empty):** a request is taken up -- its deadline
-//   starts now -- read to completion by `read_in_flight`, and answered. The
-//   response is written under the same deadline, so a peer that stops
-//   reading cannot hold the connection forever either. A request taken up
+//   starts now -- read to completion by `read_in_flight`, and answered by
+//   `answered`: the handler and the write are one future under the same
+//   deadline, so neither a handler that keeps awaiting nor a peer that stops
+//   reading can hold the connection forever. Past the deadline the handler's
+//   future is abandoned, never resumed (spec
+//   docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
+//   §3.1, H9). A request taken up
 //   after a stop gets no further reads: it is answered only if it has already
 //   arrived whole, so a peer that keeps sending cannot hold the connection
 //   open either.
@@ -1939,10 +2027,7 @@ async fn serve(s: Server, conn: TcpStream) {
                 Some(f) => {
                     buf = f.rest
                     let left = SERVER_REQUEST_MS - started.elapsed().as_millis()
-                    match timeout(
-                        Duration::from_millis(left),
-                        write_response(conn, s.dispatch(f.req)),
-                    ).await {
+                    match timeout(Duration::from_millis(left), answered(s, conn, f.req)).await {
                         Ok(w) => {
                             match w {
                                 Ok(n) => {
@@ -1959,6 +2044,13 @@ async fn serve(s: Server, conn: TcpStream) {
         }
     }
     let _ = conn.close().await
+}
+
+// The response to `req`, written to `conn`: one future, so the request's
+// deadline bounds the handler and the write together.
+async fn answered(s: Server, conn: TcpStream, req: Request) -> Result<Int, IoError> {
+    let resp = s.dispatch(req).await
+    write_response(conn, resp).await
 }
 
 // The request at the front of `first`, reading more from `conn` as needed, or
