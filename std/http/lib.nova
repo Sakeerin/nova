@@ -207,8 +207,8 @@ pub type Method =
 pub type HttpErrorKind =
     /// The request head is too long: longer than the `max_head_bytes` of the
     /// `Limits` given, or than 8,192 bytes, whatever the limit. For the
-    /// client, a response's head, or its chunked body's trailers, is longer
-    /// than 65,536 bytes.
+    /// client, a response's head, or its chunked body's trailers with their
+    /// line ends, is longer than 65,536 bytes.
     | HeadTooLarge
     /// The request head has more headers than the `max_header_count` of the
     /// `Limits` given, or more than 100, whatever the limit. For the client,
@@ -251,7 +251,7 @@ pub type HttpErrorKind =
     /// The client could not look the URL's host up.
     | Resolve
     /// The client could not connect to the URL's host: no address it has
-    /// took the connection.
+    /// took the connection, whatever each address's error.
     | Connect
     /// The request's deadline passed before its response had arrived whole.
     | Timeout
@@ -260,9 +260,10 @@ pub type HttpErrorKind =
     | Tls
     /// More redirects came than the request's `max_redirects` allows.
     | TooManyRedirects
-    /// A response the client cannot read: a malformed head, a
-    /// `101 Switching Protocols`, a bad `content-length`, a malformed
-    /// chunked body, or a redirect whose `location` it cannot follow.
+    /// A response the client cannot read: a malformed head, a status under
+    /// 100 among them, a `101 Switching Protocols`, a bad `content-length`, a
+    /// malformed chunked body, or a redirect whose `location` it cannot
+    /// follow.
     | BadResponse
 
 /// The error `read_request`, `parse_request_head` and the client return.
@@ -2445,7 +2446,8 @@ pub async fn post(url: String, content_type: String, body: Bytes) -> Result<Resp
 ///
 /// The URL is `http://` or `https://`, a host, which is a name, an IPv4
 /// address or an IPv6 address in brackets, an optional port, and an
-/// optional path and query; a fragment, after `#`, is dropped. Every
+/// optional path and query; a fragment, after `#`, is dropped. What is in
+/// brackets must hold a `:`, as an IPv6 address does. Every
 /// character must be visible ASCII, from `!` to `~`: the client encodes
 /// nothing, so a space or a character outside ASCII is refused, and so is
 /// user information, `name:password@`, before the host. Without a port, the
@@ -2554,7 +2556,8 @@ impl ClientRequest {
     /// The deadline covers connecting, writing the request and reading the
     /// response, each wait getting what is left of it; once it has passed,
     /// `send` closes the connection and returns a `Timeout` error. With `ms`
-    /// below 1, `send` returns `Timeout` at once, before it connects.
+    /// below 1, `send` returns `Timeout` at once, before it connects, its
+    /// message giving a negative `ms` as 0.
     pub fn timeout_ms(self, ms: Int) -> ClientRequest {
         let mut r = copied(self)
         r.deadline_ms = ms
@@ -2661,7 +2664,8 @@ impl ClientRequest {
     /// HTTP token, `BadHeader` for a header that cannot be sent, `InvalidUrl`
     /// for a URL the client cannot read, and `Tls` for an `https` one; then
     /// `Resolve` if the host cannot be looked up, `Connect` if no address
-    /// takes the connection, `Timeout` once the deadline passes, `Transport`
+    /// takes the connection, whatever each address's error, `Timeout` once
+    /// the deadline has passed and never before, `Transport`
     /// if a write or a read fails or the connection closes before the
     /// response is whole, `HeadTooLarge` or `TooManyHeaders` for a head over
     /// 65,536 bytes or 100 headers, `InvalidUtf8` for a header value that is
@@ -2796,10 +2800,15 @@ async fn hop_to(r: ClientRequest, u: ClientUrl, started: Instant) -> Result<Resp
     let status = net_connect_timeout(addr, left).await
     if status != 0 {
         let why = fs_last_error_message()
-        // `NotFound` is a failed lookup and `TimedOut` the deadline
-        // (`crates/nova-runtime/src/net.rs`); anything else, the connect.
+        // `NotFound` is a failed lookup (`crates/nova-runtime/src/net.rs`).
+        // `TimedOut` is the deadline once it has passed on this exchange's
+        // clock, which it always has when the runtime gives up at the
+        // deadline it counts from the connect's first poll; before then it is
+        // the system's own connect timeout, a failed connect as any other.
         if status == 1 { return Err(HttpError { kind: Resolve, message: why }) }
-        if status == 6 { return Err(too_late(r.deadline_ms)) }
+        if status == 6 && r.deadline_ms - started.elapsed().as_millis() < 1 {
+            return Err(too_late(r.deadline_ms))
+        }
         return Err(HttpError { kind: Connect, message: "cannot connect to ${addr}: ${why}" })
     }
     let conn = TcpStream { fd: decode_count(fs_take_bytes()) }
@@ -3075,9 +3084,10 @@ async fn body_to_close(c: Incoming, limit: Int) -> Result<Bytes, HttpError> {
 // A chunked body (spec §3.3.4): each chunk-size line, 1 to 15 hex digits
 // and any `;` extensions, which are dropped, then that many bytes and a line
 // end, until the size 0; then the trailers, read to an empty line and
-// dropped, within the head's wall. A line ends with a carriage return and a
-// line feed, or a line feed alone. The sum of the sizes over `limit` is
-// `BodyTooLarge`, before the chunk is read.
+// dropped, within the head's wall, each line counted with its line end. A
+// line ends with a carriage return and a line feed, or a line feed alone.
+// The sum of the sizes over `limit` is `BodyTooLarge`, before the chunk is
+// read.
 async fn chunked_body(mut c: Incoming, limit: Int) -> Result<Bytes, HttpError> {
     let malformed = bad_response("malformed chunked body")
     let mut pieces: Vec<Bytes> = Vec::new()
@@ -3130,10 +3140,15 @@ async fn chunked_body(mut c: Incoming, limit: Int) -> Result<Bytes, HttpError> {
             Ok(l) => l
             Err(e) => return Err(e)
         }
-        if line.len() == 0 { trailing = false } else { room = room - line.len() }
+        if line.len() == 0 { trailing = false } else { room = room - line.len() - line_end(c) }
     }
     Ok(joined(pieces))
 }
+
+// The length of the line end `next_line` has just read on `c`, after a line
+// that is not empty: 2 when the byte before its line feed, at `c.at - 2`, is
+// a carriage return, which `next_line` then strips, else 1.
+fn line_end(c: Incoming) -> Int { if bytes_at(c.buf, c.at - 2) == 13 { 2 } else { 1 } }
 
 // The size a chunk-size line gives: 1 to 15 hex digits, then nothing, or
 // spaces or tabs and nothing, or a `;` and extensions; otherwise -1.
@@ -3280,6 +3295,9 @@ fn url_of(url: String) -> Result<ClientUrl, HttpError> {
         }
         if host == "" { return Err(bad_url("no host")) }
         if !all_chars(host, is_address6_char) { return Err(not_a_host) }
+        // Brackets hold an IPv6 address, which has a `:`: an IPv4 address or
+        // a name in them is refused here, never looked up or connected to.
+        if !host.contains(":") { return Err(not_a_host) }
     } else {
         match authority.index_of(":") {
             Some(at) => {
@@ -3491,8 +3509,10 @@ fn bad_response(what: String) -> HttpError { HttpError { kind: BadResponse, mess
 
 fn no_tls() -> HttpError { HttpError { kind: Tls, message: "https is not supported yet" } }
 
+// The deadline as at least 0, as `max_body_bytes` takes a limit.
 fn too_late(ms: Int) -> HttpError {
-    HttpError { kind: Timeout, message: "the request took longer than ${ms} ms" }
+    let shown = if ms < 0 { 0 } else { ms }
+    HttpError { kind: Timeout, message: "the request took longer than ${shown} ms" }
 }
 
 fn too_large(limit: Int) -> HttpError {

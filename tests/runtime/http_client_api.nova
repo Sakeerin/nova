@@ -3,11 +3,12 @@
 // bound itself, whose `/echo` handler answers with what it got: the method,
 // the target, the `host`, `user-agent`, `connection`, `content-type`,
 // `content-length` and `x-probe` headers, and the body, the port shown as
-// PORT. Then `header`, `body`, `timeout_ms`, `max_body_bytes` and
-// `max_redirects`; a `404` and a `500`, each `Ok`; `HEAD`; `json_body`; and
-// each error the client gives before it connects, and a refused connect. No
-// host but `127.0.0.1` is named or looked up. `listen_on` serves until a
-// signal, so the program ends with `exit`.
+// PORT; its `/te` handler answers with the `transfer-encoding` it got. Then
+// `header`, `body`, `timeout_ms`, `max_body_bytes` and `max_redirects`; a
+// `404` and a `500`, each `Ok`; `HEAD`; `json_body`; and each error the
+// client gives before it connects, and a refused connect. No host but
+// `127.0.0.1` is named or looked up. `listen_on` serves until a signal, so
+// the program ends with `exit`.
 
 // `m` as a request line writes it.
 fn verb(m: Method) -> String {
@@ -40,6 +41,12 @@ async fn echo(port: Int, req: Request) -> Response {
         "body [${body}]",
     ]
     Response::text(200, " | ".join(parts))
+}
+
+// The `transfer-encoding` a request arrived with, `-` for none.
+async fn encoding(req: Request) -> Response {
+    let te = req.headers.get("transfer-encoding").unwrap_or("-")
+    Response::text(200, "transfer-encoding ${te}")
 }
 
 async fn fail(req: Request) -> Response { Response::text(500, "it broke") }
@@ -98,6 +105,7 @@ async fn main() {
         .get("/echo", h)
         .post("/echo", h)
         .put("/echo", h)
+        .route(Patch, "/echo", h)
         .route(Head, "/echo", h)
         .route(Unknown("PURGE"), "/echo", h)
         .get("/fail", fail)
@@ -105,6 +113,7 @@ async fn main() {
         .get("/raw", raw)
         .get("/big", big)
         .get("/moved", moved)
+        .post("/te", encoding)
     let _ = spawn(app.listen_on(l))
     let base = "http://127.0.0.1:${port}"
 
@@ -115,18 +124,21 @@ async fn main() {
     println(shown("fragment dropped", get("${base}/echo?a=b#top").await))
     println(shown("no path", get("${base}?q=1").await))
 
-    // `ClientRequest`: a body, a header set twice, a `POST` with no body, a
-    // method of its own.
+    // `ClientRequest`: a body, a header set twice, a `POST`, a `PUT` and a
+    // `PATCH` with no body, each sent with `content-length: 0`, a method of
+    // its own.
     let put = ClientRequest::new(Put, "${base}/echo")
         .body(bytes_from_string("abc"))
         .header("X-Probe", "1")
         .header("x-probe", "2")
     println(shown("put", put.send().await))
     println(shown("empty post", ClientRequest::new(Post, "${base}/echo").send().await))
+    println(shown("empty put", ClientRequest::new(Put, "${base}/echo").send().await))
+    println(shown("empty patch", ClientRequest::new(Patch, "${base}/echo").send().await))
     println(shown("purge", ClientRequest::new(Unknown("PURGE"), "${base}/echo").send().await))
 
     // `host` and `user-agent` replaced; the framing headers a request sets
-    // are not sent.
+    // are not sent, its `transfer-encoding` shown by `/te`.
     let own = ClientRequest::new(Post, "${base}/echo")
         .header("User-Agent", "probe/1")
         .header("Host", "127.0.0.1:9")
@@ -135,6 +147,10 @@ async fn main() {
         .header("transfer-encoding", "chunked")
         .body(bytes_from_string("xy"))
     println(shown("own headers", own.send().await))
+    let te = ClientRequest::new(Post, "${base}/te")
+        .header("transfer-encoding", "chunked")
+        .body(bytes_from_string("xy"))
+    println(shown("own transfer-encoding", te.send().await))
 
     // Each builder returns a copy: the base keeps its own header.
     let first = ClientRequest::new(Get, "${base}/echo").header("x-probe", "base")
@@ -239,6 +255,7 @@ async fn main() {
         "http://127.0.0.1/café",
         "http://127.0.0_1/",
         "http://[127.0.0.1;]/",
+        "http://[127.0.0.1]:PORT/echo",
         "https://127.0.0.1/",
         "HTTPS://127.0.0.1:PORT/",
     ]
@@ -252,6 +269,7 @@ async fn main() {
         shown("line feed", ClientRequest::new(Get, "${base}/").header("x-a", "1\n2").send().await),
     )
     println(shown("return", ClientRequest::new(Get, "${base}/").header("x-a", "1\r2").send().await))
+    println(shown("nul", ClientRequest::new(Get, "${base}/").header("x-a", "1\02").send().await))
     println(shown("bad name", ClientRequest::new(Get, "${base}/").header("x a", "1").send().await))
 
     // A refused connect, to a port this program bound and closed, and an

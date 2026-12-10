@@ -808,14 +808,15 @@ pub type HttpErrorKind =
 - **URLs:** `http://` or `https://`, the scheme in either case, then a
   host, an optional port from 1 to 65535, and an optional path and query.
   A host is made of ASCII letters, digits, `-` and `.`, or is an IPv6
-  address in brackets, which is checked as one only when it is connected
-  to (`Connect`, `invalid socket address`). The target the request line
-  carries is the path, `/` when it is empty, then the query as written; a
-  fragment, after `#`, is dropped. Every character must be visible ASCII,
-  `!` to `~`: the client encodes nothing, so a space or a character outside
-  ASCII is refused, and so is user information, `name:password@`, before
-  the host. An `https` URL is refused with `Tls`, `https is not supported
-  yet`.
+  address in brackets: what is in brackets must hold a `:`, or the URL is
+  refused (`the host is not a name or an address`), and is checked as an
+  address only when it is connected to (`Connect`, `invalid socket
+  address`). The target the request line carries is the path, `/` when it
+  is empty, then the query as written; a fragment, after `#`, is dropped.
+  Every character must be visible ASCII, `!` to `~`: the client encodes
+  nothing, so a space or a character outside ASCII is refused, and so is
+  user information, `name:password@`, before the host. An `https` URL is
+  refused with `Tls`, `https is not supported yet`.
 - **Framing,** in this order: the answer to a `HEAD`, a `204` and a `304`
   has no body, whatever its headers say. With `transfer-encoding`, a last
   coding of `chunked`, in any case, is chunked, and any other is read to
@@ -826,9 +827,10 @@ pub type HttpErrorKind =
   close. A chunk-size line is 1 to 15 hex digits, then any `;` extensions,
   which are dropped; its line, and every line of a chunked body, may end
   with a line feed alone; the trailers after the last chunk are read to an
-  empty line, dropped, and count against the head's 65,536 bytes.
-  Interim `1xx` heads, such as `100 Continue` and `103 Early Hints`, are
-  skipped, and a `101` is `BadResponse`. The head is parsed from at most
+  empty line, dropped, and count, with their line ends, against the head's
+  65,536 bytes. Interim `1xx` heads, such as `100 Continue` and `103 Early
+  Hints`, are skipped, and a `101` is `BadResponse`, as is a status under
+  100, `the response's head is malformed`. The head is parsed from at most
   the first 65,536 bytes read, so body bytes read with it never count
   against it. A body arrives in pieces, joined once, pairwise, so its
   bytes are copied about `log2` of the number of pieces times, not once a
@@ -858,12 +860,13 @@ pub type HttpErrorKind =
   in progress when the deadline passes, and every read each get what is
   left of it. Past it, `send` returns `Timeout`, `the request took longer
   than <ms> ms`, never before the time given; a `timeout_ms` below 1 is
-  `Timeout`. A response's head may be at most 65,536 bytes with at most 100
-  headers, the runtime's walls, which no setting changes (`HeadTooLarge`,
-  `TooManyHeaders`); its body at most `max_body_bytes`, 10,485,760 bytes
-  (10 MiB) by default, under every framing (`BodyTooLarge`), a
-  `content-length` over it refused before the body is read; a negative `n`
-  is taken as 0. One connection per request, with `connection: close`.
+  `Timeout`, its message giving one below 0 as 0. A response's head may be
+  at most 65,536 bytes with at most 100 headers, the runtime's walls,
+  which no setting changes (`HeadTooLarge`, `TooManyHeaders`); its body at
+  most `max_body_bytes`, 10,485,760 bytes (10 MiB) by default, under every
+  framing (`BodyTooLarge`), a `content-length` over it refused before the
+  body is read; a negative `n` is taken as 0. One connection per request,
+  with `connection: close`.
 - **Errors.** `HttpErrorKind` gains seven kinds after `Transport`, and
   `HttpError`'s `message` says what failed; none holds more of the URL
   than its host and port:
@@ -872,7 +875,7 @@ pub type HttpErrorKind =
   |---|---|---|
   | `InvalidUrl` | a URL the client cannot read | `invalid URL: ` and `the scheme is not http or https`, `no host`, `the host is not a name or an address`, `user information is not supported`, `the port is not a number from 1 to 65535` or `a character that is not visible ASCII` |
   | `Resolve` | the URL's host could not be looked up | the runtime's, `cannot look up <host>: ` and why |
-  | `Connect` | no address took the connection | `cannot connect to <host>:<port>: ` and the last address's message |
+  | `Connect` | no address took the connection, whatever each address's error | `cannot connect to <host>:<port>: ` and the last address's message |
   | `Timeout` | the deadline passed | `the request took longer than <ms> ms` |
   | `Tls` | an `https` URL or redirect, in 6.5a | `https is not supported yet` |
   | `TooManyRedirects` | more than `max_redirects` | `more than <n> redirects` |

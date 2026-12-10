@@ -5,9 +5,11 @@
 // extensions and trailers, and close-delimited bodies; skips `100` and `103`
 // and refuses `101`; reads no body after a `HEAD`, a `204` or a `304`; joins
 // a repeated header, keeps the last `set-cookie`, removes the hop-by-hop
-// fields and sets `content-length`; and refuses what it cannot read, each
-// error's kind and message printed. No host but `127.0.0.1` is named. The
-// server serves until the program ends, so it ends with `exit`.
+// fields and sets `content-length`; and refuses what it cannot read, a
+// status under 100 and trailers over 65,536 bytes with their line ends
+// among it, each error's kind and message printed. No host but `127.0.0.1`
+// is named. The server serves until the program ends, so it ends with
+// `exit`.
 
 // The bytes the server writes for `path`.
 fn canned(path: String) -> Bytes {
@@ -64,12 +66,19 @@ fn canned(path: String) -> Bytes {
     if path == "/short-chunked" { return text("${chunked}5\r\nab") }
     if path == "/short-head" { return text("${ok}content-") }
     if path == "/garbage" { return text("HELLO\r\n\r\n") }
+    if path == "/status-099" { return text("HTTP/1.1 099 Odd\r\ncontent-length: 2\r\n\r\nhi") }
     if path == "/huge-head" { return text("${ok}x-pad: ${"a".repeat(70000)}\r\n\r\n") }
     if path == "/big-head" || path == "/huge-ok-split" {
         let pad = "x-pad: ${"a".repeat(59950)}\r\n"
         return text("${ok}${pad}content-length: 100000\r\n\r\n${"b".repeat(100000)}")
     }
     if path == "/huge-trailers" { return text("${chunked}0\r\nx-t: ${"a".repeat(70000)}\r\n\r\n") }
+    // Two trailer lines of 32,767 bytes: 65,534 without their line ends,
+    // 65,538 with them.
+    if path == "/long-trailers" {
+        let line = "x-t: ${"a".repeat(32762)}\r\n"
+        return text("${chunked}0\r\n${line}${line}\r\n")
+    }
     if path == "/many-headers" {
         let mut head = ok
         let mut i = 0
@@ -228,8 +237,10 @@ async fn main() {
         "/short-chunked",
         "/short-head",
         "/garbage",
+        "/status-099",
         "/huge-head",
         "/huge-trailers",
+        "/long-trailers",
         "/many-headers",
         "/not-utf8",
     ] {
