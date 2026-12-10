@@ -236,6 +236,23 @@ check against the current `Builtin` roster rather than asserted here as a
 closed count; the allocation choice in §3 below matches one specific
 sibling, `nova_rt_bytes_to_ints`, which is a narrower and checkable claim.
 
+**Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+0067):** a second intrinsic takes this shape, for 6.5a's client:
+`http_parse_response(buf: Bytes) -> [Int]`, the response head's twin of
+`http_parse_request`, over `httparse::Response`, beside it in
+`crates/nova-runtime/src/http.rs`, with the properties above: offsets into
+the caller's buffer, nothing copied, no state, `extern "C"` and no panic,
+a status first and a length-1 array on any status but `0`. Its table:
+`[0]` the status, `[1]` the status code, `[2]` the number of headers `n`,
+four `Int`s a header from `[3]`, and `[3 + 4n]` the body's start, `4 + 4n`
+elements; neither the reason phrase nor the minor version, which
+`Response` has no field for. Its walls are a head of 65,536 bytes,
+`RESPONSE_MAX_HEAD_BYTES`, and the request's 100 headers; its errors the
+request's numbering, 3 a malformed status line. It is pinned from Rust by
+`parses_a_response_with_two_headers` and the tests beside it, and from
+Nova by the client's goldens. No crate drives the client either: it is
+Nova over `std/net`, as the server is.
+
 ### 2. Why one intrinsic, and not a handle table over a `static` map
 
 The established shape for handing a Rust-side resource to Nova already

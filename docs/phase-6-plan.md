@@ -662,6 +662,48 @@ May split into 6.5a (the client over plain HTTP, and the handlers) and
   serves, there being no `async` closures; how much `rustls` grows each
   native program; bundled roots or the system's.
 
+**Amended 2026-12-10 (6.5a, branch `claude/loving-archimedes-frtf5q-65a`,
+ADR 0067; spec
+`docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md`):**
+6.5 splits in two, by the user's H1: 6.5a, the client over plain HTTP
+and handlers that await, with no new crate; and 6.5b, HTTPS over
+`rustls` and `webpki-roots`, with its own spec, prototype, plan and pull
+request, and the Release workflow's run. 6.5a builds, in `std/http`,
+native only: handlers that are `async fn`s, `fn(Request) -> Future<Response>`,
+awaited by the server under the request's one 10-second deadline, every
+handler in std, the examples, the blog and the tests moved to them and
+the old form refused with E0010 (H2, H9); the client, `get`, `post` and
+`ClientRequest`, returning the server's own `Response`, with
+`json_body` (H5, H6), redirects, one deadline of 30 seconds by default,
+a head of 64 KiB and 100 headers and a body of 10 MiB by default (H8);
+the response head parsed by a new runtime function,
+`http_parse_response`, over `httparse` (H10); a host name looked up on a
+thread of the runtime's, the first in production, which touches no Nova
+object, and every address tried, for the client and `std/net`'s
+`connect`, with a second new runtime function, `net_connect_timeout`
+(H4, H14); and `HttpErrorKind`'s seven new kinds, `Timeout` among them
+(H7, H13). The question this entry asks of a JSON decoder is answered
+by `json_body`, returning a `JsonValue`; only `async fn` handlers, and a
+closure serves by calling one. **The check cost** (H11), the base and
+the tip measured side by side in the prototype: S0's check of hello
+world 0.119 s to 0.126 s and 0.111 s to 0.125 s (two sets), N's 0.585 s
+to 0.668 s (+14%), native std's code 6,492 to 7,230 lines (+11.4%), the
+playground's compiler 716,545 to 732,124 bytes gzipped, the suite 371.9
+s to 425.3 s, and `selfhost.rs` 185.0 s to 210.4 s (+13.7%, medians of
+four runs each, interleaved), against the spec's +1% to +1.5%. Applied
+to #158's times, that is about 87, 110 and 110 s against the Selfhost
+job's lines of 80, 100 and 110 s; the user's H15 leaves it to this pull
+request's CI, a line crossed going to the user with 6.2's choice first.
+A `Server` with one route serves about 6% fewer requests a second, each
+request now building two state objects. Every native program links the
+lookup thread's code: hello world grows by 47,696 bytes with the release
+runtime. The code and its tests, before the docs and the records, add
+5,795 lines and remove 573, against this entry's 1,500 to 3,000 for all
+of 6.5; ADR 0067 records the spec's departures with the figures, each
+measured in the prototype on Linux on 2026-12-08.
+6.5b is next, on the user's word. This plan's `path:line`s stay
+`4fe11d55`'s.
+
 ### 6.6 — Hardening
 - **Goal:** what an auditor is handed, and checks that keep it true.
 - **Deliverables:** a threat model (`docs/security/`, name per spec):

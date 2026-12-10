@@ -109,6 +109,19 @@ than an accidental one.
   move a blocking call off the async thread onto another one, and there is no
   other thread. It is not provided, rather than provided as a synonym for
   `spawn` that would silently block the executor.
+  **Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+  0067):** "there is no other thread" now reads "no other thread runs Nova
+  code or touches its heap". The runtime starts its first thread in
+  production for a host name's lookup (`crates/nova-runtime/src/resolve.rs`):
+  given the host as an owned `String` and the port, it calls `std`'s
+  `to_socket_addrs` and hands back the addresses through a `Mutex`, so no
+  Nova pointer crosses either way, it calls nothing in the runtime and so
+  touches no `thread_local!` of the executor's, it allocates on the Rust
+  heap alone, never through the collector, and only the executor's thread
+  turns its answer into a status and a socket. The executor learns the
+  answer by polled deadlines, a wake source it already has. `spawn_blocking`
+  stays unprovided: a Nova function on another thread is exactly what is
+  unsound.
 - **The spec's §4.1 executor.** Revisiting either of the two above means
   revisiting the collector first. That ordering is the point of this decision,
   not an accident of it.

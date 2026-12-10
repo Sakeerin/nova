@@ -443,6 +443,9 @@ needs it, and the list promises no date, no phase and no order.
 - **The language** (ADRs 0043, 0046): named arguments outside `view`
   (0043); handlers that await, and async file access from a handler
   (0046); nested module directories (0046, after ADR 0003).
+  **Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+  0067):** handlers that await are built, in 6.5a, so off the backlog;
+  async file access from a handler stays on it.
 - **The router** (ADR 0044): nested routers and layouts; guards, lazy
   routes and a base path for history mode; scroll restoration; an accessor
   for the current location.
