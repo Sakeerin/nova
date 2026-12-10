@@ -23,8 +23,10 @@ hop-by-hop: 200 [hi] connection=- keep-alive=- transfer-encoding=- content-lengt
 /short-chunked: Transport connection closed mid-body
 /short-head: Transport connection closed mid-head
 /garbage: BadResponse the response's head is malformed
+/status-099: BadResponse the response's head is malformed
 /huge-head: HeadTooLarge the response's head is longer than 65536 bytes
 /huge-trailers: HeadTooLarge the response's trailers are longer than 65536 bytes
+/long-trailers: HeadTooLarge the response's trailers are longer than 65536 bytes
 /many-headers: TooManyHeaders the response has more than 100 headers
 /not-utf8: InvalidUtf8 header value is not valid UTF-8
 big head: 200 body 100000

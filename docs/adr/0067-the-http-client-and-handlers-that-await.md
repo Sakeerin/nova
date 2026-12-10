@@ -180,8 +180,9 @@ of it; a request's own `host` or `user-agent` replaces the client's;
 its own `content-length`, `transfer-encoding` and `connection` are not
 sent. A method that is not an HTTP token is `BadRequestLine`; a header
 name that is not a token, or a value with a carriage return, a line feed
-or a NUL, `BadHeader`; `timeout_ms` below 1 is `Timeout`; a negative
-`max_body_bytes` or `max_redirects` is 0.
+or a NUL, `BadHeader`; `timeout_ms` below 1 is `Timeout`, its message
+giving a negative one as 0; a negative `max_body_bytes` or `max_redirects`
+is 0.
 
 **`send` runs the exchange in a task of its own and joins it,**
 `spawn(exchange(self)).join().await`. A caller abandoned under a
@@ -218,14 +219,16 @@ the request's own headers; the body. No `transfer-encoding` and no
 
 **URLs** (a private parser, `url_of`): `http` or `https` in either case,
 `://`, a host of ASCII letters, digits, `-` and `.` or an IPv6 address in
-brackets, an optional port from 1 to 65535, a path and a query; the
-fragment dropped; every character visible ASCII; user information
-refused; no port, 80 or 443. Six `InvalidUrl` messages, each `invalid
-URL: ` and what: `the scheme is not http or https`, `no host`, `the host
-is not a name or an address`, `user information is not supported`, `the
-port is not a number from 1 to 65535`, `a character that is not visible
-ASCII`. An `https` URL is parsed, then refused with `Tls`, `https is not
-supported yet`, before any lookup.
+brackets, what the brackets hold having a `:` (else `the host is not a
+name or an address`, so no IPv4 address or name in brackets is connected
+to or looked up), an optional port from 1 to 65535, a path and a query;
+the fragment dropped; every character visible ASCII; user information
+refused; no port, 80 or 443. Six `InvalidUrl` messages, each `invalid URL:
+` and what: `the scheme is not http or https`, `no host`, `the host is not
+a name or an address`, `user information is not supported`, `the port is
+not a number from 1 to 65535`, `a character that is not visible ASCII`. An
+`https` URL is parsed, then refused with `Tls`, `https is not supported
+yet`, before any lookup.
 
 **The exchange** (`exchange`, `hop_to`, `exchanged`, `response_of`): the
 deadline, the method and every header checked, the URL read; for each
@@ -241,14 +244,15 @@ chunked, any other read to the close, `content-length` then ignored;
 one `BadResponse`; otherwise to the close. Chunked: a size of 1 to 15 hex
 digits, spaces or tabs, any `;` extensions dropped, a line end of CRLF or
 LF alone, a size line at most 4,096 bytes; the trailers read to an empty
-line and dropped, counting against 65,536 bytes. The body limit holds for
-every framing, a `content-length` over it refused before the body is
-read. The head is parsed from at most the first 65,536 bytes read
-(`head_window`). Each read asks for at most 65,536 bytes, or what a
-`content-length` body lacks; the pieces are kept in a `Vec<Bytes>` and
-joined once, pairwise (`joined`). The chunked decoder reads bytes with
-the `bytes_at` builtin, not `Bytes::byte_at`, whose `Option` allocates
-once a byte (part 3a found it timing out under GC stress).
+line and dropped, counting, with each line's own line end, against 65,536
+bytes. The body limit holds for every framing, a `content-length` over it
+refused before the body is read. The head is parsed from at most the first
+65,536 bytes read (`head_window`). Each read asks for at most 65,536
+bytes, or what a `content-length` body lacks; the pieces are kept in a
+`Vec<Bytes>` and joined once, pairwise (`joined`). The chunked decoder
+reads bytes with the `bytes_at` builtin, not `Bytes::byte_at`, whose
+`Option` allocates once a byte (part 3a found it timing out under GC
+stress).
 
 **Redirects** (`redirect_url`, `redirected`): `301`, `302`, `303`, `307`
 and `308` with a `location`, up to `max_redirects`, then
@@ -273,9 +277,16 @@ wait of the client is without a deadline. `read_timeout` keeps its
 deadline in whole milliseconds of the runtime's clock and can give up up
 to a millisecond early, so `read_within` checks a `TimedOut` against the
 exchange's own clock and reads again with what is left: `Timeout` never
-comes early. **The limits:** a head of 65,536 bytes and 100 headers, the
-runtime's walls, with no setting; a body of `max_body_bytes`. One
-connection per request, `connection: close` sent, no pool and no
+comes early. The connect's own `TimedOut` is checked the same way: the
+runtime counts its deadline from the connect's first poll, so its
+`TimedOut` for that deadline always finds the exchange's deadline passed,
+and is `Timeout`; a `TimedOut` before then is the system's own connect
+timeout, which is `Connect`, `cannot connect to <host>:<port>: ` and the
+system's message, as any failed connect is. No test reaches a system's
+connect timeout, which needs an address that never answers: this is
+reasoned from the code. **The limits:** a head of 65,536 bytes and 100
+headers, the runtime's walls, with no setting; a body of `max_body_bytes`.
+One connection per request, `connection: close` sent, no pool and no
 keep-alive; `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are not read.
 
 ### 4. The response head: `http_parse_response` (H10)
@@ -290,15 +301,15 @@ whole head, 1 a partial one, else a negated error; `[1]` the status code;
 `[3 + 4n]` the body's start; length 1 on any status but 0. No reason
 phrase and no minor version. The walls: `RESPONSE_MAX_HEAD_BYTES = 64 *
 1024` and the request's `MAX_HEADER_COUNT`, 100. The errors are the
-request's numbering, 3 a malformed status line; the client maps 1 to
-`HeadTooLarge`, 2 to `TooManyHeaders` and any other to `BadResponse`, `the
-response's head is malformed`. The request parser and its twin share
-`error_status` and `headers_within`, the request's behaviour unchanged.
-Seven unit tests pin it: a whole head with two headers, a partial one,
-no reason and LF line ends, the 65,536-byte wall at and one over, 100 and
-101 headers, each malformed head's status, and a value with bytes over
-`0x7F` carried as it is; `no_http_intrinsic_can_panic` scans both. ADR
-0019 has a dated note.
+request's numbering, 3 a malformed status line, a code under 100 among
+them, which `httparse` takes; the client maps 1 to `HeadTooLarge`, 2 to
+`TooManyHeaders` and any other to `BadResponse`, `the response's head is
+malformed`. The request parser and its twin share `error_status` and
+`headers_within`, the request's behaviour unchanged. Seven unit tests pin
+it: a whole head with two headers, a partial one, no reason and LF line
+ends, the 65,536-byte wall at and one over, 100 and 101 headers, each
+malformed head's status, and a value with bytes over `0x7F` carried as it
+is; `no_http_intrinsic_can_panic` scans both. ADR 0019 has a dated note.
 
 ### 5. Name lookups off the executor's thread (H4, H14)
 
@@ -382,8 +393,8 @@ at its deadline, closed and `TimedOut`, no socket left; the interval;
 |---|---|---|
 | `InvalidUrl` | a URL the client cannot read | §3's six |
 | `Resolve` | the host could not be looked up | the runtime's, `cannot look up <host>: ` and why |
-| `Connect` | no address took the connection | `cannot connect to <host>:<port>: ` and the last address's message |
-| `Timeout` | the deadline passed | `the request took longer than <ms> ms` |
+| `Connect` | no address took the connection, a system's own connect timeout before the deadline among them (§3) | `cannot connect to <host>:<port>: ` and the last address's message |
+| `Timeout` | the deadline passed, on the exchange's own clock | `the request took longer than <ms> ms`, a negative deadline given as 0 |
 | `Tls` | an `https` URL or redirect, in 6.5a | `https is not supported yet` |
 | `TooManyRedirects` | over `max_redirects` | `more than <n> redirects` |
 | `BadResponse` | a response the client cannot read | `the response's head is malformed`, `101 Switching Protocols was not asked for`, `content-length is not a whole number written in digits`, `duplicate Content-Length header`, `malformed chunked body`, `a redirect's location cannot be followed` |
@@ -441,22 +452,34 @@ deadline and limits, the errors, name lookups and what is not yet built;
 §1 a dated note, its index line "HTTP client + server" left as history.
 The module's docs say a handler is an `async fn` or a closure calling
 one, describe the client, and their example dispatches to an `async fn`
-and `get`s from a one-request server. Every claim of §6's amendment and
-of the module docs was checked against a golden line, a doc test or a
-unit test in part 4b (6.4's V2): 126 claims in §6, 121 held and 5 held
-in part (`Resolve`'s row, which no test reaches without a name the system
-cannot find; "no message holds more of the URL than its host and port";
-the bare `TimedOut`'s E0001 and the named `fn`'s E0010, held by the
-differential's cases; and the list of what is not built), and 11 that
-nothing held left out of §6 for the plan to hold: the default deadline
-and port, `host` without the default port, a host name in a URL,
-`content-length: 0` for a `PUT` or `PATCH`, a request's own
-`transfer-encoding`, a NUL in a value, a stalled write, a failing
-write's `Transport`, the close after an ordinary response, and a
-timed-out lookup's `Timeout`. `max_body_bytes`'s doc gained an example
-that holds the 10 MiB default. `std/net`'s, `std/ui/ssr`'s, example 03's
-README, `nova-spec/60-EXAMPLES.md` (a dated note) and the runtime's
-module docs say what changed.
+and `get`s from a one-request server. Every claim of §6's amendment was
+checked against a golden line, a doc test or a unit test in part 4b (6.4's
+V2): 126 claims in §6, 121 held and 5 held in part (`Resolve`'s row, which
+no test reaches without a name the system cannot find; "no message holds
+more of the URL than its host and port"; the bare `TimedOut`'s E0001 and
+the named `fn`'s E0010, held by the differential's cases; and the list of
+what is not built), and 11 that nothing held left out of §6 for the plan
+to hold: the default deadline and port, `host` without the default port, a
+host name in a URL, `content-length: 0` for a `PUT` or `PATCH`, a
+request's own `transfer-encoding`, a NUL in a value, a stalled write, a
+failing write's `Transport`, the close after an ordinary response, and a
+timed-out lookup's `Timeout`. The module's own docs keep those 11. After
+the review, `http_client_api` holds three of them: a NUL in a value as
+`BadHeader`, `content-length: 0` for a `PUT` and a `PATCH` with no body,
+and a request's own `transfer-encoding` not sent. The module's docs keep
+the other eight without a test: the default deadline and port, `host`
+without the default port, a host name in a URL, a stalled write, a failing
+write's `Transport`, the close after an ordinary response, and a timed-out
+lookup's `Timeout`. The review's fixes changed §6 where the code changed:
+a bracketed host without a `:` refused, a status under 100, the trailers
+counted with their line ends and a negative deadline's message, each held
+by a golden line; and `Connect` whatever each address's error, held by the
+refused connect's line for one error and reasoned from the code for the
+system's own connect timeout, which no test reaches (§3).
+`max_body_bytes`'s doc gained an example that holds the 10 MiB default.
+`std/net`'s, `std/ui/ssr`'s, example 03's README,
+`nova-spec/60-EXAMPLES.md` (a dated note) and the runtime's module docs
+say what changed.
 
 ### 9. Departures
 
@@ -597,7 +620,12 @@ bytes to 13,035,726, the same 2,107 functions, 113 `declare`s to 115:
 change nothing in it. **S1 == S2 == S3,** 14,882,816 bytes each with the
 debug runtime (6.4: 14,341,152), N's `.ll` the same from S0, S1 and S2,
 in 50.01 s; S1 linked with the base's runtime is 14,341,160 bytes, so the
-growth is the runtime, which every native program links whole.
+growth is the runtime, which every native program links whole. These are
+the prototype's tip's figures; the plan's Task 9, at the last commit
+before the review's fixes, measured S1 == S2 == S3 at 14,882,824 bytes
+each, and the suite at 2,948 passed, 1 failed and 9 ignored, +26 against
+the base's 2,922. The review's fixes add no test of their own, their lines
+joining tests already counted, so the count after them is 2,948 too.
 
 **What every program links:** hello world built `--release` with the
 release runtime, as an installed `nova` links it, **8,222,960 bytes to
@@ -797,11 +825,12 @@ wait has a deadline, and its own task closes its socket by it. No
 thread but the executor's runs Nova code or touches its heap; a runtime
 thread is given owned Rust values and hands back owned Rust values. A
 new runtime function is listed in S0's and N's tables in one commit,
-appended to `STD_ONLY`. Every claim of a std module's docs and of its
-`20-STDLIB.md` section is held by a golden line, a doc test or a unit
-test, or left out until one holds it. The records name `main`'s commits
-only, by 8 characters, and pull request numbers; no local path, no
-person's name or email, no model identifier.
+appended to `STD_ONLY`. Every claim of a std module's `20-STDLIB.md`
+section is held by a golden line, a doc test or a unit test, or left out
+of it until one holds it; a claim of the module's own docs that no test
+holds yet is named in its record, as §8 names `std/http`'s eight. The
+records name `main`'s commits only, by 8 characters, and pull request
+numbers; no local path, no person's name or email, no model identifier.
 
 ## Consequences
 
@@ -819,8 +848,9 @@ person's name or email, no model identifier.
   `FD_SETSIZE` remain 6.9's (ADR 0013).
 - **The Selfhost job** is settled by this pull request's CI under H15
   (§13).
-- **The 11 claims left out of §6** (§8) wait for tests that hold them,
-  in the plan or later.
+- **The 11 claims left out of §6** (§8): `http_client_api` now holds
+  three, which §6 can take; the other eight wait for tests that hold
+  them.
 - **The spec's §10 items are additions:** keep-alive and pools, HTTP/2,
   a `Client` with settings, proxies from the environment, IDN, a
   deadline per address or "happy eyeballs", `bind` off the thread,

@@ -2082,3 +2082,26 @@ approved.
     measured the blog on its async handlers (Lighthouse is not installed
     where the prototype and the plan ran), so this pull request's CI is
     its first run; ADR 0067 §14 says so.
+
+57. **The review's fixes** (2026-12-10; the plan's Task 9, Step 8). The
+    review of the branch found five places where the code now refines or
+    departs from this spec's text, each fixed test first where a test can
+    show it. V1 (§3.3.3, :662, "`[1]` the status code"): `httparse` takes
+    any three digits, so `http_parse_response` refuses a code under 100 as a
+    malformed status line, which the client gives as `BadResponse`, "the
+    response's head is malformed". V2 (§3.3.1, :612-614, which says an
+    `address6` that is not an IPv6 address fails when it is connected to): a
+    bracketed host without a `:`, such as `[127.0.0.1]`, is refused when the
+    URL is read, `InvalidUrl`, "the host is not a name or an address", and
+    is never connected to or looked up, while one with a `:` is still
+    checked when it is connected to. V3 (§3.3.2 step 2, :628-632, and §3.5's
+    table, :1010-1011): the runtime's `TimedOut` is `Timeout` only once the
+    deadline has passed on the exchange's own clock, and before then, the
+    system's own connect timeout, it is `Connect` with the system's message,
+    as any failed connect is, which no test can show without an address that
+    never answers. V6 (§3.3.6, :803-804): `Timeout`'s message gives a
+    deadline below 0 as 0, as `BodyTooLarge`'s gives a limit below 0. V8
+    (§3.3.4, :744-745, the trailers "counting against the 65,536-byte
+    wall"): each trailer line counts with its own line end, one byte for a
+    line feed and two for a carriage return and a line feed, as the head's
+    65,536 bytes count the head as sent.

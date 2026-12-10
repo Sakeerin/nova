@@ -263,9 +263,10 @@ pub unsafe extern "C" fn nova_rt_http_parse_request(b: *const NovaStr) -> *mut u
 /// call again), and **negative for an error**: the negation of one of this
 /// module's `ERR_*` kinds, the request's numbering -- 1 a head over
 /// [`RESPONSE_MAX_HEAD_BYTES`], 2 over [`MAX_HEADER_COUNT`] headers, 3 a
-/// malformed status line, 4 a malformed header, 5 a bad line end, 6 a head
-/// without its version or code, 7 an offset outside the buffer. **When
-/// `status` is not `0` the array has length 1**, as the request's is.
+/// malformed status line, a code under 100 among them, 4 a malformed header,
+/// 5 a bad line end, 6 a head without its version or code, 7 an offset
+/// outside the buffer. **When `status` is not `0` the array has length 1**,
+/// as the request's is.
 ///
 /// Neither the reason phrase nor the minor version is carried: `std/http`'s
 /// `Response` has no field for either, and the client closes the connection
@@ -294,6 +295,12 @@ pub unsafe extern "C" fn nova_rt_http_parse_response(b: *const NovaStr) -> *mut 
     let (Some(_minor), Some(code)) = (resp.version, resp.code) else {
         return status_only(-ERR_INCOMPLETE_HEAD_FIELDS);
     };
+    // `httparse` takes any three digits; a code under 100 is no status a
+    // response can have, so it is a malformed status line, and `[1]` is 100
+    // to 999.
+    if code < 100 {
+        return status_only(-ERR_BAD_REQUEST_LINE);
+    }
 
     let headers = &resp.headers[..];
     let n = headers.len();
@@ -580,10 +587,11 @@ mod tests {
     }
 
     /// Each error a response can reach, by `httparse`'s error, in the
-    /// request's numbering (spec 6.5a §3.3.3). 6, a head without its version
-    /// or code, and 7, an offset outside the buffer, cannot be reached: a
-    /// complete parse has both fields, and every slice `httparse` returns is
-    /// inside the buffer it was given.
+    /// request's numbering (spec 6.5a §3.3.3), and a code under 100, which
+    /// `httparse` takes and this parser refuses as a malformed status line.
+    /// 6, a head without its version or code, and 7, an offset outside the
+    /// buffer, cannot be reached: a complete parse has both fields, and every
+    /// slice `httparse` returns is inside the buffer it was given.
     #[test]
     fn each_malformed_response_head_is_its_errors_status_of_length_one() {
         for (src, status, what) in [
@@ -591,6 +599,16 @@ mod tests {
                 &b"HTTP/1.1 2x0 OK\r\n\r\n"[..],
                 ERR_BAD_REQUEST_LINE,
                 "a code that is not three digits (Status)",
+            ),
+            (
+                b"HTTP/1.1 099 Odd\r\n\r\n",
+                ERR_BAD_REQUEST_LINE,
+                "a code under 100",
+            ),
+            (
+                b"HTTP/1.1 000 Odd\r\n\r\n",
+                ERR_BAD_REQUEST_LINE,
+                "a code of 000",
             ),
             (
                 b"HTTP/2.0 200 OK\r\n\r\n",
