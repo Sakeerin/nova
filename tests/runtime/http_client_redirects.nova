@@ -1,0 +1,385 @@
+// `std/http`'s client following redirects (6.5a spec §3.3.5; §5 item 1):
+// two servers over raw `TcpListener`s in this program, A and B, each on a
+// port it bound itself, answer each request by its target: a redirect or
+// another answer the target names in `answers`, built once, or a chain's in
+// `canned`, or, for any other target, `echoed by` the server's name. Each
+// server logs every request it reads, as it arrived, before it answers; the
+// client sends one request at a time, so the log's order is the program's.
+// After each result, the requests the servers read for it are shown,
+// indented: the server, the method and the target, then `host` when it is
+// not the client's own for that server, `authorization`, `cookie`, `x-kept`,
+// `content-type` and `content-length` when sent, and the body when there is
+// one.
+//
+// Shown: the five statuses after a `POST`, and the method rule after a `PUT`
+// and a `HEAD`, the request itself left as it was for a second send; every
+// form of location; a redirect from A to B, another port, without the
+// request's own `authorization`, `cookie` and `host`, and back to A without
+// them still; statuses not followed; `max_redirects`; chains of 10 and 11; a
+// redirect's body left unread and its connection closed; the locations
+// refused, an `https` one before any connect; and one deadline over every
+// hop. No host but `127.0.0.1` is named. The servers serve until the program
+// ends, so it ends with `exit`.
+
+// The client's deadline over the slow chain, and the most it may take on a
+// slow machine.
+const DEADLINE_MS: Int = 300
+
+const BOUND_MS: Int = 10000
+
+// How long the server holds a redirect whose body it never finishes, waiting
+// for the client to close the connection.
+const HOLD_MS: Int = 15000
+
+// `m` as a request line writes it.
+fn verb(m: Method) -> String {
+    match m {
+        Get => "GET"
+        Post => "POST"
+        Put => "PUT"
+        Delete => "DELETE"
+        Patch => "PATCH"
+        Head => "HEAD"
+        Options => "OPTIONS"
+        Unknown(name) => name
+    }
+}
+
+// What `req` arrived as at server `name`, whose own port is `own`.
+fn arrived(name: String, own: Int, req: Request) -> String {
+    let mut line = "${name} ${verb(req.method)} ${req.path}"
+    let host = req.headers.get("host").unwrap_or("-")
+    if host != "127.0.0.1:${own}" { line = "${line} host=${host}" }
+    for field in ["authorization", "cookie", "x-kept", "content-type", "content-length"] {
+        match req.headers.get(field) {
+            Some(v) => line = "${line} ${field}=${v}"
+            None => {}
+        }
+    }
+    if req.body.len() > 0 { line = "${line} body=[${req.body.to_string().unwrap_or("?")}]" }
+    line
+}
+
+// A redirect's head: `code`, `location`, and no body.
+fn moved(code: Int, location: String) -> String {
+    "HTTP/1.1 ${code} Redirect\r\nlocation: ${location}\r\ncontent-length: 0\r\n\r\n"
+}
+
+// What the servers write for each target that names a redirect or another
+// answer of its own, A's port `a` and B's `b`: built once, so a request
+// looks its target up rather than comparing it with each.
+fn answers(a: Int, b: Int) -> Map<String, String> {
+    let at_a = "http://127.0.0.1:${a}"
+    let at_b = "http://127.0.0.1:${b}"
+    let mut m: Map<String, String> = Map::new()
+    for code in [301, 302, 303, 307, 308] { m.insert("/r/${code}", moved(code, "/echo")) }
+    m.insert("/r/absolute", moved(302, "${at_a}/echo?absolute"))
+    m.insert("/r/capitals", moved(302, "HTTP://127.0.0.1:${a}/echo?capitals"))
+    m.insert("/r/network", moved(302, "//127.0.0.1:${a}/echo?network"))
+    m.insert("/r/path", moved(302, "/echo?path"))
+    m.insert("/r/query", moved(302, "?q=1"))
+    m.insert("/r/dir/relative", moved(302, "next?x=1"))
+    m.insert("/r/a/b/dots", moved(302, "../c/./d/../e"))
+    m.insert("/r/x/y/parent", moved(302, ".."))
+    m.insert("/r/up", moved(302, "../../../top"))
+    m.insert("/r/dots-in-path", moved(302, "/a/./b/../echo"))
+    m.insert("/r/fragment", moved(302, "/echo?fragment#section"))
+    m.insert("/r/to-b", moved(307, "${at_b}/echo"))
+    m.insert("/r/to-b-and-back", moved(302, "${at_b}/r/back-to-a"))
+    m.insert("/r/back-to-a", moved(302, "${at_a}/echo?back"))
+    m.insert(
+        "/r/300",
+        "HTTP/1.1 300 Multiple Choices\r\nlocation: /echo\r\ncontent-length: 8\r\n\r\nmultiple",
+    )
+    m.insert("/r/bare", "HTTP/1.1 301 Moved\r\ncontent-length: 4\r\n\r\nbare")
+    let unread = "HTTP/1.1 302 Found\r\nlocation: /echo?unread\r\ncontent-length: 100000\r\n\r\n"
+    m.insert("/r/unread", "${unread}only part of it")
+    m.insert("/r/https", moved(302, "https://127.0.0.1:${a}/echo"))
+    m.insert("/r/ftp", moved(302, "ftp://127.0.0.1:${a}/file"))
+    m.insert("/r/data", moved(302, "data:,hello"))
+    m.insert("/r/space", moved(302, "/a b"))
+    m.insert("/r/userinfo", moved(302, "http://user:pw@127.0.0.1:${a}/echo"))
+    m.insert("/r/no-host", moved(302, "http:///echo"))
+    m
+}
+
+// What the servers write for `target`, from `table` or a chain's, or "" for
+// an echo.
+fn canned(target: String, table: Map<String, String>) -> String {
+    match table.get(target) {
+        Some(wire) => return wire
+        None => {}
+    }
+    for chain in ["/chain/", "/slow/"] {
+        if target.starts_with(chain) {
+            let n = target.slice(chain.len(), target.len()).parse_int().unwrap_or(0)
+            if n > 0 { return moved(302, "${chain}${n - 1}") }
+        }
+    }
+    ""
+}
+
+// All of `wire` written to `conn`; a client that has gone makes the write
+// fail, which is ignored.
+async fn write_all(conn: TcpStream, wire: Bytes) {
+    let mut sent = 0
+    let mut writing = true
+    while writing && sent < wire.len() {
+        match conn.write(wire.slice(sent, wire.len())).await {
+            Ok(n) => { if n <= 0 { writing = false } else { sent = sent + n } }
+            Err(_) => writing = false
+        }
+    }
+}
+
+// Whether the client closes `conn` within `HOLD_MS`: its end of the stream,
+// or an error, before the server has read anything more.
+async fn closed_by_the_client(conn: TcpStream) -> Bool {
+    let started = Instant::now()
+    while started.elapsed().as_millis() < HOLD_MS {
+        match conn.read_timeout(4096, HOLD_MS).await {
+            Ok(b) => { if b.len() == 0 { return true } }
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => return true
+                }
+            }
+        }
+    }
+    false
+}
+
+// One connection to server `name`: its request read and logged, then
+// answered by `canned` or echoed, and the connection closed. `/slow/` waits
+// 100 ms first; `/r/unread`'s body is never finished, and whether the client
+// closes the connection is pushed onto `closed`.
+async fn answer(
+    conn: TcpStream,
+    name: String,
+    own: Int,
+    table: Map<String, String>,
+    mut log: Vec<String>,
+    mut closed: Vec<Bool>,
+) {
+    match read_request(conn, Limits::default()).await {
+        Ok(req) => {
+            log.push(arrived(name, own, req))
+            if req.path.starts_with("/slow/") { sleep(Duration::from_millis(100)).await }
+            let wire = canned(req.path, table)
+            if wire == "" {
+                write_all(conn, Response::text(200, "echoed by ${name}").to_bytes()).await
+            } else {
+                write_all(conn, bytes_from_string(wire)).await
+            }
+            if req.path == "/r/unread" { closed.push(closed_by_the_client(conn).await) }
+        }
+        Err(_) => {}
+    }
+    let _ = conn.close().await
+}
+
+async fn serve(
+    l: TcpListener,
+    name: String,
+    own: Int,
+    table: Map<String, String>,
+    log: Vec<String>,
+    closed: Vec<Bool>,
+) {
+    let mut open = true
+    while open {
+        match l.accept().await {
+            Ok(conn) => { let _ = spawn(answer(conn, name, own, table, log, closed)) }
+            Err(_) => open = false
+        }
+    }
+}
+
+// The name of each kind, as a match on all seventeen writes it.
+fn kind_name(k: HttpErrorKind) -> String {
+    match k {
+        HeadTooLarge => "HeadTooLarge"
+        TooManyHeaders => "TooManyHeaders"
+        BadRequestLine => "BadRequestLine"
+        BadHeader => "BadHeader"
+        BadNewline => "BadNewline"
+        IncompleteHeadFields => "IncompleteHeadFields"
+        SliceOutOfBuffer => "SliceOutOfBuffer"
+        InvalidUtf8 => "InvalidUtf8"
+        BodyTooLarge => "BodyTooLarge"
+        Transport => "Transport"
+        InvalidUrl => "InvalidUrl"
+        Resolve => "Resolve"
+        Connect => "Connect"
+        Timeout => "Timeout"
+        Tls => "Tls"
+        TooManyRedirects => "TooManyRedirects"
+        BadResponse => "BadResponse"
+    }
+}
+
+// A response's status, body and any `location`, or an error's kind and
+// message.
+fn shown(label: String, r: Result<Response, HttpError>) -> String {
+    match r {
+        Ok(resp) => {
+            let text = resp.body.to_string().unwrap_or("?")
+            let body = if text == "" { "(empty)" } else { text }
+            let mut line = "${label}: ${resp.status} ${body}"
+            match resp.headers.get("location") {
+                Some(at) => line = "${line} location ${at}"
+                None => {}
+            }
+            line
+        }
+        Err(e) => "${label}: ${kind_name(e.kind)} ${e.message}"
+    }
+}
+
+// The requests logged from `from` on, indented.
+fn hops(log: Vec<String>, from: Int) {
+    let mut i = from
+    while i < log.len() {
+        println("  ${log.get(i).unwrap_or("-")}")
+        i = i + 1
+    }
+}
+
+// `r` sent: its result, then the requests the servers read for it.
+async fn sent(label: String, r: ClientRequest, log: Vec<String>) {
+    let from = log.len()
+    println(shown(label, r.send().await))
+    hops(log, from)
+}
+
+// `r` sent: its result and how many requests the servers read for it.
+async fn counted(label: String, r: ClientRequest, log: Vec<String>) {
+    let from = log.len()
+    let result = shown(label, r.send().await)
+    println("${result} (${log.len() - from} requests)")
+}
+
+fn listener() -> TcpListener {
+    match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+}
+
+fn port_of(l: TcpListener) -> Int {
+    match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+}
+
+async fn main() {
+    let la = listener()
+    let lb = listener()
+    let a = port_of(la)
+    let b = port_of(lb)
+    let log: Vec<String> = Vec::new()
+    let closed: Vec<Bool> = Vec::new()
+    let table = answers(a, b)
+    let _ = spawn(serve(la, "A", a, table, log, closed))
+    let _ = spawn(serve(lb, "B", b, table, log, closed))
+    let base = "http://127.0.0.1:${a}"
+    let data = bytes_from_string("data")
+
+    // The five statuses after a `POST`: a `GET` without the body after a
+    // `301`, `302` or `303`, the method and the body kept after a `307` or
+    // `308`.
+    for code in [301, 302, 303, 307, 308] {
+        let from = log.len()
+        println(shown("post ${code}", post("${base}/r/${code}", "text/plain", data).await))
+        hops(log, from)
+    }
+    // A `PUT` is kept after a `301`, and becomes a `GET` after a `303`; a
+    // `HEAD` stays a `HEAD`.
+    let put = |to: String| ClientRequest::new(Put, to)
+        .header("content-type", "text/plain")
+        .body(data)
+    sent("put 301", put("${base}/r/301"), log).await
+    sent("put 303", put("${base}/r/303"), log).await
+    sent("head 303", ClientRequest::new(Head, "${base}/r/303"), log).await
+    // A redirect changes the request for the hops after it, not the caller's:
+    // sent again, it is the same `PUT`, with its body and `content-type`.
+    let twice = put("${base}/r/303").header("x-kept", "yes")
+    sent("sent once", twice, log).await
+    sent("sent again", twice, log).await
+
+    // Every form of location, each resolved against the request's URL: an
+    // absolute URL, its scheme in either case; `//` and an authority; a path;
+    // a query; a relative path, merged up to the last `/`, its `.` and `..`
+    // segments removed; and a fragment, dropped.
+    for target in [
+        "/r/absolute",
+        "/r/capitals",
+        "/r/network",
+        "/r/path",
+        "/r/query",
+        "/r/dir/relative",
+        "/r/a/b/dots",
+        "/r/x/y/parent",
+        "/r/up",
+        "/r/dots-in-path",
+        "/r/fragment",
+    ] {
+        sent("location ${target}", ClientRequest::new(Get, "${base}${target}"), log).await
+    }
+
+    // The request's own `authorization`, `cookie` and `host`: kept on the
+    // same server, dropped on the way to B, another port, and not sent again
+    // on the way back to A. Other headers are kept.
+    let own = |to: String| {
+        ClientRequest::new(Get, to)
+            .header("Authorization", "Bearer t")
+            .header("Cookie", "sid=1")
+            .header("Host", "127.0.0.1:9")
+            .header("X-Kept", "yes")
+    }
+    sent("same server", own("${base}/r/absolute"), log).await
+    sent("to B", own("${base}/r/to-b"), log).await
+    sent("to B and back", own("${base}/r/to-b-and-back"), log).await
+
+    // Not followed: another `3xx`, a redirect without `location`, and any
+    // redirect under `max_redirects(0)`.
+    sent("300", ClientRequest::new(Get, "${base}/r/300"), log).await
+    sent("301 without location", ClientRequest::new(Get, "${base}/r/bare"), log).await
+    sent("max_redirects 0", ClientRequest::new(Get, "${base}/r/302").max_redirects(0), log).await
+
+    // `max_redirects`: 10 by default, so a chain of 10 is followed and one of
+    // 11 is refused; and a limit of 2.
+    counted("chain of 10", ClientRequest::new(Get, "${base}/chain/10"), log).await
+    counted("chain of 11", ClientRequest::new(Get, "${base}/chain/11"), log).await
+    let two = |to: String| ClientRequest::new(Get, to).max_redirects(2)
+    counted("chain of 2 under 2", two("${base}/chain/2"), log).await
+    counted("chain of 3 under 2", two("${base}/chain/3"), log).await
+
+    // A redirect's body is not read: this one's never ends, and a client
+    // that read it would wait for its deadline. Its connection is closed.
+    sent("unread body", ClientRequest::new(Get, "${base}/r/unread").timeout_ms(5000), log).await
+    let waited = Instant::now()
+    while closed.len() == 0 && waited.elapsed().as_millis() < BOUND_MS {
+        sleep(Duration::from_millis(10)).await
+    }
+    println("unread body: its connection closed by the client ${closed.get(0).unwrap_or(false)}")
+
+    // Locations the client refuses: an `https` one with `Tls`, before it
+    // connects anywhere, and another scheme, or one a URL cannot hold, with
+    // `BadResponse`. Each server read the first request only.
+    for target in ["/r/https", "/r/ftp", "/r/data", "/r/space", "/r/userinfo", "/r/no-host"] {
+        sent("refused ${target}", ClientRequest::new(Get, "${base}${target}"), log).await
+    }
+
+    // One deadline over every hop: each hop of this chain waits 100 ms, so
+    // five pass a 300 ms deadline, though no one hop does. Last, since the
+    // servers may still read a request after the client has given up.
+    let started = Instant::now()
+    let slow = ClientRequest::new(Get, "${base}/slow/5").timeout_ms(DEADLINE_MS).send().await
+    let ms = started.elapsed().as_millis()
+    let bounded = ms >= DEADLINE_MS && ms <= BOUND_MS
+    println("${shown("one deadline", slow)} bounded ${bounded}")
+    exit(0)
+}
