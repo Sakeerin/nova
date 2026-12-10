@@ -110,6 +110,15 @@ amendment).
   would be invisible to every one of those tables and to the collector, so
   neither can safely touch Nova state; only a same-thread poll, consulted
   from `run_to_completion`'s own loop, can.
+  **Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+  0067):** the poller thread stays declined, for this reason. 6.5a's
+  lookup thread (`crates/nova-runtime/src/resolve.rs`) is not one: it
+  touches none of these tables nor the collector's roots, and wakes
+  nothing. A connect waiting for its answer parks on a bare deadline, 1 ms
+  doubling to 16 ms, through `task.rs`'s `stage_deadline_park`, beside
+  `stage_io_park`, so no descriptor joins the poller's set and its one
+  `#[cfg]` seam does not change; and a connect parks on write readiness
+  with its deadline, where it had none.
 - **IOCP / completion-based file I/O.** Declined for a different reason than
   the thread-based alternatives above, not the same one: this is the only
   route that would make `std/fs` itself genuinely suspend (regular files are

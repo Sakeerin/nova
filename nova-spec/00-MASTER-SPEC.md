@@ -1017,6 +1017,17 @@ the text. Its answers equal the `regex` crate's on a fixed-seed corpus,
 natively and under Node, and the name `regex` is std's, as `dom` and
 `ui` are.
 
+**Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+0067):** the plan's P9 has its client, over plain HTTP, and handlers
+that await
+(`docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md`):
+`get`, `post` and `ClientRequest` in `std/http`, native only, returning
+the server's own `Response`, with redirects, one deadline and size
+limits, and a handler that is an `async fn`, `fn(Request) -> Future<Response>`,
+which the server awaits under the request's deadline. A host name is
+looked up on a thread of the runtime's that touches no Nova object.
+HTTPS waits for 6.5b, with its own spec, by the user's H1.
+
 ---
 
 ## 4. Files in This Spec Bundle

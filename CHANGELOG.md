@@ -92,6 +92,25 @@ changes yet.
   name `regex` is std's: a project module that an `import` reaches, a
   dependency and a package of that name are refused, as for `ui`
   (6.4, ADR 0066).
+- **The HTTP client, over plain HTTP,** in `std/http`: `get(url)`,
+  `post(url, content_type, body)` and `ClientRequest`, built by
+  `ClientRequest::new(method, url)` and changed by `header`, `body`,
+  `timeout_ms`, `max_body_bytes` and `max_redirects`, then sent with
+  `send()`, each giving `Result<Response, HttpError>` with the server's
+  own `Response`, and `Response::json_body()`. A response of any status
+  is `Ok`. It reads bodies framed by `content-length`, as chunks or to the
+  connection's close; follows `301`, `302`, `303`, `307` and `308`, at
+  most 10 by default, without the request's own `authorization`, `cookie`
+  and `host` once a redirect leads to another host or port; gives up at
+  one deadline over the whole request, 30 seconds by default; and refuses
+  a head over 64 KiB or 100 headers, and a body over 10 MiB by default.
+  It sends `user-agent: nova` and `connection: close`, one connection a
+  request. An `https` URL is refused, with the new kind `Tls`: HTTPS comes
+  with 6.5b. Native only, as the server is (6.5a, ADR 0067).
+- **`std/net`'s `connect` looks a host name up without stopping other
+  tasks,** on a thread of the runtime's that touches no Nova object, and
+  tries each address the name gives, in turn; the client's connect does
+  the same, within its deadline (6.5a, ADR 0067).
 
 ### Changed
 
@@ -113,6 +132,23 @@ changes yet.
   and has an item of that name stops building, while one that imports
   only the names it uses does not; and `regex` joins `dom` and `ui`
   among the imported modules whose names are std's (6.4, ADR 0066).
+- **A handler is now `fn(Request) -> Future<Response>`,** and
+  `Server::dispatch` is `async`, so a handler can await, the client
+  among what it awaits, under the request's 10-second deadline, which
+  now covers every await of the handler. A handler written as
+  `fn(Request) -> Response` stops compiling. Write it as an `async fn`
+  that takes a `Request` and returns a `Response`, and pass its name, as
+  in `.get("/", home)`; where it needs values from around it, pass a
+  closure that calls one, as in `|req: Request| page(store, req)`. A
+  closure that returns a `Response` itself, such as `|_|
+  Response::text(200, "hi")`, is now E0010. `dispatch` is awaited:
+  `app.dispatch(req).await` (6.5a, ADR 0067).
+- **`HttpErrorKind` gains seven kinds** after `Transport`, for the
+  client: `InvalidUrl`, `Resolve`, `Connect`, `Timeout`, `Tls`,
+  `TooManyRedirects` and `BadResponse`; a `match` on it that names every
+  kind needs the seven arms, or `_` (6.5a, ADR 0067).
+- **`std/net`'s `connect` reports a host name it cannot look up as
+  `NotFound`,** where it was `Other` (6.5a, ADR 0067).
 
 ### Fixed
 

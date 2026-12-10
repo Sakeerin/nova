@@ -387,6 +387,14 @@ The repository 4.7 starts from (spec §2, read at `9ad78cd`) has:
   `fn(Request) -> Response`, since §6's `Handler`, an alias of
   `async fn(Request) -> Response`, still does not parse (P0001), and the
   routes return `Server`, not `Self`.
+  **Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+  0067):** from 6.5a a handler is `fn(Request) -> Future<Response>`, an
+  `async fn` or a closure that calls one, which the server awaits under
+  the request's deadline. The blog's five functions its routes call,
+  `home`, `post_page`, `login_page`, `checked` and `for_admin`, are
+  `async fn`s with their bodies unchanged, its fallback and `nowhere`
+  call two small ones, and its saves still spawn their writes, by the
+  user's H12: only the handler's form changed.
 - **`get` takes a pattern, as every route does, and ignores the query**
   (§12, decision 1); `req.params.get("id")` returns an `Option<String>`.
   `use_middleware`, the `Handler` and `Middleware` aliases, and the client
@@ -467,6 +475,10 @@ The repository 4.7 starts from (spec §2, read at `9ad78cd`) has:
 ## What is left out
 
 - Handlers that await, and async file access from a handler.
+  **Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+  0067):** handlers that await are built in 6.5a; async file access from
+  a handler is not, `ui::ssr`'s `Dist::file` still reading through
+  `std/fs`'s builtins.
 - Nested module directories.
 - A development mode for SSR in `nova dev`, which goes to the backlog.
 - `Secure` cookies by default, HTTPS, and a limit on login attempts; the
