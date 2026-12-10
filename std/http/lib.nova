@@ -14,11 +14,12 @@
 //! `read_request`, `write_response` and `parse_request_head` are the
 //! parts underneath, for serving a `std/net` `TcpStream` yourself.
 //!
-//! The client sends a request and returns the server's `Response`: `get`
-//! and `post` send the common ones, and a `ClientRequest` any other, with
-//! headers of its own, a deadline and a limit on the body. A response of any
-//! status is `Ok`; an `HttpError` says why no response came that the client
-//! could read. It speaks plain HTTP only: an `https` URL is refused. Every
+//! The client sends a request and returns the server's `Response`, after
+//! following any redirects: `get` and `post` send the common ones, and a
+//! `ClientRequest` any other, with headers of its own, a deadline and limits
+//! on the body and on the redirects followed. A response of any status is
+//! `Ok`; an `HttpError` says why no response came that the client could
+//! read. It speaks plain HTTP only: an `https` URL is refused. Every
 //! module sees these names without an import, and a module's own definition
 //! of one of them shadows the one here.
 //!
@@ -255,14 +256,13 @@ pub type HttpErrorKind =
     /// The request's deadline passed before its response had arrived whole.
     | Timeout
     /// TLS failed. The client does not support `https` yet, and refuses an
-    /// `https` URL with this kind.
+    /// `https` URL, or a redirect to one, with this kind.
     | Tls
-    /// More redirects came than the request's `max_redirects` allows. The
-    /// client does not follow redirects yet, so it does not return this kind.
+    /// More redirects came than the request's `max_redirects` allows.
     | TooManyRedirects
     /// A response the client cannot read: a malformed head, a
-    /// `101 Switching Protocols`, a bad `content-length` or a malformed
-    /// chunked body.
+    /// `101 Switching Protocols`, a bad `content-length`, a malformed
+    /// chunked body, or a redirect whose `location` it cannot follow.
     | BadResponse
 
 /// The error `read_request`, `parse_request_head` and the client return.
@@ -275,9 +275,9 @@ pub record HttpError {
     /// client's say what failed: `invalid URL: ` and what is wrong with it,
     /// the runtime's `cannot look up <host>: ` and why, `cannot connect to
     /// <host>:<port>: ` and why, `the request took longer than <ms> ms`,
-    /// `https is not supported yet`, or what the response got wrong, such as
-    /// `malformed chunked body`. None holds more of the URL than its host
-    /// and port.
+    /// `https is not supported yet`, `more than <n> redirects`, or what the
+    /// response got wrong, such as `malformed chunked body`. None holds more
+    /// of the URL than its host and port.
     pub message: String,
 }
 
@@ -825,9 +825,9 @@ fn method_from(token: String) -> Method {
 /// it too: `Server` keeps the connection open after a response, so without it
 /// a client cannot tell where the body ends.
 ///
-/// The client returns one for each response it reads, as
-/// `ClientRequest::send` says: its header names lower-cased, a repeated
-/// header's values joined, `connection`, `keep-alive` and
+/// The client returns one for the response it reads, the last of any
+/// redirects, as `ClientRequest::send` says: its header names lower-cased, a
+/// repeated header's values joined, `connection`, `keep-alive` and
 /// `transfer-encoding` removed and `content-length` set to its body's
 /// length, except in the answer to a `HEAD` and in a `304`, where it is kept
 /// as sent, so that a handler can return it as it is; its `cookies` are
@@ -2338,8 +2338,13 @@ fn holds(names: Vec<String>, name: String) -> Bool {
 // costs a parse of up to 65,536 bytes per byte: bounded by the head's wall
 // and the deadline, not engineered around.
 //
-// **Redirects are not followed yet:** a `3xx` comes back as any other
-// response does, whatever `max_redirects` says.
+// **Redirects** (spec §3.3.5): a `301`, `302`, `303`, `307` or `308` with a
+// `location` is followed, up to the request's `max_redirects`, each hop on a
+// connection of its own under the one deadline. The redirect's body is not
+// read: its head decides, and its connection is closed. The location is
+// resolved against the URL that answered as RFC 3986 §5.2 resolves a
+// reference, and then read by `url_of`, as the request's own URL was, so a
+// location is held to the same rules.
 
 // The defaults of `ClientRequest::new` (H8): a deadline of 30 seconds, a
 // body of 10 MiB, 10 redirects.
@@ -2358,11 +2363,12 @@ const CLIENT_READ_BYTES: Int = 65536
 
 const CLIENT_SIZE_LINE_BYTES: Int = 4096
 
-/// Sends a `GET` request to `url` and returns the response.
+/// Sends a `GET` request to `url` and returns the response, after any
+/// redirects.
 ///
 /// It is `ClientRequest::new(Get, url).send()`, which says what is sent, how
-/// the response is read and what each error means. A response of any status
-/// is `Ok`, a `404` or a `500` among them.
+/// the response is read, which redirects are followed and what each error
+/// means. A response of any status is `Ok`, a `404` or a `500` among them.
 ///
 /// A request to a server this example starts on the loopback address:
 ///
@@ -2390,11 +2396,13 @@ pub async fn get(url: String) -> Result<Response, HttpError> {
 }
 
 /// Sends a `POST` request to `url` carrying `body`, sent as `content_type`,
-/// and returns the response.
+/// and returns the response, after any redirects.
 ///
 /// It is `ClientRequest::new(Post, url).header("content-type",
 /// content_type).body(body).send()`, which says what is sent, how the
-/// response is read and what each error means.
+/// response is read, which redirects are followed and what each error means:
+/// after a `301`, `302` or `303`, the request goes on as a `GET` without the
+/// body.
 ///
 /// A form sent to a server this example starts on the loopback address:
 ///
@@ -2462,7 +2470,7 @@ impl ClientRequest {
     ///
     /// The defaults: the response must arrive within 30,000 milliseconds of
     /// `send`'s start, its body may be up to 10,485,760 bytes (10 MiB), and
-    /// the limit on redirects is 10. Nothing is checked until `send`.
+    /// at most 10 redirects are followed. Nothing is checked until `send`.
     ///
     /// A request with a header of its own and a deadline, to a server this
     /// example starts on the loopback address:
@@ -2592,11 +2600,12 @@ impl ClientRequest {
         r
     }
 
-    /// Returns a copy of this request whose limit on redirects is `n`, a
-    /// negative `n` taken as 0.
+    /// Returns a copy of this request that follows at most `n` redirects.
     ///
-    /// The client does not follow redirects yet: a redirect, such as a `303
-    /// See Other`, is returned as any other response is, whatever the limit.
+    /// Once `n` redirects have been followed, a further one makes `send`
+    /// return a `TooManyRedirects` error. With `n` 0, no redirect is
+    /// followed: a redirect, such as a `303 See Other`, is returned as any
+    /// other response is. A negative `n` is taken as 0.
     pub fn max_redirects(self, n: Int) -> ClientRequest {
         let mut r = copied(self)
         r.redirect_limit = if n < 0 { 0 } else { n }
@@ -2604,7 +2613,7 @@ impl ClientRequest {
     }
 
     // Spawned and joined (spec §3.3.6): see this section's header.
-    /// Sends the request and returns the response.
+    /// Sends the request and returns the response, after any redirects.
     ///
     /// An `async fn`: the request is sent from a task of its own, which this
     /// call waits for, and other tasks run meanwhile. Abandoning the call,
@@ -2623,18 +2632,29 @@ impl ClientRequest {
     /// the next, then the body. A host name is looked up on a thread of the
     /// runtime's, and each address it gives is tried in turn.
     ///
+    /// A redirect, a `301`, `302`, `303`, `307` or `308` with a `location`, is
+    /// followed, up to `max_redirects` of them: its body is not read, and the
+    /// request goes again, on a new connection and within the same deadline,
+    /// to the location, resolved against the URL that sent it. After a `303`,
+    /// and after a `301` or `302` answering a `POST`, it goes as a `GET` (a
+    /// `HEAD` stays a `HEAD`) without its body, `content-type` and
+    /// `content-length`; otherwise with its method and body. Once a redirect
+    /// has led to another host or port, the request's own `authorization`,
+    /// `cookie` and `host` headers are not sent again. The response returned
+    /// is the last one, and which URL sent it is not recorded.
+    ///
     /// A response of any status is `Ok`, a `404` or a `500` among them, and
-    /// a redirect too. Its headers' names are lower-cased, each value
-    /// without the spaces and tabs around it; a name sent more than once has
-    /// its values joined with `", "` in the order they came, except
-    /// `set-cookie`, of which the last is kept; `connection`, `keep-alive`
-    /// and `transfer-encoding` are removed, and `content-length` is set to
-    /// the body's length, except in the answer to a `HEAD` and in a `304`,
-    /// where it is kept as sent. Its `body` is read by `content-length`, as
-    /// chunks, or to the connection's close, and is empty in the answer to a
-    /// `HEAD`, a `204` and a `304`. Its `cookies` are empty: the
-    /// `set-cookie` header is not parsed. Interim responses, such as `100
-    /// Continue`, are skipped.
+    /// a redirect that is not followed too. Its headers' names are
+    /// lower-cased, each value without the spaces and tabs around it; a name
+    /// sent more than once has its values joined with `", "` in the order
+    /// they came, except `set-cookie`, of which the last is kept;
+    /// `connection`, `keep-alive` and `transfer-encoding` are removed, and
+    /// `content-length` is set to the body's length, except in the answer to
+    /// a `HEAD` and in a `304`, where it is kept as sent. Its `body` is read
+    /// by `content-length`, as chunks, or to the connection's close, and is
+    /// empty in the answer to a `HEAD`, a `204` and a `304`. Its `cookies`
+    /// are empty: the `set-cookie` header is not parsed. Interim responses,
+    /// such as `100 Continue`, are skipped.
     ///
     /// Returns an `HttpError`, before anything is sent, of kind `Timeout`
     /// for a deadline below 1, `BadRequestLine` for a method that is not an
@@ -2645,8 +2665,11 @@ impl ClientRequest {
     /// if a write or a read fails or the connection closes before the
     /// response is whole, `HeadTooLarge` or `TooManyHeaders` for a head over
     /// 65,536 bytes or 100 headers, `InvalidUtf8` for a header value that is
-    /// not UTF-8, `BodyTooLarge` for a body over `max_body_bytes`, and
-    /// `BadResponse` for a response it cannot read.
+    /// not UTF-8, `BodyTooLarge` for a body over `max_body_bytes`,
+    /// `TooManyRedirects` for a redirect past `max_redirects`, `Tls` for a
+    /// redirect to an `https` URL, and `BadResponse` for a response it cannot
+    /// read, a redirect to a location in another scheme or that a URL cannot
+    /// hold among them.
     ///
     /// A request to a server this example starts on the loopback address,
     /// and one the client refuses:
@@ -2704,9 +2727,9 @@ record ClientUrl { scheme: String, host: String, port: Int, target: String }
 record Incoming { conn: TcpStream, buf: Bytes, at: Int, ms: Int, started: Instant }
 
 // One request and its response, in the task `send` spawns (spec §3.3.2):
-// the deadline and the request checked, the URL read, the connection made
-// with what is left of the deadline, the exchange, and the connection
-// closed, whatever the exchange's result.
+// the deadline and the request checked, the URL read, then a hop for the
+// request and one for each redirect followed (spec §3.3.5), every hop under
+// the one deadline, from `started`.
 async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
     let started = Instant::now()
     if r.deadline_ms < 1 { return Err(too_late(r.deadline_ms)) }
@@ -2727,13 +2750,44 @@ async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
         }
         i = i + 1
     }
-    let u = match url_of(r.url) {
+    let mut u = match url_of(r.url) {
         Ok(u) => u
         Err(e) => return Err(e)
     }
-    if u.scheme == "https" {
-        return Err(HttpError { kind: Tls, message: "https is not supported yet" })
+    if u.scheme == "https" { return Err(no_tls()) }
+    // A copy of its own, which a redirect changes for the hops after it:
+    // `r` is the caller's, and a record is shared on assignment.
+    let mut hop = copied(r)
+    let mut followed = 0
+    while true {
+        let resp = match hop_to(hop, u, started).await {
+            Ok(resp) => resp
+            Err(e) => return Err(e)
+        }
+        let location = match resp.headers.get("location") {
+            Some(at) => at
+            None => return Ok(resp)
+        }
+        if hop.redirect_limit == 0 || !is_redirect(resp.status) { return Ok(resp) }
+        if followed == hop.redirect_limit {
+            let message = "more than ${hop.redirect_limit} redirects"
+            return Err(HttpError { kind: TooManyRedirects, message: message })
+        }
+        let next = match redirect_url(u, location) {
+            Ok(next) => next
+            Err(e) => return Err(e)
+        }
+        hop = redirected(hop, resp.status, u, next)
+        u = next
+        followed = followed + 1
     }
+    Err(too_late(r.deadline_ms))
+}
+
+// One hop: a connection to `u` made with what is left of the deadline, the
+// request written and its response read, and the connection closed, whatever
+// the result.
+async fn hop_to(r: ClientRequest, u: ClientUrl, started: Instant) -> Result<Response, HttpError> {
     let left = r.deadline_ms - started.elapsed().as_millis()
     if left < 1 { return Err(too_late(r.deadline_ms)) }
     let addr = "${bracketed(u.host)}:${u.port}"
@@ -2761,7 +2815,8 @@ async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
     result
 }
 
-// The request written on `c`'s connection, and its response read.
+// The request written on `c`'s connection, and its response read: a
+// redirect's without its body when the request follows redirects.
 async fn exchanged(r: ClientRequest, u: ClientUrl, c: Incoming) -> Result<Response, HttpError> {
     let left = c.ms - c.started.elapsed().as_millis()
     if left < 1 { return Err(too_late(c.ms)) }
@@ -2775,7 +2830,7 @@ async fn exchanged(r: ClientRequest, u: ClientUrl, c: Incoming) -> Result<Respon
         Err(_) => return Err(too_late(c.ms))
     }
     let head_only = method_name(r.method) == "HEAD"
-    response_of(c, head_only, r.body_limit).await
+    response_of(c, head_only, r.body_limit, r.redirect_limit > 0).await
 }
 
 // The request as it goes on the wire (spec §3.2): the request line, `host`,
@@ -2837,8 +2892,15 @@ async fn written(conn: TcpStream, wire: Bytes) -> Result<Int, IoError> {
 
 // The response on `c` (spec §3.3.3, §3.3.4): heads read until a final one,
 // an interim `1xx` skipped and a `101` refused; its headers, joined; its
-// body by its framing, none for a `HEAD` (`head_only`), a `204` or a `304`.
-async fn response_of(mut c: Incoming, head_only: Bool, limit: Int) -> Result<Response, HttpError> {
+// body by its framing, none for a `HEAD` (`head_only`), a `204` or a `304`,
+// and none for a redirect with a `location` when `follows` (spec §3.3.5),
+// since the client follows it or refuses it without reading it.
+async fn response_of(
+    mut c: Incoming,
+    head_only: Bool,
+    limit: Int,
+    follows: Bool,
+) -> Result<Response, HttpError> {
     let mut t: [Int] = []
     while t.len() == 0 {
         let window = head_window(c.buf, CLIENT_HEAD_BYTES)
@@ -2902,7 +2964,8 @@ async fn response_of(mut c: Incoming, head_only: Bool, limit: Int) -> Result<Res
     }
     c.at = t[3 + 4 * n]
     let mut body = bytes_from_string("")
-    if !head_only && status != 204 && status != 304 {
+    let unread = follows && is_redirect(status) && headers.get("location").is_some()
+    if !head_only && status != 204 && status != 304 && !unread {
         match framed_body(c, headers, lengths, limit).await {
             Ok(b) => body = b
             Err(e) => return Err(e)
@@ -3283,11 +3346,150 @@ fn is_address6_char(code: Int) -> Bool { hex_value(code) >= 0 || code == 58 || c
 // return, a line feed or a NUL.
 fn is_field_char(code: Int) -> Bool { code != 0 && code != 10 && code != 13 }
 
+// Whether a response of `status` is a redirect, which the client follows
+// when it has a `location` (spec §3.3.5).
+fn is_redirect(status: Int) -> Bool {
+    status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+}
+
+// The URL a redirect's `location` names, resolved against `from`, the URL
+// that answered, as RFC 3986 §5.2 resolves a reference (spec §3.3.5): an
+// absolute URL as it is; `//` and an authority in `from`'s scheme; a path on
+// `from`'s authority; a query on `from`'s path; nothing, `from` itself; and
+// anything else a relative path, merged with `from`'s path up to its last
+// `/`. The fragment is dropped, and the path's `.` and `..` segments removed
+// (RFC 3986 §5.2.4). A location in another scheme, or one `url_of` refuses,
+// is `BadResponse`; an `https` one is `Tls`, as an `https` URL is.
+fn redirect_url(from: ClientUrl, location: String) -> Result<ClientUrl, HttpError> {
+    let mut reference = location
+    match reference.index_of("#") {
+        Some(at) => reference = reference.slice(0, at)
+        None => {}
+    }
+    let origin = "${from.scheme}://${bracketed(from.host)}:${from.port}"
+    let path = path_part(from.target)
+    let url = if has_scheme(reference) {
+        reference
+    } else if reference.starts_with("//") {
+        "${from.scheme}:${reference}"
+    } else if reference.starts_with("/") {
+        "${origin}${reference}"
+    } else if reference.starts_with("?") {
+        "${origin}${path}${reference}"
+    } else if reference == "" {
+        "${origin}${from.target}"
+    } else {
+        "${origin}${directory_of(path)}${reference}"
+    }
+    let u = match url_of(url) {
+        Ok(u) => u
+        Err(_) => return Err(bad_response("a redirect's location cannot be followed"))
+    }
+    if u.scheme == "https" { return Err(no_tls()) }
+    let target = without_dot_segments(u.target)
+    Ok(ClientUrl { scheme: u.scheme, host: u.host, port: u.port, target: target })
+}
+
+// Whether `reference` starts with a scheme and a `:`, as RFC 3986 §3.1 writes
+// one: a letter, then letters, digits, `+`, `-` and `.`.
+fn has_scheme(reference: String) -> Bool {
+    let mut i = 0
+    while i < reference.byte_len() {
+        let b = reference.byte_at(i)
+        if b == 58 { return i > 0 }
+        let letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        let other = (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46
+        if !letter && (i == 0 || !other) { return false }
+        i = i + 1
+    }
+    false
+}
+
+// A target's path, without its query.
+fn path_part(target: String) -> String {
+    match target.index_of("?") {
+        Some(at) => target.slice(0, at)
+        None => target
+    }
+}
+
+// `path` up to and including its last `/`.
+fn directory_of(path: String) -> String {
+    let mut end = path.byte_len()
+    while end > 0 && path.byte_at(end - 1) != 47 { end = end - 1 }
+    path.byte_slice(0, end)
+}
+
+// `target` with its path's `.` and `..` segments removed, as RFC 3986 §5.2.4
+// removes them, a `..` at the root staying there; its query as written.
+fn without_dot_segments(target: String) -> String {
+    let path = path_part(target)
+    let query = target.slice(path.len(), target.len())
+    let pieces = path.split("/")
+    let mut kept: Vec<String> = Vec::new()
+    let mut i = 1
+    while i < pieces.len() {
+        let piece = pieces[i]
+        if piece == "." || piece == ".." {
+            if piece == ".." && kept.len() > 0 { let _ = kept.pop() }
+            // A path ending in a dot segment names a directory.
+            if i == pieces.len() - 1 { kept.push("") }
+        } else {
+            kept.push(piece)
+        }
+        i = i + 1
+    }
+    "/${"/".join(kept.to_array())}${query}"
+}
+
+// The request for the hop after a redirect of `status` from `from` to `to`
+// (spec §3.3.5): after a `303`, and after a `301` or `302` answering a
+// `POST`, a `GET`, or a `HEAD` for a `HEAD`, without the body, `content-type`
+// and `content-length`; otherwise the method and the body kept. To another
+// scheme, host or port, the request's own `authorization`, `cookie` and
+// `host` are dropped, so they are not sent on any later hop either.
+fn redirected(r: ClientRequest, status: Int, from: ClientUrl, to: ClientUrl) -> ClientRequest {
+    let verb = method_name(r.method)
+    let mut next = copied(r)
+    if status == 303 || ((status == 301 || status == 302) && verb == "POST") {
+        next.method = if verb == "HEAD" { Head } else { Get }
+        next.content = bytes_from_string("")
+        next.fields = fields_without(next.fields, ["content-type", "content-length"])
+    }
+    if to.scheme != from.scheme || to.host != from.host || to.port != from.port {
+        next.fields = fields_without(next.fields, ["authorization", "cookie", "host"])
+    }
+    next
+}
+
+// `fields` without the headers `names`, in a map of its own: a `Map` is
+// shared on assignment, and the caller's request keeps its own.
+fn fields_without(fields: Map<String, String>, names: [String]) -> Map<String, String> {
+    let mut kept: Map<String, String> = Map::new()
+    let all = fields.keys()
+    let mut i = 0
+    while i < all.len() {
+        let name = all[i]
+        let mut dropped = false
+        for gone in names { if gone == name { dropped = true } }
+        if !dropped {
+            match fields.get(name) {
+                Some(v) => { let _ = kept.insert(name, v) }
+                None => {}
+            }
+        }
+        i = i + 1
+    }
+    kept
+}
+
 fn bad_url(what: String) -> HttpError {
     HttpError { kind: InvalidUrl, message: "invalid URL: ${what}" }
 }
 
 fn bad_response(what: String) -> HttpError { HttpError { kind: BadResponse, message: what } }
+
+fn no_tls() -> HttpError { HttpError { kind: Tls, message: "https is not supported yet" } }
 
 fn too_late(ms: Int) -> HttpError {
     HttpError { kind: Timeout, message: "the request took longer than ${ms} ms" }

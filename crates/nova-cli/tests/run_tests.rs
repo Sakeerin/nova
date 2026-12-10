@@ -10212,6 +10212,18 @@ fn http_client_timeouts_runs() {
     golden_three_ways("http_client_timeouts", true);
 }
 
+/// `std/http`'s client following redirects (6.5a spec §3.3.5): the five
+/// statuses and the method rule, every form of location, the request's own
+/// `authorization`, `cookie` and `host` dropped on the way to another port,
+/// the statuses not followed, `max_redirects` and chains of 10 and 11, a
+/// redirect's body left unread, the locations refused and one deadline over
+/// every hop, from two raw servers in the program; under `nova run`, `nova
+/// build` and GC stress.
+#[test]
+fn http_client_redirects_runs() {
+    golden_three_ways("http_client_redirects", true);
+}
+
 /// `std/http`'s client reading large bodies (6.5a spec §3.3.4, §6 item 4):
 /// the same body with `content-length`, chunked in 4 KiB chunks and to the
 /// close, each read whole within a bound that a client joining its pieces

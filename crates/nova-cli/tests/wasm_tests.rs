@@ -3081,6 +3081,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("http_client_api", "std/http, std/net, std/process"),
     ("http_client_framing", "std/http, std/net, std/process"),
     ("http_client_large", "std/http, std/net, std/process"),
+    ("http_client_redirects", "std/http, std/net, std/process"),
     ("http_client_timeouts", "std/http, std/net, std/process"),
     ("http_keepalive", "std/http, std/net"),
     ("http_limits", "std/http"),

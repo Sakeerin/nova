@@ -1,0 +1,100 @@
+post 301: 200 echoed by A
+  A POST /r/301 content-type=text/plain content-length=4 body=[data]
+  A GET /echo
+post 302: 200 echoed by A
+  A POST /r/302 content-type=text/plain content-length=4 body=[data]
+  A GET /echo
+post 303: 200 echoed by A
+  A POST /r/303 content-type=text/plain content-length=4 body=[data]
+  A GET /echo
+post 307: 200 echoed by A
+  A POST /r/307 content-type=text/plain content-length=4 body=[data]
+  A POST /echo content-type=text/plain content-length=4 body=[data]
+post 308: 200 echoed by A
+  A POST /r/308 content-type=text/plain content-length=4 body=[data]
+  A POST /echo content-type=text/plain content-length=4 body=[data]
+put 301: 200 echoed by A
+  A PUT /r/301 content-type=text/plain content-length=4 body=[data]
+  A PUT /echo content-type=text/plain content-length=4 body=[data]
+put 303: 200 echoed by A
+  A PUT /r/303 content-type=text/plain content-length=4 body=[data]
+  A GET /echo
+head 303: 200 (empty)
+  A HEAD /r/303
+  A HEAD /echo
+sent once: 200 echoed by A
+  A PUT /r/303 x-kept=yes content-type=text/plain content-length=4 body=[data]
+  A GET /echo x-kept=yes
+sent again: 200 echoed by A
+  A PUT /r/303 x-kept=yes content-type=text/plain content-length=4 body=[data]
+  A GET /echo x-kept=yes
+location /r/absolute: 200 echoed by A
+  A GET /r/absolute
+  A GET /echo?absolute
+location /r/capitals: 200 echoed by A
+  A GET /r/capitals
+  A GET /echo?capitals
+location /r/network: 200 echoed by A
+  A GET /r/network
+  A GET /echo?network
+location /r/path: 200 echoed by A
+  A GET /r/path
+  A GET /echo?path
+location /r/query: 200 echoed by A
+  A GET /r/query
+  A GET /r/query?q=1
+location /r/dir/relative: 200 echoed by A
+  A GET /r/dir/relative
+  A GET /r/dir/next?x=1
+location /r/a/b/dots: 200 echoed by A
+  A GET /r/a/b/dots
+  A GET /r/a/c/e
+location /r/x/y/parent: 200 echoed by A
+  A GET /r/x/y/parent
+  A GET /r/x/
+location /r/up: 200 echoed by A
+  A GET /r/up
+  A GET /top
+location /r/dots-in-path: 200 echoed by A
+  A GET /r/dots-in-path
+  A GET /a/echo
+location /r/fragment: 200 echoed by A
+  A GET /r/fragment
+  A GET /echo?fragment
+same server: 200 echoed by A
+  A GET /r/absolute host=127.0.0.1:9 authorization=Bearer t cookie=sid=1 x-kept=yes
+  A GET /echo?absolute host=127.0.0.1:9 authorization=Bearer t cookie=sid=1 x-kept=yes
+to B: 200 echoed by B
+  A GET /r/to-b host=127.0.0.1:9 authorization=Bearer t cookie=sid=1 x-kept=yes
+  B GET /echo x-kept=yes
+to B and back: 200 echoed by A
+  A GET /r/to-b-and-back host=127.0.0.1:9 authorization=Bearer t cookie=sid=1 x-kept=yes
+  B GET /r/back-to-a x-kept=yes
+  A GET /echo?back x-kept=yes
+300: 300 multiple location /echo
+  A GET /r/300
+301 without location: 301 bare
+  A GET /r/bare
+max_redirects 0: 302 (empty) location /echo
+  A GET /r/302
+chain of 10: 200 echoed by A (11 requests)
+chain of 11: TooManyRedirects more than 10 redirects (11 requests)
+chain of 2 under 2: 200 echoed by A (3 requests)
+chain of 3 under 2: TooManyRedirects more than 2 redirects (3 requests)
+unread body: 200 echoed by A
+  A GET /r/unread
+  A GET /echo?unread
+unread body: its connection closed by the client true
+refused /r/https: Tls https is not supported yet
+  A GET /r/https
+refused /r/ftp: BadResponse a redirect's location cannot be followed
+  A GET /r/ftp
+refused /r/data: BadResponse a redirect's location cannot be followed
+  A GET /r/data
+refused /r/space: BadResponse a redirect's location cannot be followed
+  A GET /r/space
+refused /r/userinfo: BadResponse a redirect's location cannot be followed
+  A GET /r/userinfo
+refused /r/no-host: BadResponse a redirect's location cannot be followed
+  A GET /r/no-host
+one deadline: Timeout the request took longer than 300 ms bounded true
