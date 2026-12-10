@@ -9943,34 +9943,66 @@ fn a_synchronous_handler_is_e0010() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The program [`http_handler_deadline`] runs: a server whose handler
-/// sleeps 12 seconds, past the request's 10-second deadline, and a client
-/// of the server's that sends one request, reads until the connection
-/// closes, and then waits until 14 seconds after it sent, so a handler that
-/// were resumed would have printed `resumed` by then.
-const HTTP_HANDLER_DEADLINE: &str = r#"// A handler that awaits past the request's one deadline (6.5a §3.1, H9).
+/// The program [`http_handler_deadline`] runs: a server with two routes
+/// whose handlers await past the request's 10-second deadline, `/slow`
+/// sleeping 12 seconds and `/relay` sending a request whose own deadline is
+/// 11 seconds, with `ClientRequest`, to an upstream in the program that
+/// accepts it and never answers. Two clients of the server's each send one
+/// request and read until the connection closes; the upstream records when
+/// the connection to it closes. The program prints what each saw, in that
+/// order, once each has seen it, and then waits until 14 seconds after it
+/// started, so a handler that were resumed would have printed `resumed` by
+/// then.
+const HTTP_HANDLER_DEADLINE: &str = r#"// Handlers that await past the request's one deadline (6.5a §3.1, H9; §3.3.6).
 async fn slow(req: Request) -> Response {
     sleep(Duration::from_millis(12000)).await
     println("resumed")
     Response::text(200, "too late")
 }
 
-async fn main() {
-    let l = match bind("127.0.0.1:0") {
-        Ok(l) => l
-        Err(e) => panic("bind: ${e.message}")
+// Awaits the client, whose own deadline is past the server's.
+async fn relay(upstream: String, req: Request) -> Response {
+    let r = ClientRequest::new(Get, upstream).timeout_ms(11000).send().await
+    println("resumed")
+    match r {
+        Ok(_) => Response::text(200, "answered")
+        Err(e) => Response::text(502, e.message)
     }
-    let port = match l.local_port() {
-        Ok(p) => p
-        Err(e) => panic("local_port: ${e.message}")
+}
+
+// One connection, read and never answered; when it closes, the milliseconds
+// since `started` pushed onto `closed`.
+async fn upstream(l: TcpListener, started: Instant, mut closed: Vec<Int>) {
+    let conn = match l.accept().await {
+        Ok(c) => c
+        Err(e) => panic("accept: ${e.message}")
     }
-    let _ = spawn(Server::new().get("/slow", slow).listen_on(l))
+    let mut open = true
+    while open && started.elapsed().as_millis() < 60000 {
+        match conn.read_timeout(4096, 60000).await {
+            Ok(chunk) => { if chunk.len() == 0 { open = false } }
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => open = false
+                }
+            }
+        }
+    }
+    if !open { closed.push(started.elapsed().as_millis()) }
+    let _ = conn.close().await
+}
+
+// One request for `path` to the server on `port`, read until the connection
+// closes: the bytes that came, and the milliseconds since `started` at which
+// it closed.
+async fn asked(port: Int, path: String, started: Instant) -> [Int] {
     let s = match connect("127.0.0.1:${port}").await {
         Ok(s) => s
         Err(e) => panic("connect: ${e.message}")
     }
-    let started = Instant::now()
-    let _ = match s.write(bytes_from_string("GET /slow HTTP/1.1\r\nHost: h\r\n\r\n")).await {
+    let request = "GET ${path} HTTP/1.1\r\nHost: h\r\n\r\n"
+    let _ = match s.write(bytes_from_string(request)).await {
         Ok(n) => n
         Err(e) => panic("write: ${e.message}")
     }
@@ -9986,8 +10018,51 @@ async fn main() {
         }
     }
     let ms = started.elapsed().as_millis()
-    println("response bytes ${got}")
-    println("closed after ms ${ms}")
+    let _ = s.close().await
+    [got, ms]
+}
+
+fn listener() -> TcpListener {
+    match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+}
+
+fn port_of(l: TcpListener) -> Int {
+    match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+}
+
+async fn main() {
+    let l = listener()
+    let port = port_of(l)
+    let u = listener()
+    let to = "http://127.0.0.1:${port_of(u)}/never"
+    let _ = spawn(
+        Server::new().get("/slow", slow).get("/relay", |req: Request| relay(to, req)).listen_on(l),
+    )
+    let closed: Vec<Int> = Vec::new()
+    let started = Instant::now()
+    let _ = spawn(upstream(u, started, closed))
+    let a = spawn(asked(port, "/slow", started))
+    let b = spawn(asked(port, "/relay", started))
+    let slow_saw = a.join().await
+    let relay_saw = b.join().await
+    println("slow: response bytes ${slow_saw[0]}")
+    println("slow: closed after ms ${slow_saw[1]}")
+    println("relay: response bytes ${relay_saw[0]}")
+    println("relay: closed after ms ${relay_saw[1]}")
+    while closed.len() == 0 && started.elapsed().as_millis() < 30000 {
+        sleep(Duration::from_millis(50)).await
+    }
+    if closed.len() == 0 {
+        println("upstream: not closed after ms ${started.elapsed().as_millis()}")
+    } else {
+        println("upstream: closed after ms ${closed.get(0).unwrap_or(-1)}")
+    }
     let left = 14000 - started.elapsed().as_millis()
     if left > 0 { sleep(Duration::from_millis(left)).await }
     exit(0)
@@ -9995,12 +10070,16 @@ async fn main() {
 "#;
 
 /// The request's one deadline covers its handler (6.5a spec §3.1, H9, §5
-/// item 3; the server's half, the client's in a later part): a handler that
-/// awaits past `SERVER_REQUEST_MS`, 10 seconds, has its connection closed
-/// with no response at about 10 seconds, and is never resumed. The program
-/// is written to `nova-http-test-deadline`, not a golden, so neither walk
-/// waits for it, and run once, under `nova run`. The bounds are wide (6.4's
-/// lesson, slow runners): at least 9.5 seconds, at most 60.
+/// item 3), and the client's own deadline closes the client's socket
+/// (§3.3.6): a handler that awaits past `SERVER_REQUEST_MS`, 10 seconds,
+/// sleeping or awaiting the client, has its connection closed with no
+/// response at about 10 seconds, and is never resumed; the request the
+/// second handler was sending goes on in the client's own task, and the
+/// upstream sees its connection closed at about 11 seconds, that request's
+/// own deadline. The program is written to `nova-http-test-deadline`, not a
+/// golden, so neither walk waits for it, and run once, under `nova run`.
+/// The bounds are wide (6.4's lesson, slow runners): at least 9.5 seconds
+/// for the server's cut and 10.5 for the client's, at most 60 each.
 #[test]
 fn http_handler_deadline() {
     let dir = std::env::temp_dir().join("nova-http-test-deadline");
@@ -10016,15 +10095,28 @@ fn http_handler_deadline() {
         .success();
     let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "stdout: {stdout}");
-    assert_eq!(lines[0], "response bytes 0", "stdout: {stdout}");
-    let ms: u64 = lines[1]
-        .strip_prefix("closed after ms ")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("stdout: {stdout}"));
+    assert_eq!(lines.len(), 5, "stdout: {stdout}");
+    let ms = |line: &str, prefix: &str| -> u64 {
+        line.strip_prefix(prefix)
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("stdout: {stdout}"))
+    };
+    assert_eq!(lines[0], "slow: response bytes 0", "stdout: {stdout}");
+    let slow = ms(lines[1], "slow: closed after ms ");
     assert!(
-        (9_500..=60_000).contains(&ms),
-        "closed after {ms} ms, not within 9.5 to 60 s: {stdout}"
+        (9_500..=60_000).contains(&slow),
+        "/slow closed after {slow} ms, not within 9.5 to 60 s: {stdout}"
+    );
+    assert_eq!(lines[2], "relay: response bytes 0", "stdout: {stdout}");
+    let relay = ms(lines[3], "relay: closed after ms ");
+    assert!(
+        (9_500..=60_000).contains(&relay),
+        "/relay closed after {relay} ms, not within 9.5 to 60 s: {stdout}"
+    );
+    let upstream = ms(lines[4], "upstream: closed after ms ");
+    assert!(
+        (10_500..=60_000).contains(&upstream),
+        "the upstream's connection closed after {upstream} ms, not within 10.5 to 60 s: {stdout}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -10222,6 +10314,16 @@ fn http_client_timeouts_runs() {
 #[test]
 fn http_client_redirects_runs() {
     golden_three_ways("http_client_redirects", true);
+}
+
+/// A handler that awaits the client, the gate's case (6.5a spec §5 item 1,
+/// §12): two servers in the program, the second's handler awaiting `get` to
+/// the first and answering with what it got, and a handler suspended at
+/// `sleep` while the same server answers another request, in an order the
+/// program enforces; under `nova run`, `nova build` and GC stress.
+#[test]
+fn http_handler_awaits_runs() {
+    golden_three_ways("http_handler_awaits", true);
 }
 
 /// `std/http`'s client reading large bodies (6.5a spec §3.3.4, §6 item 4):

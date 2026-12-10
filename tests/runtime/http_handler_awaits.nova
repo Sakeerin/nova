@@ -1,0 +1,116 @@
+// A handler that awaits the client, the gate's case (6.5a spec §5 item 1,
+// §12): two `Server`s in this program, each on a port it bound itself. The
+// second's `/relay` handler awaits `get` to the first and answers with what
+// it got; the program, as a client, `get`s `/relay` and prints the first's
+// body. Then the second's `/slow` handler awaits `sleep` until its `/quick`
+// handler has answered another request, so the same server answers a second
+// request while a handler is suspended at an `.await`. The order is the
+// program's, each step waiting for the one before it, never the
+// scheduler's: the program asks for `/quick` once `/slow` has started, and
+// `/slow` answers once `/quick` has. No host but `127.0.0.1` is named. The
+// servers serve until the program ends, so it ends with `exit`.
+
+// The longest `/slow` waits for `/quick`, and the program for `/slow` to
+// start.
+const BOUND_MS: Int = 10000
+
+// The first server's one route.
+async fn greeting(req: Request) -> Response {
+    let agent = req.headers.get("user-agent").unwrap_or("-")
+    Response::text(200, "hello from the first server, to ${agent}")
+}
+
+// `/relay`: the first server's answer, awaited, then passed on.
+async fn relay(first: String, req: Request) -> Response {
+    match get("${first}/greeting").await {
+        Ok(r) => {
+            let said = r.body.to_string().unwrap_or("?")
+            Response::text(200, "the first server answered ${r.status}: ${said}")
+        }
+        Err(e) => Response::text(502, "the first server did not answer: ${e.message}")
+    }
+}
+
+// Whether `log` holds `entry`.
+fn logged(log: Vec<String>, entry: String) -> Bool {
+    let mut i = 0
+    while i < log.len() {
+        if log.get(i).unwrap_or("") == entry { return true }
+        i = i + 1
+    }
+    false
+}
+
+// `/slow`: suspended at `sleep`, again and again, until `/quick` has
+// answered, or `BOUND_MS` has passed.
+async fn slow(mut log: Vec<String>, req: Request) -> Response {
+    log.push("slow: started")
+    let started = Instant::now()
+    while !logged(log, "quick: answered") && started.elapsed().as_millis() < BOUND_MS {
+        sleep(Duration::from_millis(10)).await
+    }
+    let first = logged(log, "quick: answered")
+    log.push("slow: answered")
+    Response::text(200, "quick was answered first: ${first}")
+}
+
+// `/quick`: answers at once.
+async fn quick(mut log: Vec<String>, req: Request) -> Response {
+    log.push("quick: answered")
+    Response::text(200, "quick")
+}
+
+// A response's status and body, or the error's message.
+fn shown(label: String, r: Result<Response, HttpError>) -> String {
+    match r {
+        Ok(resp) => "${label}: ${resp.status} ${resp.body.to_string().unwrap_or("?")}"
+        Err(e) => "${label}: no response: ${e.message}"
+    }
+}
+
+fn listener() -> TcpListener {
+    match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+}
+
+fn port_of(l: TcpListener) -> Int {
+    match l.local_port() {
+        Ok(p) => p
+        Err(e) => panic("local_port: ${e.message}")
+    }
+}
+
+async fn main() {
+    let l1 = listener()
+    let l2 = listener()
+    let first = "http://127.0.0.1:${port_of(l1)}"
+    let second = "http://127.0.0.1:${port_of(l2)}"
+    let log: Vec<String> = Vec::new()
+    let _ = spawn(Server::new().get("/greeting", greeting).listen_on(l1))
+    let app = Server::new()
+        .get("/relay", |req: Request| relay(first, req))
+        .get("/slow", |req: Request| slow(log, req))
+        .get("/quick", |req: Request| quick(log, req))
+    let _ = spawn(app.listen_on(l2))
+
+    // The program asks the second server, whose handler asks the first.
+    println(shown("relay", get("${second}/relay").await))
+
+    // `/slow` asked from a task of its own; once its handler has started,
+    // and is waiting, `/quick`.
+    let pending = spawn(get("${second}/slow"))
+    let waited = Instant::now()
+    while !logged(log, "slow: started") && waited.elapsed().as_millis() < BOUND_MS {
+        sleep(Duration::from_millis(10)).await
+    }
+    println(shown("quick", get("${second}/quick").await))
+    println(shown("slow", pending.join().await))
+    let mut i = 0
+    while i < log.len() {
+        println("log: ${log.get(i).unwrap_or("-")}")
+        i = i + 1
+    }
+    exit(0)
+}
