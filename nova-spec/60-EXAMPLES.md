@@ -403,6 +403,16 @@ ToJson/FromJson is implemented as a compiler builtin (Phase 2)"), and the
 given by section here because that file's line numbers move whenever §6 gains
 a note.
 
+**Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+0067): `std/http`'s handlers are `fn(Request) -> Future<Response>`.** From
+6.5a a handler is an `async fn` from a `Request` to a `Response`, passed by
+its name, or a closure that calls one, and `Server` awaits it, so a handler
+can await, the HTTP client among what it awaits (`nova-spec/20-STDLIB.md`
+§6). This listing's `async |..|` closures still do not exist, and a closure
+that returns a `Response` itself, as §3's listing writes its handlers, is
+now E0010; `examples/03-http-server` writes its two as `async fn`s. The
+listings are unchanged.
+
 **AMENDED 2026-09-11: this section's own criterion, the ratio against Bun,
 is no longer unmeasured.** Four cells, two replicates each, `/users`, a
 ten-user collection, 200 connections, 30s after a 5s warmup, pinned and

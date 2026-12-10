@@ -110,6 +110,13 @@ names it; `\d`, `\w`, `\s`, `\b` and `(?i)` are ASCII; without `m`,
 does; and matching takes time linear in the text. The name `regex` is
 std's, as `dom` and `ui` are.
 
+**Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`,
+ADR 0067): `std/http`'s client** is built, over plain HTTP: `get`, `post`
+and `ClientRequest`, native only, as the server is; an `https` URL is
+refused, and HTTPS waits for 6.5b. The index's line for `std/http`,
+"HTTP client + server", stays as written. A handler now awaits, `fn(Request)
+-> Future<Response>`. §6 has the details.
+
 ---
 
 ## 2. `std/core` — Foundational Types
@@ -656,6 +663,253 @@ new field. A handler is still synchronous, `fn(Request) -> Response`;
 still not shipped
 (`docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md` §3;
 ADR 0046).
+
+**Amended 2026-12-10 (branch `claude/loving-archimedes-frtf5q-65a`, ADR
+0067): the client over plain HTTP, and handlers that await.** A handler is
+`fn(Request) -> Future<Response>`, and `Server` awaits it under the
+request's one deadline; the client, `get`, `post` and `ClientRequest`,
+sends a request over plain HTTP and returns the server's own `Response`.
+Both are written in Nova in `std/http/lib.nova`, over `std/net` and two
+runtime functions, `http_parse_response` and `net_connect_timeout`, and
+are native only: on WASM `get` is E0092, as `Server` is
+(`docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md`;
+ADR 0067). The 2026-10-21 amendment's "A handler is still synchronous"
+stays as it was written, true until this one.
+
+```nova
+// A router: each handler is an `async fn` from a `Request` to a `Response`, or a closure that calls one.
+pub record Server { /* private: the routes, the fallback */ }
+impl Server {
+    // A server with no routes and no fallback.
+    pub fn new() -> Server
+    // A copy of this server with one more route: `GET` requests whose path matches `pattern` go to `handler`.
+    pub fn get(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    // The same, for `POST`.
+    pub fn post(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    // The same, for `PUT`.
+    pub fn put(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    // The same, for `DELETE`.
+    pub fn delete(self, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    // The same, for `method`.
+    pub fn route(self, method: Method, pattern: String, handler: fn(Request) -> Future<Response>) -> Server
+    // A copy of this server whose `handler` answers each `GET` request no route matches.
+    pub fn fallback(self, handler: fn(Request) -> Future<Response>) -> Server
+    // The response to `req`, from the handler that answers it, once that handler has finished.
+    pub async fn dispatch(self, req: Request) -> Response
+    // Serves HTTP on `addr` until the process is asked to stop, as before.
+    pub async fn listen(self, addr: String) -> Result<(), IoError>
+    // Serves HTTP on a listener already bound, as before.
+    pub async fn listen_on(self, l: TcpListener) -> Result<(), IoError>
+}
+
+// Sends a `GET` request to `url` and returns the response, after any redirects.
+pub async fn get(url: String) -> Result<Response, HttpError>
+// Sends a `POST` request to `url` carrying `body`, sent as `content_type`, and returns the response, after any redirects.
+pub async fn post(url: String, content_type: String, body: Bytes) -> Result<Response, HttpError>
+
+// A request for the client to send: a method, a URL, headers and a body, and the limits it is sent within.
+pub record ClientRequest { /* private: the method, the URL, the headers, the body, the deadline, the two limits */ }
+impl ClientRequest {
+    // A request for `method` to `url`, with no headers or body of its own, under the default limits.
+    pub fn new(method: Method, url: String) -> ClientRequest
+    // A copy of this request that sends the header `name` with `value`, in place of any value it gave that name before.
+    pub fn header(self, name: String, value: String) -> ClientRequest
+    // A copy of this request that sends `body`.
+    pub fn body(self, body: Bytes) -> ClientRequest
+    // A copy of this request that gives up once `ms` milliseconds have passed, from the start of `send` to the end of the response.
+    pub fn timeout_ms(self, ms: Int) -> ClientRequest
+    // A copy of this request that refuses a response whose body is longer than `n` bytes.
+    pub fn max_body_bytes(self, n: Int) -> ClientRequest
+    // A copy of this request that follows at most `n` redirects.
+    pub fn max_redirects(self, n: Int) -> ClientRequest
+    // Sends the request and returns the response, after any redirects.
+    pub async fn send(self) -> Result<Response, HttpError>
+}
+
+impl Response {
+    // The body parsed as JSON.
+    pub fn json_body(self) -> Result<JsonValue, JsonError>
+}
+
+// Why reading or parsing a request failed, or why a request the client sent got no response it could read.
+pub type HttpErrorKind =
+    | HeadTooLarge | TooManyHeaders | BadRequestLine | BadHeader | BadNewline
+    | IncompleteHeadFields | SliceOutOfBuffer | InvalidUtf8 | BodyTooLarge | Transport
+    // The client's seven, appended after `Transport`.
+    | InvalidUrl | Resolve | Connect | Timeout | Tls | TooManyRedirects | BadResponse
+```
+
+- **Handlers.** A handler is `fn(Request) -> Future<Response>`, the type a
+  named `async fn` from a `Request` to a `Response` has: such an `async fn`,
+  passed by its name, as in `.get("/", home)`, or, where it needs values
+  from around it, a closure that calls one, as in `|req: Request|
+  page(store, req)`. A closure's own body cannot await (`.await` in one is
+  E0086), so a handler that awaits in its own body is a named `async fn`.
+  `dispatch` is an `async fn`: it awaits the handler that answers, and its
+  caller awaits it. The server awaits `dispatch` and the response's write
+  as one future under the request's one deadline, 10 seconds from when it
+  takes the request up, so the deadline covers every await of the handler:
+  past it the connection closes without a response, and the handler is
+  never resumed. A handler runs in turns: at each `.await` in it, the
+  handlers of other connections run, so what they share, such as a store
+  or a session table, can change between two lines of one handler. **A
+  handler written as `fn(Request) -> Response` no longer compiles,** which
+  `docs/stability.md`'s "Before 1.0.0" allows, this amendment's spec and
+  ADR 0067 standing in for the RFC:
+
+  > A handler is now `fn(Request) -> Future<Response>`: write it as an
+  > `async fn` that takes a `Request` and returns a `Response`, and pass
+  > its name, as in `.get("/", home)`; where it needs values from around
+  > it, pass a closure that calls one, as in `|req: Request| page(store,
+  > req)`. A closure that returns a `Response` itself, such as `|_|
+  > Response::text(200, "hi")`, is now E0010. `dispatch` is awaited:
+  > `app.dispatch(req).await`.
+
+  The E0010 reads "argument has type `fn(Request) -> Response` but
+  `fn(Request) -> Future<Response>` was expected".
+- **The client.** `get(url)` is `ClientRequest::new(Get, url).send()`, and
+  `post(url, content_type, body)` is `ClientRequest::new(Post,
+  url).header("content-type", content_type).body(body).send()`.
+  `ClientRequest`'s fields are private: it is built by `new`, and each of
+  `header`, `body`, `timeout_ms`, `max_body_bytes` and `max_redirects`
+  returns a copy and leaves the request it is called on as it was, so calls
+  chain, and a redirect never changes the caller's request. `send` runs the
+  exchange in a task of its own and waits for it, other tasks running
+  meanwhile; abandoning the call, as a `timeout` around it or a server's
+  request deadline does, leaves that task to finish within the request's
+  own deadline and close its connection. A `main` that returns waits for
+  that task, up to that deadline, before the program ends; `exit` ends the
+  program at once. A response of any status is `Ok`, a `404` or a `500`
+  among them; an `Err` is a request that got no response the client could
+  read.
+- **The `Response` the client returns** is the server's own record. Its
+  header names are lower-cased, each value without the spaces and tabs
+  around it; a name sent more than once has its values joined with `", "`
+  in the order they came, except `set-cookie`, of which the last is kept;
+  `connection`, `keep-alive` and `transfer-encoding` are removed; and
+  `content-length` is set to the body's length, except in the answer to a
+  `HEAD` and in a `304`, where it is kept as sent. Its `body` is decoded
+  from its framing, and is empty in the answer to a `HEAD`, a `204` and a
+  `304`. Its `cookies` are empty: `set-cookie` is not parsed. Which URL
+  answered, after redirects, is not recorded.
+- **`json_body()`** is `parse` of the body read as UTF-8; a body that is
+  not UTF-8 is a `JsonError` whose `msg` is `the body is not valid UTF-8`,
+  at 0. It does not look at `content-type`.
+- **The request on the wire:** the request line, the method as written and
+  the URL's target, then `host` from the URL's host and port, `user-agent:
+  nova`, `connection: close`, and `content-length` for a body, and as `0`
+  for a `POST` without one; then the request's own headers, each name
+  lower-cased, a second `header` call with a name replacing the first; a
+  blank line; and the body. A request's own `host` or `user-agent` is sent
+  in place of the client's; its own `content-length` and `connection` are
+  not sent. A method that is not an HTTP token is `BadRequestLine`; a
+  header name that is not a token, or a value holding a carriage return
+  or a line feed, is `BadHeader`, naming the header.
+- **URLs:** `http://` or `https://`, the scheme in either case, then a
+  host, an optional port from 1 to 65535, and an optional path and query.
+  A host is made of ASCII letters, digits, `-` and `.`, or is an IPv6
+  address in brackets, which is checked as one only when it is connected
+  to (`Connect`, `invalid socket address`). The target the request line
+  carries is the path, `/` when it is empty, then the query as written; a
+  fragment, after `#`, is dropped. Every character must be visible ASCII,
+  `!` to `~`: the client encodes nothing, so a space or a character outside
+  ASCII is refused, and so is user information, `name:password@`, before
+  the host. An `https` URL is refused with `Tls`, `https is not supported
+  yet`.
+- **Framing,** in this order: the answer to a `HEAD`, a `204` and a `304`
+  has no body, whatever its headers say. With `transfer-encoding`, a last
+  coding of `chunked`, in any case, is chunked, and any other is read to
+  the connection's close; `content-length` is then ignored. Otherwise
+  `content-length`, digits only and at most 18 of them, gives exactly how
+  many bytes are read, and bytes after them are left unread; a second
+  `content-length` is `BadResponse`. Otherwise the body is read to the
+  close. A chunk-size line is 1 to 15 hex digits, then any `;` extensions,
+  which are dropped; its line, and every line of a chunked body, may end
+  with a line feed alone; the trailers after the last chunk are read to an
+  empty line, dropped, and count against the head's 65,536 bytes.
+  Interim `1xx` heads, such as `100 Continue` and `103 Early Hints`, are
+  skipped, and a `101` is `BadResponse`. The head is parsed from at most
+  the first 65,536 bytes read, so body bytes read with it never count
+  against it. A body arrives in pieces, joined once, pairwise, so its
+  bytes are copied about `log2` of the number of pieces times, not once a
+  piece.
+- **Redirects:** a `301`, `302`, `303`, `307` or `308` with a `location`
+  is followed, up to `max_redirects`, 10 by default; past them,
+  `TooManyRedirects`, `more than <n> redirects`. With `max_redirects(0)`,
+  or a negative `n`, none is followed, and a redirect is returned as any
+  response is; another `3xx`, or one of these without `location`, is
+  returned as it is. A redirect's body is not read, and its connection is
+  closed. After a `303`, and after a `301` or `302` answering a `POST`,
+  the request goes on as a `GET` (a `HEAD` stays a `HEAD`) without its
+  body, `content-type` and `content-length`; otherwise, and always after a
+  `307` or `308`, with its method and body. The location is resolved
+  against the URL that answered, as RFC 3986 §5.2 resolves a reference: an
+  absolute URL, its scheme in either case; `//` and an authority; a path; a
+  query; anything else a relative path, merged with the current path up to
+  its last `/`; then the path's `.` and `..` segments removed, in every
+  form, and the fragment dropped. A location in another scheme, or one the
+  URL rules refuse, is `BadResponse`, `a redirect's location cannot be
+  followed`, and an `https` one is `Tls`. Once a redirect has led to
+  another host or port, the request's own `authorization`, `cookie` and
+  `host` are not sent again, on that hop or any later one; its other
+  headers are.
+- **The deadline and the limits.** One deadline per `send`, `timeout_ms`,
+  from `send`'s start over every hop: the connect, which closes its socket
+  in progress when the deadline passes, and every read each get what is
+  left of it. Past it, `send` returns `Timeout`, `the request took longer
+  than <ms> ms`, never before the time given; a `timeout_ms` below 1 is
+  `Timeout`. A response's head may be at most 65,536 bytes with at most 100
+  headers, the runtime's walls, which no setting changes (`HeadTooLarge`,
+  `TooManyHeaders`); its body at most `max_body_bytes`, 10,485,760 bytes
+  (10 MiB) by default, under every framing (`BodyTooLarge`), a
+  `content-length` over it refused before the body is read; a negative `n`
+  is taken as 0. One connection per request, with `connection: close`.
+- **Errors.** `HttpErrorKind` gains seven kinds after `Transport`, and
+  `HttpError`'s `message` says what failed; none holds more of the URL
+  than its host and port:
+
+  | Kind | When | Message |
+  |---|---|---|
+  | `InvalidUrl` | a URL the client cannot read | `invalid URL: ` and `the scheme is not http or https`, `no host`, `the host is not a name or an address`, `user information is not supported`, `the port is not a number from 1 to 65535` or `a character that is not visible ASCII` |
+  | `Resolve` | the URL's host could not be looked up | the runtime's, `cannot look up <host>: ` and why |
+  | `Connect` | no address took the connection | `cannot connect to <host>:<port>: ` and the last address's message |
+  | `Timeout` | the deadline passed | `the request took longer than <ms> ms` |
+  | `Tls` | an `https` URL or redirect, in 6.5a | `https is not supported yet` |
+  | `TooManyRedirects` | more than `max_redirects` | `more than <n> redirects` |
+  | `BadResponse` | a response the client cannot read | `the response's head is malformed`, `101 Switching Protocols was not asked for`, `content-length is not a whole number written in digits`, `duplicate Content-Length header`, `malformed chunked body`, `a redirect's location cannot be followed` |
+
+  Reused for the client: `BadRequestLine`, `the method is not an HTTP
+  token`; `BadHeader`, `the header name <n> is not an HTTP token` and `the
+  header <n> holds a carriage return, a line feed or a NUL`;
+  `HeadTooLarge`, `the response's head is longer than 65536 bytes` and
+  `the response's trailers are longer than 65536 bytes`;
+  `TooManyHeaders`, `the response has more than 100 headers`;
+  `InvalidUtf8`, `header value is not valid UTF-8`; `BodyTooLarge`, `the
+  response's body is longer than <n> bytes`; and `Transport`, `connection
+  closed mid-head` and `connection closed mid-body`. The deadline's kind
+  is `Timeout`, not `TimedOut`, which is `std/io`'s `IoErrorKind`'s in
+  every module, `std/http` included: a bare `TimedOut` in a `match` on an
+  `HttpError`'s kind is E0001, a compile error rather than a wrong match.
+  A program that matches `HttpErrorKind` exhaustively needs the seven new
+  arms, or `_`.
+- **Name lookups.** A host name is looked up on a thread of the runtime's
+  while other tasks run, and each address it gives is tried in turn, until
+  one takes the connection; a numeric address is connected with no lookup.
+  This is so for the client's connect, `net_connect_timeout`, and for
+  `std/net`'s `connect`, which runs the same states with no deadline, its
+  Nova code and signature unchanged (§16): it now looks a name up without
+  stopping other tasks and tries every address, and reports a failed
+  lookup as `NotFound`, where it was `Other`. A lookup still running at the
+  deadline is abandoned, and the connect is `TimedOut`, `timed out looking
+  up <host>`. `bind` is unchanged.
+- **Not yet.** HTTPS waits for 6.5b. Not in 6.5a: keep-alive and
+  connection pools, HTTP/2, and a `Client` with settings; proxies from the
+  environment, internationalised host names, a deadline per address or
+  "happy eyeballs", and `bind` off the executor's thread; `set-cookie`
+  parsed into `cookies`, a cookie jar, `content-encoding` such as gzip,
+  streaming bodies, and chunked requests, from the client or to the
+  server; a public `Url` type, a typed JSON decoder, a `ready` helper, and
+  UDP.
 
 ```nova
 module std.http
