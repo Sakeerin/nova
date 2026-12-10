@@ -1,0 +1,6 @@
+relay: 200 the first server answered 200: hello from the first server, to nova
+quick: 200 quick
+slow: 200 quick was answered first: true
+log: slow: started
+log: quick: answered
+log: slow: answered
