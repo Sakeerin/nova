@@ -2793,12 +2793,15 @@ mod tests {
     /// context, so this borrows one for the duration of this one manual
     /// poll via `set_current_for_test`, the same technique `fs.rs`'s
     /// `stash_for_test` uses, and restores whatever `CURRENT` held before.
-    /// The stray `PENDING_PARK` entry this manual poll leaves behind (never
-    /// drained, since nothing here goes through `poll_one`'s own cleanup) is
-    /// harmless: the very next real poll -- `nova_rt_task_block_on` below,
-    /// on this same thread, before anything else runs here -- drains it via
-    /// `Cell::take` regardless of what it finds, and this test never shares
-    /// that leftover with another task in between.
+    /// The stray `PENDING_PARK` entry this manual poll leaves behind (nothing
+    /// here goes through `poll_one`'s own cleanup) is drained before
+    /// `nova_rt_task_block_on`: `poll_one` takes the staged park only after
+    /// its poll returns, and that next poll can stage a park of its own --
+    /// a connect whose `getpeername` still answers `NotConnected` parks again
+    /// -- which, with the leftover still staged, is two parks in one poll and
+    /// aborts the process. Darwin's loopback handshake can still be in
+    /// progress at that poll (CI's macOS runner aborted on it); Linux's has
+    /// always finished.
     ///
     /// Reads the fd back via [`state_slot_of`] rather than `take_fd`, for
     /// the reason that helper's own doc comment gives.
@@ -2834,7 +2837,9 @@ mod tests {
 
         // Drive it the rest of the way through the real executor so this
         // test does not leak a parked task or an open socket into whatever
-        // else shares this thread's tables afterward.
+        // else shares this thread's tables afterward, the manual poll's
+        // staged park drained first (see this test's doc comment).
+        drain_stray_pending_park_for_test();
         assert_eq!(unsafe { crate::task::nova_rt_task_block_on(fut) }, OK);
         let fd = state_slot_of(fut, CONNECT_SLOT_SOCK);
         assert_eq!(unsafe { nova_rt_net_close(fd) }, OK);
@@ -2960,6 +2965,11 @@ mod tests {
         // have is rejected by `connect` itself, so it never parks and the
         // assertion above fails; a port that skipped `to_be` names some other
         // address, which the assertion below never sees arrive.
+        //
+        // The manual poll's staged park is drained first: that re-park, with
+        // it still staged, would be two parks in one poll, an abort (the V4
+        // test's doc comment).
+        drain_stray_pending_park_for_test();
         assert_eq!(
             unsafe { crate::task::nova_rt_task_block_on(fut) },
             OK,
