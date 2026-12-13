@@ -10330,8 +10330,8 @@ fn http_abandoned_send() {
 /// `post` and `ClientRequest` against a `Server` the program serves on a
 /// port it bound itself, the request on the wire as the server got it, each
 /// builder, a `404` and a `500` as responses, `HEAD`, `json_body`, every
-/// URL refused, `https` as `Tls`, a bad method and bad headers, and a
-/// refused connect; under `nova run`, `nova build` and GC stress.
+/// URL refused, a bad method and bad headers, and a refused connect; under
+/// `nova run`, `nova build` and GC stress.
 #[test]
 fn http_client_api_runs() {
     golden_three_ways("http_client_api", true);
@@ -10385,6 +10385,515 @@ fn http_handler_awaits_runs() {
 #[test]
 fn http_client_large_runs() {
     golden_three_ways("http_client_large", false);
+}
+
+// ---------------------------------------------------------------------------
+// HTTPS (spec
+// docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md
+// §5 items 1 and 2): the harness's TLS servers, the two goldens and the run
+// tests. Every server is the test's own on `127.0.0.1:0`, every certificate
+// one of `tests/tls/`'s, read at test time; no host is named but
+// `localhost`.
+// ---------------------------------------------------------------------------
+
+/// `tests/tls/NAME`.
+fn tls_file(name: &str) -> PathBuf {
+    repo_root().join("tests/tls").join(name)
+}
+
+/// The certificates in `tests/tls/NAME`.
+fn tls_certs(name: &str) -> Vec<rustls::pki_types::CertificateDer<'static>> {
+    use rustls::pki_types::pem::PemObject;
+    rustls::pki_types::CertificateDer::pem_file_iter(tls_file(name))
+        .expect("a test certificate file")
+        .collect::<Result<_, _>>()
+        .expect("test certificates that parse")
+}
+
+/// The private key in `tests/tls/NAME`.
+fn tls_key(name: &str) -> rustls::pki_types::PrivateKeyDer<'static> {
+    use rustls::pki_types::pem::PemObject;
+    rustls::pki_types::PrivateKeyDer::from_pem_file(tls_file(name)).expect("a test key")
+}
+
+/// The harness's TLS servers, each by its name in what they saw, the
+/// certificate and key it presents, and whether it speaks TLS 1.2 alone:
+/// the trusted server, the CA's leaf for `localhost`, `127.0.0.1` and
+/// `::1`, over TLS 1.3 and 1.2; the same leaf over TLS 1.2 alone; a second
+/// CA's leaf, which nothing trusts; and the CA's leaf for `example.test`
+/// alone. Their ports go to a golden's ports file in this order.
+const TLS_SERVERS: [(&str, &str, &str, bool); 4] = [
+    ("trusted", "server.pem", "server-key.pem", false),
+    ("tls12", "server.pem", "server-key.pem", true),
+    ("untrusted", "untrusted.pem", "untrusted-key.pem", false),
+    ("wrong-name", "wrong-name.pem", "wrong-name-key.pem", false),
+];
+
+/// A server configuration over `rustls`'s `ring` provider, as the runtime
+/// builds its client's (never `builder()`, which a second provider would
+/// make panic): `cert` and `key` from `tests/tls/`, TLS 1.2 alone or both
+/// versions, ALPN `http/1.1` offered, and `rustls`'s default session
+/// resumption and TLS 1.3 tickets.
+fn tls_server_config(
+    cert: &str,
+    key: &str,
+    tls12_only: bool,
+) -> std::sync::Arc<rustls::ServerConfig> {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let versions: &[&'static rustls::SupportedProtocolVersion] = if tls12_only {
+        &[&rustls::version::TLS12]
+    } else {
+        rustls::ALL_VERSIONS
+    };
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .expect("the ring provider's versions")
+        .with_no_client_auth()
+        .with_single_cert(tls_certs(cert), tls_key(key))
+        .expect("a test certificate and its key");
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    std::sync::Arc::new(config)
+}
+
+/// The harness's TLS servers (spec 6.5b §5 item 1): one thread for each of
+/// [`TLS_SERVERS`], accepting on a non-blocking listener on `127.0.0.1:0`
+/// and polling `shutdown`, as [`EchoServer`] does, and one thread for each
+/// connection, which serves a `rustls` `ServerConnection` over the blocking
+/// socket ([`serve_tls_connection`]). Each connection's end goes to `seen`,
+/// after its server's name. Dropping it stops the servers and joins every
+/// thread, so `seen` is whole after a drop.
+struct TlsServers {
+    ports: Vec<u16>,
+    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    handles: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl TlsServers {
+    fn start() -> TlsServers {
+        let shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ports = Vec::new();
+        let mut handles = Vec::new();
+        for (name, cert, key, tls12_only) in TLS_SERVERS {
+            let config = tls_server_config(cert, key, tls12_only);
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")
+                .expect("bind an ephemeral loopback port");
+            listener
+                .set_nonblocking(true)
+                .expect("listener supports non-blocking accept");
+            let port = listener
+                .local_addr()
+                .expect("bound listener has a local address")
+                .port();
+            ports.push(port);
+            let shutdown = std::sync::Arc::clone(&shutdown);
+            let seen = std::sync::Arc::clone(&seen);
+            handles.push(std::thread::spawn(move || {
+                let mut connections = Vec::new();
+                while !shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                    match listener.accept() {
+                        Ok((tcp, _)) => {
+                            let config = std::sync::Arc::clone(&config);
+                            let seen = std::sync::Arc::clone(&seen);
+                            connections.push(std::thread::spawn(move || {
+                                let end = serve_tls_connection(tcp, config, port);
+                                seen.lock()
+                                    .expect("the servers' log")
+                                    .push(format!("{name}: {end}"));
+                            }));
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                for connection in connections {
+                    let _ = connection.join();
+                }
+            }));
+        }
+        TlsServers {
+            ports,
+            shutdown,
+            seen,
+            handles,
+        }
+    }
+
+    /// The port of the server named `name` in [`TLS_SERVERS`].
+    fn port(&self, name: &str) -> u16 {
+        let at = TLS_SERVERS
+            .iter()
+            .position(|(n, ..)| *n == name)
+            .expect("a server's name");
+        self.ports[at]
+    }
+
+    /// Stop the servers, join every thread, and give what they saw.
+    fn stopped(mut self) -> Vec<String> {
+        self.stop();
+        let seen = self.seen.lock().expect("the servers' log").clone();
+        seen
+    }
+
+    fn stop(&mut self) {
+        self.shutdown
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        for handle in self.handles.drain(..) {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for TlsServers {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// One connection to a harness TLS server, whose own port is `port`: the
+/// handshake, one HTTP request read whole, the answer its target names
+/// ([`tls_answer`]), with `close_notify` or without; then the write side
+/// shut and the socket read to its end, so the server never closes with
+/// bytes unread, which would make its close a reset that cuts the client's
+/// reading short. Returns how the connection ended: `served` and the
+/// target, or the step that failed and why.
+fn serve_tls_connection(
+    tcp: std::net::TcpStream,
+    config: std::sync::Arc<rustls::ServerConfig>,
+    port: u16,
+) -> String {
+    use std::io::{Read, Write};
+    let limit = Some(std::time::Duration::from_secs(10));
+    if tcp.set_nonblocking(false).is_err()
+        || tcp.set_read_timeout(limit).is_err()
+        || tcp.set_write_timeout(limit).is_err()
+    {
+        return "set-up failed".to_string();
+    }
+    let conn = match rustls::ServerConnection::new(config) {
+        Ok(conn) => conn,
+        Err(e) => return format!("session: {e}"),
+    };
+    let mut tls = rustls::StreamOwned::new(conn, tcp);
+    while tls.conn.is_handshaking() {
+        if let Err(e) = tls.conn.complete_io(&mut tls.sock) {
+            return format!("handshake: {e}");
+        }
+    }
+    let (head, body) = match read_http_request(&mut tls) {
+        Ok(request) => request,
+        Err(why) => return format!("request: {why}"),
+    };
+    let field = |name: &str| {
+        head.lines()
+            .skip(1)
+            .find_map(|line| {
+                let (n, v) = line.split_once(':')?;
+                n.trim()
+                    .eq_ignore_ascii_case(name)
+                    .then(|| v.trim().to_string())
+            })
+            .unwrap_or_else(|| "-".to_string())
+    };
+    let line = head.lines().next().unwrap_or("");
+    let target = line.split(' ').nth(1).unwrap_or("").to_string();
+    let request_line = line.trim_end_matches(" HTTP/1.1");
+    let host = field("host").replace(&format!(":{port}"), ":PORT");
+    let version = tls
+        .conn
+        .protocol_version()
+        .map_or("-".to_string(), |v| format!("{v:?}"));
+    let alpn = tls
+        .conn
+        .alpn_protocol()
+        .map_or("-".to_string(), |p| String::from_utf8_lossy(p).into_owned());
+    let sni = tls.conn.server_name().unwrap_or("-").to_string();
+    let echo = format!(
+        "tls {version} | alpn {alpn} | sni {sni} | {request_line} | host {host} | auth {} | body [{}]",
+        field("authorization"),
+        String::from_utf8_lossy(&body)
+    );
+    let (wire, close_notify) = tls_answer(&target, &echo);
+    if let Err(e) = tls.write_all(&wire).and_then(|()| tls.flush()) {
+        return format!("answer: {e}");
+    }
+    if close_notify {
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+    }
+    let _ = tls.sock.shutdown(std::net::Shutdown::Write);
+    let mut rest = [0u8; 4096];
+    while matches!(tls.sock.read(&mut rest), Ok(n) if n > 0) {}
+    format!("served {target}")
+}
+
+/// One HTTP request from `tls`: its head, through the blank line, and its
+/// body, by its `content-length`.
+fn read_http_request(tls: &mut impl std::io::Read) -> Result<(String, Vec<u8>), String> {
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    let mut more = |got: &mut Vec<u8>| match tls.read(&mut buf) {
+        Ok(0) => Err("the end of the stream".to_string()),
+        Ok(n) => {
+            got.extend_from_slice(&buf[..n]);
+            Ok(())
+        }
+        Err(e) => Err(e.to_string()),
+    };
+    let head_end = loop {
+        if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at + 4;
+        }
+        more(&mut got)?;
+    };
+    let head = String::from_utf8_lossy(&got[..head_end]).into_owned();
+    let length = head
+        .lines()
+        .find_map(|line| {
+            let (n, v) = line.split_once(':')?;
+            n.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0);
+    while got.len() < head_end + length {
+        more(&mut got)?;
+    }
+    Ok((head, got[head_end..head_end + length].to_vec()))
+}
+
+/// What a harness TLS server writes for `target`, and whether it sends
+/// `close_notify` after it: a body by its `content-length`, in chunks, or
+/// to the close; to the close or by its length without `close_notify`; 1 MiB
+/// of `0123456789abcdef`; a redirect to `/echo?moved` on itself or to
+/// `http://127.0.0.1:1/`; and for any other target `echo`, what the server
+/// saw, by its length.
+fn tls_answer(target: &str, echo: &str) -> (Vec<u8>, bool) {
+    let by_length = |body: &str| {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let moved = |location: &str| {
+        format!("HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\n\r\n")
+    };
+    let to_the_close = |body: &str| format!("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{body}");
+    let (wire, close_notify) = match target {
+        "/length" => (by_length("a body by its length"), true),
+        "/chunked" => (
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\na \r\n4\r\nbody\r\na\r\n in chunks\r\n0\r\n\r\n"
+                .to_string(),
+            true,
+        ),
+        "/close" => (to_the_close("a body to the close"), true),
+        "/length-unclean" => (by_length("a body by its length"), false),
+        "/close-unclean" => (to_the_close("a body to the close"), false),
+        "/large" => (by_length(&"0123456789abcdef".repeat(65536)), true),
+        "/moved" => (moved("/echo?moved"), true),
+        "/to-http" => (moved("http://127.0.0.1:1/"), true),
+        _ => (by_length(echo), true),
+    };
+    (wire.into_bytes(), close_notify)
+}
+
+/// A golden of the HTTPS client (spec 6.5b §5 item 1), with the harness's
+/// TLS servers around it: [`TlsServers`] started; their ports written, in
+/// [`TLS_SERVERS`]' order, to `temp_dir()/nova_<name>_ports.txt` for the
+/// program to read, as [`EchoServer`] writes its port; and
+/// `NOVA_TEST_TLS_ROOTS` set to `tests/tls/ca.pem` on every run: `nova
+/// run`; `nova build` and the binary; where `gc_stress`, `nova run` under
+/// `NOVA_GC_STRESS=1`; and, under `NOVA_REQUIRE_CLANG=1`, `nova build
+/// --release` and the binary, which `release_golden_suite` leaves to this
+/// (`RELEASE_GOLDEN_EXCLUDED`). Each run's time goes to standard error.
+/// Returns what the servers saw, once they have stopped.
+fn https_golden(name: &str, gc_stress: bool) -> Vec<String> {
+    let servers = TlsServers::start();
+    let ports_path = std::env::temp_dir().join(format!("nova_{name}_ports.txt"));
+    let ports: Vec<String> = servers.ports.iter().map(u16::to_string).collect();
+    std::fs::write(&ports_path, ports.join(" ")).expect("write the ports file");
+    let source = repo_root().join(format!("tests/runtime/{name}.nova"));
+    let expected = std::fs::read_to_string(source.with_extension("stdout"))
+        .expect("expected-output fixture exists")
+        .replace("\r\n", "\n");
+    let roots = tls_file("ca.pem");
+    let limit = std::time::Duration::from_secs(300);
+    let ran = |how: &str, mut cmd: Command| {
+        let started = std::time::Instant::now();
+        let out = cmd
+            .env("NOVA_TEST_TLS_ROOTS", &roots)
+            .timeout(limit)
+            .assert()
+            .success();
+        eprintln!("{name}, {how}: {} ms", started.elapsed().as_millis());
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, expected, "{name}, {how}");
+    };
+    let mut run = nova();
+    run.arg("run").arg(&source);
+    ran("nova run", run);
+
+    let dir = std::env::temp_dir().join(format!("nova-https-test-{name}"));
+    std::fs::create_dir_all(&dir).expect("the build directory");
+    let exe = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let built = std::time::Instant::now();
+    nova()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .assert()
+        .success();
+    eprintln!("{name}, nova build: {} ms", built.elapsed().as_millis());
+    ran("built", Command::new(&exe));
+
+    if gc_stress {
+        let mut stressed = nova();
+        stressed.env("NOVA_GC_STRESS", "1").arg("run").arg(&source);
+        ran("GC stress", stressed);
+    }
+    if std::env::var("NOVA_REQUIRE_CLANG").as_deref() == Ok("1") {
+        let built = std::time::Instant::now();
+        nova()
+            .arg("build")
+            .arg("--release")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .env("NO_COLOR", "1")
+            .assert()
+            .success();
+        eprintln!(
+            "{name}, nova build --release: {} ms",
+            built.elapsed().as_millis()
+        );
+        ran("built with --release", Command::new(&exe));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&ports_path);
+    servers.stopped()
+}
+
+/// `std/http`'s client over HTTPS (spec 6.5b §3.4, §5 item 1): `get` and
+/// `post` to the trusted server by address and by name, and once as
+/// `HTTPS://`, the server's echo of the TLS version, ALPN, SNI, `host` and
+/// the body; each framing of a body, with and without `close_notify`; a body
+/// of 1 MiB; the TLS-1.2-only server; and the redirects from `http` to
+/// `https`, on the TLS server, and from `https` to `http`, refused; under
+/// `nova run`, `nova build`, GC stress and, under `NOVA_REQUIRE_CLANG=1`,
+/// `--release`. Every connection the servers took was served.
+#[test]
+fn http_client_https_runs() {
+    let seen = https_golden("http_client_https", true);
+    assert!(!seen.is_empty(), "the servers saw no connection");
+    for end in &seen {
+        assert!(
+            end.starts_with("trusted: served ") || end.starts_with("tls12: served "),
+            "{seen:#?}"
+        );
+    }
+}
+
+/// `std/http`'s client when TLS fails (spec 6.5b §3.4, §5 item 1): a leaf
+/// of an untrusted CA and a leaf for another name, each `Tls` with
+/// `rustls`'s words; the program's own servers that answer in plain text,
+/// close after the ClientHello and say nothing, the last `Timeout`; under
+/// `nova run`, `nova build`, GC stress and, under `NOVA_REQUIRE_CLANG=1`,
+/// `--release`. The harness's two servers each saw the client's alert, once
+/// a run.
+#[test]
+fn http_client_https_failures_runs() {
+    let seen = https_golden("http_client_https_failures", true);
+    let runs = if std::env::var("NOVA_REQUIRE_CLANG").as_deref() == Ok("1") {
+        4
+    } else {
+        3
+    };
+    let mut ends: Vec<&str> = seen.iter().map(String::as_str).collect();
+    ends.sort_unstable();
+    let mut expected = vec!["untrusted: handshake: received fatal alert: UnknownCA"; runs];
+    expected.extend(vec![
+        "wrong-name: handshake: received fatal alert: BadCertificate";
+        runs
+    ]);
+    assert_eq!(ends, expected);
+}
+
+/// The program `https_without_the_test_roots_is_unknown_issuer` and
+/// `https_with_a_bad_test_roots_file_is_tls` run, in a directory of the
+/// test's own, `nova-https-test-<label>`: one `get` to `url`, and its
+/// result's kind, `Tls` or another, and message.
+fn one_https_get(label: &str, url: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nova-https-test-{label}"));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join("main.nova");
+    let source = format!(
+        "async fn main() {{\n    match get(\"{url}\").await {{\n        Ok(r) => println(\"Ok ${{r.status}}\")\n        Err(e) => {{\n            let kind = match e.kind {{\n                Tls => \"Tls\"\n                _ => \"another kind\"\n            }}\n            println(\"${{kind}} ${{e.message}}\")\n        }}\n    }}\n}}\n"
+    );
+    std::fs::write(&path, source).expect("write the program");
+    path
+}
+
+/// With `NOVA_TEST_TLS_ROOTS` unset, the trusted server is refused (spec
+/// 6.5b §5 item 2): the roots built into the runtime alone do not trust the
+/// test CA, so `Tls`, `UnknownIssuer`.
+#[test]
+fn https_without_the_test_roots_is_unknown_issuer() {
+    let servers = TlsServers::start();
+    let port = servers.port("trusted");
+    let program = one_https_get("no-roots", &format!("https://127.0.0.1:{port}/echo"));
+    let out = nova()
+        .env_remove("NOVA_TEST_TLS_ROOTS")
+        .arg("run")
+        .arg(&program)
+        .timeout(std::time::Duration::from_secs(120))
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n");
+    assert_eq!(
+        stdout,
+        format!("Tls TLS with 127.0.0.1:{port} failed: invalid peer certificate: UnknownIssuer\n")
+    );
+}
+
+/// A `NOVA_TEST_TLS_ROOTS` that cannot be used fails the handshake to a
+/// loopback peer, saying why (spec 6.5b §3.3, §5 item 2): a missing file,
+/// then a file with no certificate, each `Tls`, the message naming the
+/// variable.
+#[test]
+fn https_with_a_bad_test_roots_file_is_tls() {
+    let servers = TlsServers::start();
+    let port = servers.port("trusted");
+    let program = one_https_get("bad-roots", &format!("https://127.0.0.1:{port}/echo"));
+    let dir = std::env::temp_dir().join("nova-https-test-bad-roots");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let missing = dir.join("missing.pem");
+    let _ = std::fs::remove_file(&missing);
+    let empty = dir.join("empty.pem");
+    std::fs::write(&empty, "no certificate here\n").expect("write the empty roots file");
+    let got = |roots: &PathBuf| {
+        let out = nova()
+            .env("NOVA_TEST_TLS_ROOTS", roots)
+            .arg("run")
+            .arg(&program)
+            .timeout(std::time::Duration::from_secs(120))
+            .assert()
+            .success();
+        String::from_utf8_lossy(&out.get_output().stdout).replace("\r\n", "\n")
+    };
+    let prefix = format!("Tls TLS with 127.0.0.1:{port} failed: NOVA_TEST_TLS_ROOTS: ");
+    let unread = got(&missing);
+    assert!(
+        unread.starts_with(&format!("{prefix}cannot read {}: ", missing.display())),
+        "{unread}"
+    );
+    assert_eq!(
+        got(&empty),
+        format!("{prefix}{} holds no certificate\n", empty.display())
+    );
 }
 
 /// `std/process`'s `args()` under `nova run FILE -- ARGS`: index 0 is FILE as

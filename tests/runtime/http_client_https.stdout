@@ -1,0 +1,16 @@
+get by address: 200 tls TLSv1_3 | alpn http/1.1 | sni - | GET /echo | host 127.0.0.1:PORT | auth - | body []
+post by address: 200 tls TLSv1_3 | alpn http/1.1 | sni - | POST /echo | host 127.0.0.1:PORT | auth - | body [hello]
+get by name: 200 tls TLSv1_3 | alpn http/1.1 | sni localhost | GET /echo | host localhost:PORT | auth - | body []
+post by name: 200 tls TLSv1_3 | alpn http/1.1 | sni localhost | POST /echo | host localhost:PORT | auth - | body [hello]
+scheme in capitals: 200 tls TLSv1_3 | alpn http/1.1 | sni - | GET /echo | host 127.0.0.1:PORT | auth - | body []
+put: 200 tls TLSv1_3 | alpn http/1.1 | sni - | PUT /echo | host 127.0.0.1:PORT | auth Bearer t | body [abc]
+by its length: 200 a body by its length
+chunked: 200 a body in chunks
+to the close: 200 a body to the close
+by its length, no close_notify: 200 a body by its length
+to the close, no close_notify: Transport the connection closed without TLS close_notify
+1 MiB: 200 1048576 bytes, as sent true
+TLS 1.2 alone: 200 tls TLSv1_2 | alpn http/1.1 | sni - | GET /echo | host 127.0.0.1:PORT | auth - | body []
+from http to https: 200 tls TLSv1_3 | alpn http/1.1 | sni - | GET /echo?from-http | host 127.0.0.1:PORT | auth - | body []
+on the TLS server: 200 tls TLSv1_3 | alpn http/1.1 | sni - | GET /echo?moved | host 127.0.0.1:PORT | auth Bearer t | body []
+from https to http: Tls a redirect from https to http is refused

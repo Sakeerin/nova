@@ -26,6 +26,14 @@ pub const RELEASE_GOLDEN_EXCLUDED: &[(&str, &str)] = &[
         "fs_permission_denied",
         "its test makes a file it cannot read, and skips as root",
     ),
+    (
+        "http_client_https",
+        "its test serves the TLS ports it connects to",
+    ),
+    (
+        "http_client_https_failures",
+        "its test serves the TLS ports it connects to",
+    ),
     ("net_interleave", "its test serves the port it connects to"),
     ("net_lifetime", "its test serves the port it connects to"),
     ("net_refused", "its test reserves the port it connects to"),

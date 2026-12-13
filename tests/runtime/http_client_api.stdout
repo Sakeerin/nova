@@ -44,8 +44,6 @@ url http://127.0.0.1/café: InvalidUrl invalid URL: a character that is not visi
 url http://127.0.0_1/: InvalidUrl invalid URL: the host is not a name or an address
 url http://[127.0.0.1;]/: InvalidUrl invalid URL: the host is not a name or an address
 url http://[127.0.0.1]:PORT/echo: InvalidUrl invalid URL: the host is not a name or an address
-url https://127.0.0.1/: Tls https is not supported yet
-url HTTPS://127.0.0.1:PORT/: Tls https is not supported yet
 bad method: BadRequestLine the method is not an HTTP token
 line feed: BadHeader the header x-a holds a carriage return, a line feed or a NUL
 return: BadHeader the header x-a holds a carriage return, a line feed or a NUL

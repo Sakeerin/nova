@@ -1,0 +1,124 @@
+// `std/http`'s client over HTTPS (6.5b spec §3.4; §5 item 1): `get`, `post`
+// and `ClientRequest` against the TLS servers `run_tests.rs`'s
+// `https_golden` starts on 127.0.0.1, whose ports it writes to a file for
+// this program: one speaking TLS 1.3 and 1.2 and one TLS 1.2 alone, each
+// presenting `tests/tls/`'s leaf for `localhost`, `127.0.0.1` and `::1`,
+// whose CA the test trusts through `NOVA_TEST_TLS_ROOTS`. A server's `/echo`
+// answers with what it saw: the TLS version, the ALPN protocol, the SNI
+// name, the request line, `host` and `authorization`, and the body, its own
+// port shown as PORT. Then each framing of a body over TLS, with and without
+// `close_notify`; a body of 1 MiB, in many records; and the redirects: from
+// a `Server` this program serves over plain HTTP to `https`, on the TLS
+// server itself, and from `https` to `http`, refused before anything is
+// connected. No host but `127.0.0.1` and `localhost` is named. `listen_on`
+// serves until a signal, so the program ends with `exit`.
+
+// The ports `https_golden` wrote, in its order: the server speaking TLS 1.3
+// and 1.2, the one speaking TLS 1.2 alone, and two this program leaves to
+// `http_client_https_failures`.
+async fn ports() -> [String] {
+    match read_to_string("${temp_dir()}/nova_http_client_https_ports.txt").await {
+        Ok(text) => text.trim().split(" ")
+        Err(e) => panic("read the ports file: ${e.message}")
+    }
+}
+
+// The name of each kind, as a match on all seventeen writes it.
+fn kind_name(k: HttpErrorKind) -> String {
+    match k {
+        HeadTooLarge => "HeadTooLarge"
+        TooManyHeaders => "TooManyHeaders"
+        BadRequestLine => "BadRequestLine"
+        BadHeader => "BadHeader"
+        BadNewline => "BadNewline"
+        IncompleteHeadFields => "IncompleteHeadFields"
+        SliceOutOfBuffer => "SliceOutOfBuffer"
+        InvalidUtf8 => "InvalidUtf8"
+        BodyTooLarge => "BodyTooLarge"
+        Transport => "Transport"
+        InvalidUrl => "InvalidUrl"
+        Resolve => "Resolve"
+        Connect => "Connect"
+        Timeout => "Timeout"
+        Tls => "Tls"
+        TooManyRedirects => "TooManyRedirects"
+        BadResponse => "BadResponse"
+    }
+}
+
+// A response's status and body, or an error's kind and message.
+fn shown(label: String, r: Result<Response, HttpError>) -> String {
+    match r {
+        Ok(resp) => "${label}: ${resp.status} ${resp.body.to_string().unwrap_or("<not utf-8>")}"
+        Err(e) => "${label}: ${kind_name(e.kind)} ${e.message}"
+    }
+}
+
+// The plain server's redirect to the TLS server on `port`.
+async fn to_https(port: String, req: Request) -> Response {
+    Response::redirect("https://127.0.0.1:${port}/echo?from-http")
+}
+
+async fn main() {
+    let p = ports().await
+    let trusted = p[0]
+    let by_address = "https://127.0.0.1:${trusted}"
+    let by_name = "https://localhost:${trusted}"
+    let hello = bytes_from_string("hello")
+
+    // By address, no SNI is sent; by name, `localhost` is. ALPN `http/1.1`
+    // either way, and `host` as for `http`.
+    println(shown("get by address", get("${by_address}/echo").await))
+    println(shown("post by address", post("${by_address}/echo", "text/plain", hello).await))
+    println(shown("get by name", get("${by_name}/echo").await))
+    println(shown("post by name", post("${by_name}/echo", "text/plain", hello).await))
+    println(shown("scheme in capitals", get("HTTPS://127.0.0.1:${trusted}/echo").await))
+    let put = ClientRequest::new(Put, "${by_address}/echo")
+        .header("Authorization", "Bearer t")
+        .body(bytes_from_string("abc"))
+    println(shown("put", put.send().await))
+
+    // Each framing: by `content-length`, in chunks and to the close, each
+    // after `close_notify`; then without it, a whole body by its length
+    // accepted, and a body to the close refused, since a cut cannot be seen
+    // otherwise.
+    println(shown("by its length", get("${by_address}/length").await))
+    println(shown("chunked", get("${by_address}/chunked").await))
+    println(shown("to the close", get("${by_address}/close").await))
+    println(shown("by its length, no close_notify", get("${by_address}/length-unclean").await))
+    println(shown("to the close, no close_notify", get("${by_address}/close-unclean").await))
+
+    // 1 MiB, in many TLS records.
+    let pattern = "0123456789abcdef".repeat(65536)
+    match get("${by_address}/large").await {
+        Ok(r) => {
+            let same = r.body.to_string().unwrap_or("") == pattern
+            println("1 MiB: ${r.status} ${r.body.len()} bytes, as sent ${same}")
+        }
+        Err(e) => println("1 MiB: ${kind_name(e.kind)} ${e.message}")
+    }
+
+    // A server that speaks TLS 1.2 alone.
+    let tls12 = p[1]
+    println(shown("TLS 1.2 alone", get("https://127.0.0.1:${tls12}/echo").await))
+
+    // Redirects: from `http` to `https`, another origin by its scheme, so
+    // the request's own `authorization` is dropped; on the TLS server itself,
+    // where it is kept; and from `https` to `http`, refused with `Tls`
+    // before anything is connected to port 1.
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let plain = match l.local_port() {
+        Ok(port) => port
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let app = Server::new().get("/to-https", |req: Request| to_https(trusted, req))
+    let _ = spawn(app.listen_on(l))
+    let owned = |url: String| ClientRequest::new(Get, url).header("Authorization", "Bearer t")
+    println(shown("from http to https", owned("http://127.0.0.1:${plain}/to-https").send().await))
+    println(shown("on the TLS server", owned("${by_address}/moved").send().await))
+    println(shown("from https to http", owned("${by_address}/to-http").send().await))
+    exit(0)
+}

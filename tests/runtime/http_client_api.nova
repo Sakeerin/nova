@@ -236,8 +236,8 @@ async fn main() {
         Err(e) => println("not utf-8: ${kind_name(e.kind)} ${e.message}")
     }
 
-    // Every URL the client refuses, and `https`, before any lookup; PORT
-    // stands for the server's port.
+    // Every URL the client refuses, before any lookup; PORT stands for the
+    // server's port.
     let refused = [
         "ftp://127.0.0.1/",
         "127.0.0.1/echo",
@@ -256,8 +256,6 @@ async fn main() {
         "http://127.0.0_1/",
         "http://[127.0.0.1;]/",
         "http://[127.0.0.1]:PORT/echo",
-        "https://127.0.0.1/",
-        "HTTPS://127.0.0.1:PORT/",
     ]
     for url in refused {
         println(shown("url ${url}", get("${port}".join(url.split("PORT"))).await))

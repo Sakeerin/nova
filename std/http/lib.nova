@@ -1,6 +1,6 @@
 //! An HTTP/1.1 server and client: requests read and parsed, responses built
 //! and written, a router that sends each request to a handler by its method
-//! and path, and a client that sends requests over plain HTTP.
+//! and path, and a client that sends requests over HTTP and HTTPS.
 //!
 //! `Server` is the simple way in: give it a handler for each method and path
 //! pattern with `get`, `post`, `put`, `delete` or `route`, and one for every
@@ -19,9 +19,11 @@
 //! `ClientRequest` any other, with headers of its own, a deadline and limits
 //! on the body and on the redirects followed. A response of any status is
 //! `Ok`; an `HttpError` says why no response came that the client could
-//! read. It speaks plain HTTP only: an `https` URL is refused. Every
-//! module sees these names without an import, and a module's own definition
-//! of one of them shadows the one here.
+//! read. An `https` request goes over TLS 1.3 or 1.2, the server's
+//! certificate checked against Mozilla's root certificates, which each
+//! program carries from the `nova` that built it. Every module sees these
+//! names without an import, and a module's own definition of one of them
+//! shadows the one here.
 //!
 //! Only `Content-Length` says how long a request's body is: chunked transfer
 //! encoding is not supported in a request, and a chunked request's body is
@@ -106,9 +108,10 @@
 // function. Routes by method, `:name` parameters
 // (`req.params`), `405`, and the form, query and cookie readers shipped in
 // Phase 4.7 (docs/superpowers/specs/2026-10-21-phase-4-7-fullstack-blog-design.md
-// §3). The client, `get`, `post` and `ClientRequest`, over plain HTTP, is
-// 6.5a's (that spec's §3.2 and §3.3), at the end of this file; `https` waits
-// for 6.5b. `Server::listen` shuts down gracefully on SIGTERM or SIGINT
+// §3). The client, `get`, `post` and `ClientRequest`, is 6.5a's (that spec's
+// §3.2 and §3.3), at the end of this file, and its HTTPS 6.5b's
+// (docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md
+// §3.4). `Server::listen` shuts down gracefully on SIGTERM or SIGINT
 // (Ctrl+Break or Ctrl+C on Windows); see its own comment and
 // docs/adr/0022-process-shutdown-signals.md. See also
 // docs/adr/0019-offset-table-intrinsic-boundary.md and section 6's own dated
@@ -255,8 +258,8 @@ pub type HttpErrorKind =
     | Connect
     /// The request's deadline passed before its response had arrived whole.
     | Timeout
-    /// TLS failed. The client does not support `https` yet, and refuses an
-    /// `https` URL, or a redirect to one, with this kind.
+    /// TLS failed: the handshake or the server's certificate, or a redirect
+    /// from `https` to `http`, which the client refuses.
     | Tls
     /// More redirects came than the request's `max_redirects` allows.
     | TooManyRedirects
@@ -272,13 +275,15 @@ pub record HttpError {
     pub kind: HttpErrorKind,
     /// A short description, such as `duplicate Content-Length header`. For a
     /// `Transport` error it is the connection's own error message, or
-    /// `connection closed mid-head` or `connection closed mid-body`. The
-    /// client's say what failed: `invalid URL: ` and what is wrong with it,
-    /// the runtime's `cannot look up <host>: ` and why, `cannot connect to
-    /// <host>:<port>: ` and why, `the request took longer than <ms> ms`,
-    /// `https is not supported yet`, `more than <n> redirects`, or what the
-    /// response got wrong, such as `malformed chunked body`. None holds more
-    /// of the URL than its host and port.
+    /// `connection closed mid-head` or `connection closed mid-body`, or over
+    /// TLS `the connection closed without TLS close_notify`. The client's
+    /// say what failed: `invalid URL: ` and what is wrong with it, the
+    /// runtime's `cannot look up <host>: ` and why, `cannot connect to
+    /// <host>:<port>: ` and why, `TLS with <host>:<port> failed: ` and why,
+    /// `a redirect from https to http is refused`, `the request took longer
+    /// than <ms> ms`, `more than <n> redirects`, or what the response got
+    /// wrong, such as `malformed chunked body`. None holds more of the URL
+    /// than its host and port.
     pub message: String,
 }
 
@@ -2311,21 +2316,26 @@ fn holds(names: Vec<String>, name: String) -> Bool {
 }
 
 // ---------------------------------------------------------------------------
-// The client: `get`, `post` and `ClientRequest`, over plain HTTP (spec
+// The client: `get`, `post` and `ClientRequest`, over HTTP (spec
 // docs/superpowers/specs/2026-12-08-phase-6-5a-the-http-client-and-handlers-that-await-design.md
-// §3.2, §3.3).
+// §3.2, §3.3) and HTTPS (spec
+// docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md
+// §3.4).
 //
 // One connection per request, `connection: close` sent and the connection
 // closed after the response, on every path, success or error. One deadline
 // covers the whole exchange, from `send`'s start to the body's end, and each
 // wait gets what is left of it: the connect through `net_connect_timeout`,
-// which closes its own socket at the deadline (spec §3.4.4), the write under
-// `std/time`'s `timeout`, and each read through `read_timeout`. So no wait
-// of the client is without a deadline. The exchange runs in a task of its
-// own, which `send` joins: a caller abandoned under a `timeout`, such as a
-// handler past the server's request deadline, leaves that task to finish by
-// its own deadline and close its socket. A returning `main` waits for it, as
-// for every task (`block_on`); `exit` does not.
+// which closes its own socket at the deadline (spec §3.4.4), for `https` the
+// TLS handshake through `net_tls_handshake`, which gives up at the deadline
+// it is given, the write under `std/time`'s `timeout`, and each read through
+// `read_timeout`. So no wait of the client is without a deadline. Over TLS,
+// the runtime's TLS session serves `TcpStream`'s reads, writes and close
+// under the same descriptor, and `close` sends `close_notify`. The exchange
+// runs in a task of its own, which `send` joins: a caller abandoned under a
+// `timeout`, such as a handler past the server's request deadline, leaves
+// that task to finish by its own deadline and close its socket. A returning
+// `main` waits for it, as for every task (`block_on`); `exit` does not.
 //
 // The response head is parsed by one intrinsic, `http_parse_response`, the
 // request parser's twin (spec §3.3.3), from at most the first 65,536 bytes
@@ -2451,8 +2461,7 @@ pub async fn post(url: String, content_type: String, body: Bytes) -> Result<Resp
 /// character must be visible ASCII, from `!` to `~`: the client encodes
 /// nothing, so a space or a character outside ASCII is refused, and so is
 /// user information, `name:password@`, before the host. Without a port, the
-/// port is 80 for `http`. An `https` URL is refused: TLS is not supported
-/// yet.
+/// port is 80 for `http` and 443 for `https`.
 ///
 /// The client reads no proxy settings from the environment, such as
 /// `HTTP_PROXY`, and keeps no connection open between requests.
@@ -2661,19 +2670,21 @@ impl ClientRequest {
     ///
     /// Returns an `HttpError`, before anything is sent, of kind `Timeout`
     /// for a deadline below 1, `BadRequestLine` for a method that is not an
-    /// HTTP token, `BadHeader` for a header that cannot be sent, `InvalidUrl`
-    /// for a URL the client cannot read, and `Tls` for an `https` one; then
-    /// `Resolve` if the host cannot be looked up, `Connect` if no address
-    /// takes the connection, whatever each address's error, `Timeout` once
-    /// the deadline has passed and never before, `Transport`
-    /// if a write or a read fails or the connection closes before the
-    /// response is whole, `HeadTooLarge` or `TooManyHeaders` for a head over
-    /// 65,536 bytes or 100 headers, `InvalidUtf8` for a header value that is
-    /// not UTF-8, `BodyTooLarge` for a body over `max_body_bytes`,
+    /// HTTP token, `BadHeader` for a header that cannot be sent, and
+    /// `InvalidUrl` for a URL the client cannot read; then `Resolve` if the
+    /// host cannot be looked up, `Connect` if no address takes the
+    /// connection, whatever each address's error, `Tls` if the TLS handshake
+    /// fails or the server's certificate is refused, `Timeout` once the
+    /// deadline has passed and never before, `Transport` if a write or a
+    /// read fails or the connection closes before the response is whole, or
+    /// a TLS connection ends without `close_notify` where that could cut a
+    /// body short, `HeadTooLarge` or `TooManyHeaders` for a head over 65,536
+    /// bytes or 100 headers, `InvalidUtf8` for a header value that is not
+    /// UTF-8, `BodyTooLarge` for a body over `max_body_bytes`,
     /// `TooManyRedirects` for a redirect past `max_redirects`, `Tls` for a
-    /// redirect to an `https` URL, and `BadResponse` for a response it cannot
-    /// read, a redirect to a location in another scheme or that a URL cannot
-    /// hold among them.
+    /// redirect from `https` to `http`, and `BadResponse` for a response it
+    /// cannot read, a redirect to a location in another scheme or that a URL
+    /// cannot hold among them.
     ///
     /// A request to a server this example starts on the loopback address,
     /// and one the client refuses:
@@ -2758,7 +2769,6 @@ async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
         Ok(u) => u
         Err(e) => return Err(e)
     }
-    if u.scheme == "https" { return Err(no_tls()) }
     // A copy of its own, which a redirect changes for the hops after it:
     // `r` is the caller's, and a record is shared on assignment.
     let mut hop = copied(r)
@@ -2788,9 +2798,10 @@ async fn exchange(r: ClientRequest) -> Result<Response, HttpError> {
     Err(too_late(r.deadline_ms))
 }
 
-// One hop: a connection to `u` made with what is left of the deadline, the
-// request written and its response read, and the connection closed, whatever
-// the result.
+// One hop: a connection to `u` made with what is left of the deadline, and
+// for `https` a TLS handshake over it with what is then left (6.5b spec
+// §3.4), the request written and its response read, and the connection
+// closed, whatever the result.
 async fn hop_to(r: ClientRequest, u: ClientUrl, started: Instant) -> Result<Response, HttpError> {
     let left = r.deadline_ms - started.elapsed().as_millis()
     if left < 1 { return Err(too_late(r.deadline_ms)) }
@@ -2812,6 +2823,25 @@ async fn hop_to(r: ClientRequest, u: ClientUrl, started: Instant) -> Result<Resp
         return Err(HttpError { kind: Connect, message: "cannot connect to ${addr}: ${why}" })
     }
     let conn = TcpStream { fd: decode_count(fs_take_bytes()) }
+    if u.scheme == "https" {
+        let left = r.deadline_ms - started.elapsed().as_millis()
+        if left < 1 {
+            let _ = conn.close().await
+            return Err(too_late(r.deadline_ms))
+        }
+        // Straight-line from the await to the slot read, as the connect's
+        // is. The certificate is checked against `u.host`, lower-cased and
+        // without brackets; the message names `addr`, the host and port.
+        // Status 6 is the handshake's deadline, which is the exchange's:
+        // the handshake counts it from a clock read after `left`'s.
+        let shook = net_tls_handshake(conn.fd, u.host, left).await
+        if shook != 0 {
+            let why = fs_last_error_message()
+            let _ = conn.close().await
+            if shook == 6 { return Err(too_late(r.deadline_ms)) }
+            return Err(HttpError { kind: Tls, message: "TLS with ${addr} failed: ${why}" })
+        }
+    }
     let c = Incoming {
         conn: conn,
         buf: bytes_from_string(""),
@@ -3377,7 +3407,8 @@ fn is_redirect(status: Int) -> Bool {
 // anything else a relative path, merged with `from`'s path up to its last
 // `/`. The fragment is dropped, and the path's `.` and `..` segments removed
 // (RFC 3986 §5.2.4). A location in another scheme, or one `url_of` refuses,
-// is `BadResponse`; an `https` one is `Tls`, as an `https` URL is.
+// is `BadResponse`; one from `https` to `http` is `Tls`, a downgrade the
+// client refuses before it connects anywhere (6.5b spec §3.4).
 fn redirect_url(from: ClientUrl, location: String) -> Result<ClientUrl, HttpError> {
     let mut reference = location
     match reference.index_of("#") {
@@ -3403,7 +3434,9 @@ fn redirect_url(from: ClientUrl, location: String) -> Result<ClientUrl, HttpErro
         Ok(u) => u
         Err(_) => return Err(bad_response("a redirect's location cannot be followed"))
     }
-    if u.scheme == "https" { return Err(no_tls()) }
+    if from.scheme == "https" && u.scheme == "http" {
+        return Err(HttpError { kind: Tls, message: "a redirect from https to http is refused" })
+    }
     let target = without_dot_segments(u.target)
     Ok(ClientUrl { scheme: u.scheme, host: u.host, port: u.port, target: target })
 }
@@ -3506,8 +3539,6 @@ fn bad_url(what: String) -> HttpError {
 }
 
 fn bad_response(what: String) -> HttpError { HttpError { kind: BadResponse, message: what } }
-
-fn no_tls() -> HttpError { HttpError { kind: Tls, message: "https is not supported yet" } }
 
 // The deadline as at least 0, as `max_body_bytes` takes a limit.
 fn too_late(ms: Int) -> HttpError {

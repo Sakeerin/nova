@@ -1,0 +1,8 @@
+unknown issuer: Tls TLS with 127.0.0.1:PORT failed: invalid peer certificate: UnknownIssuer
+another name: Tls TLS with localhost:PORT failed: invalid peer certificate: certificate not valid for name "localhost"; certificate is only valid for DnsName("example.test")
+a plain HTTP server: Tls TLS with 127.0.0.1:PORT failed: received corrupt message of type InvalidContentType
+  the server: the client closed true
+closed after the ClientHello: Tls TLS with 127.0.0.1:PORT failed: the connection closed during the TLS handshake
+  the server: it read a ClientHello true
+a silent server: Timeout the request took longer than 300 ms bounded true
+  the server: the client closed true
