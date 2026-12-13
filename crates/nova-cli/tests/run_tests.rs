@@ -10822,16 +10822,17 @@ fn http_client_https_failures_runs() {
     assert_eq!(ends, expected);
 }
 
-/// The program `https_without_the_test_roots_is_unknown_issuer` and
-/// `https_with_a_bad_test_roots_file_is_tls` run, in a directory of the
-/// test's own, `nova-https-test-<label>`: one `get` to `url`, and its
-/// result's kind, `Tls` or another, and message.
+/// The program `https_without_the_test_roots_is_unknown_issuer`,
+/// `https_with_a_bad_test_roots_file_is_tls` and the two reset tests run,
+/// in a directory of the test's own, `nova-https-test-<label>`: one `get`
+/// to `url`, and its result's kind, `Tls`, `Transport` or another, and
+/// message.
 fn one_https_get(label: &str, url: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nova-https-test-{label}"));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.join("main.nova");
     let source = format!(
-        "async fn main() {{\n    match get(\"{url}\").await {{\n        Ok(r) => println(\"Ok ${{r.status}}\")\n        Err(e) => {{\n            let kind = match e.kind {{\n                Tls => \"Tls\"\n                _ => \"another kind\"\n            }}\n            println(\"${{kind}} ${{e.message}}\")\n        }}\n    }}\n}}\n"
+        "async fn main() {{\n    match get(\"{url}\").await {{\n        Ok(r) => println(\"Ok ${{r.status}}\")\n        Err(e) => {{\n            let kind = match e.kind {{\n                Tls => \"Tls\"\n                Transport => \"Transport\"\n                _ => \"another kind\"\n            }}\n            println(\"${{kind}} ${{e.message}}\")\n        }}\n    }}\n}}\n"
     );
     std::fs::write(&path, source).expect("write the program");
     path
@@ -10893,6 +10894,107 @@ fn https_with_a_bad_test_roots_file_is_tls() {
     assert_eq!(
         got(&empty),
         format!("{prefix}{} holds no certificate\n", empty.display())
+    );
+}
+
+/// The program [`one_https_get`] wrote, built by `nova build` beside it and
+/// run there with `NOVA_TEST_TLS_ROOTS` naming the test CA: what it printed,
+/// and how it exited. A program `nova build` links runs from a C `main` and
+/// never ignores `SIGPIPE`, as `nova` itself does, so a write that raised
+/// it would end the program with no line printed.
+#[cfg(unix)]
+fn built_and_run(program: &std::path::Path) -> (String, std::process::ExitStatus) {
+    let exe = program.with_file_name("main");
+    nova()
+        .arg("build")
+        .arg(program)
+        .arg("-o")
+        .arg(&exe)
+        .assert()
+        .success();
+    let out = Command::new(&exe)
+        .env("NOVA_TEST_TLS_ROOTS", tls_file("ca.pem"))
+        .timeout(std::time::Duration::from_secs(120))
+        .output()
+        .expect("run the built program");
+    let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    (stdout, out.status)
+}
+
+/// A server that resets the connection in the handshake: it reads the
+/// ClientHello's record header and closes with the rest of it unread
+/// (the spec's amendment, item 7), so the client's next read gets the
+/// system's reset, and its close then writes `close_notify` to a reset
+/// connection. The built program prints its `Tls` line and exits 0, where
+/// `rustls`' `write_tls`, which writes with `write_vectored` and so with no
+/// `MSG_NOSIGNAL`, had it killed by `SIGPIPE` (ADR 0068 §15, the review's
+/// first finding). Unix only: Windows has no `SIGPIPE`.
+#[cfg(unix)]
+#[test]
+fn a_built_program_outlives_a_reset_in_the_handshake() {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("local_addr").port();
+    let server = std::thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().expect("accept");
+        let mut header = [0u8; 5];
+        tcp.read_exact(&mut header)
+            .expect("the ClientHello's record header");
+    });
+    let program = one_https_get(
+        "reset-in-handshake",
+        &format!("https://127.0.0.1:{port}/echo"),
+    );
+    let (stdout, status) = built_and_run(&program);
+    server.join().expect("the server");
+    assert!(
+        status.success(),
+        "the built program: {status}; it printed {stdout:?}"
+    );
+    let prefix = format!("Tls TLS with 127.0.0.1:{port} failed: Connection reset by peer");
+    assert!(stdout.starts_with(&prefix), "{stdout:?}");
+}
+
+/// A server that resets the connection after the handshake, while the
+/// client reads: it shakes hands, waits for the request and closes with it
+/// unread, so the client's read of the response gets the system's reset,
+/// and its close then writes `close_notify` to a reset connection. The
+/// built program prints its `Transport` line and exits 0, as above. Over
+/// TLS 1.2, whose server ends its handshake before the client may send the
+/// request, so the request is still in the socket at the close; over TLS
+/// 1.3 the server's last read of its handshake could take it in too. Unix
+/// only.
+#[cfg(unix)]
+#[test]
+fn a_built_program_outlives_a_reset_while_it_reads() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("local_addr").port();
+    let config = tls_server_config("server.pem", "server-key.pem", true);
+    let server = std::thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().expect("accept");
+        let limit = Some(std::time::Duration::from_secs(10));
+        tcp.set_read_timeout(limit).expect("a read timeout");
+        tcp.set_write_timeout(limit).expect("a write timeout");
+        let mut conn = rustls::ServerConnection::new(config).expect("a server session");
+        while conn.is_handshaking() {
+            conn.complete_io(&mut tcp).expect("the server's handshake");
+        }
+        while conn.wants_write() {
+            conn.write_tls(&mut tcp).expect("the server's last records");
+        }
+        let mut first = [0u8; 1];
+        tcp.peek(&mut first).expect("the request's first byte");
+    });
+    let program = one_https_get("reset-in-read", &format!("https://127.0.0.1:{port}/echo"));
+    let (stdout, status) = built_and_run(&program);
+    server.join().expect("the server");
+    assert!(
+        status.success(),
+        "the built program: {status}; it printed {stdout:?}"
+    );
+    assert!(
+        stdout.starts_with("Transport Connection reset by peer"),
+        "{stdout:?}"
     );
 }
 

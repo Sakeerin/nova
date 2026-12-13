@@ -2832,13 +2832,17 @@ async fn hop_to(r: ClientRequest, u: ClientUrl, started: Instant) -> Result<Resp
         // Straight-line from the await to the slot read, as the connect's
         // is. The certificate is checked against `u.host`, lower-cased and
         // without brackets; the message names `addr`, the host and port.
-        // Status 6 is the handshake's deadline, which is the exchange's:
-        // the handshake counts it from a clock read after `left`'s.
+        // Status 6 is the deadline once it has passed on this exchange's
+        // clock, which it always has when the handshake gives up at its own
+        // deadline, counted from a clock read after `left`'s; before then it
+        // is the socket's own timeout, a TLS failure as any other.
         let shook = net_tls_handshake(conn.fd, u.host, left).await
         if shook != 0 {
             let why = fs_last_error_message()
             let _ = conn.close().await
-            if shook == 6 { return Err(too_late(r.deadline_ms)) }
+            if shook == 6 && r.deadline_ms - started.elapsed().as_millis() < 1 {
+                return Err(too_late(r.deadline_ms))
+            }
             return Err(HttpError { kind: Tls, message: "TLS with ${addr} failed: ${why}" })
         }
     }
