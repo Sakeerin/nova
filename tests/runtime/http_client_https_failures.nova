@@ -1,0 +1,196 @@
+// `std/http`'s client when TLS fails (6.5b spec §3.4; §5 item 1): two TLS
+// servers `run_tests.rs`'s `https_golden` starts on 127.0.0.1, whose ports
+// it writes to a file for this program, one presenting a leaf of a second
+// CA, which nothing trusts, and one the test CA's leaf for `example.test`
+// alone; and three servers of this program's own, on ports it bound
+// itself, that never speak TLS: one answers with a plain HTTP response and
+// reads until the client closes, one closes once it has read the
+// ClientHello, and one accepts and says nothing. Each failure is `Tls`,
+// `TLS with <host>:PORT failed: ` and why, PORT standing for the port, but
+// the silent server's, which is `Timeout` at the request's deadline, the
+// time it took checked against wide bounds and printed as `bounded true`.
+// After each of its own servers' lines, the program shows what that server
+// saw: the client closing, or a ClientHello. Each of its servers holds its
+// connection for 15 seconds at most, so a client that waited without a
+// deadline would get another error, after far longer. No host but
+// `127.0.0.1` and `localhost` is named. The program ends with `exit`.
+
+// How long each of this program's servers holds its connection.
+const HOLD_MS: Int = 15000
+
+// The client's deadline against the silent server, and the most a request
+// may take on a slow machine.
+const DEADLINE_MS: Int = 300
+
+const BOUND_MS: Int = 10000
+
+// The ports `https_golden` wrote, in its order: two this program leaves to
+// `http_client_https`, then the untrusted CA's server and the
+// `example.test` one.
+async fn ports() -> [String] {
+    match read_to_string("${temp_dir()}/nova_http_client_https_failures_ports.txt").await {
+        Ok(text) => text.trim().split(" ")
+        Err(e) => panic("read the ports file: ${e.message}")
+    }
+}
+
+// The name of each kind, as a match on all seventeen writes it.
+fn kind_name(k: HttpErrorKind) -> String {
+    match k {
+        HeadTooLarge => "HeadTooLarge"
+        TooManyHeaders => "TooManyHeaders"
+        BadRequestLine => "BadRequestLine"
+        BadHeader => "BadHeader"
+        BadNewline => "BadNewline"
+        IncompleteHeadFields => "IncompleteHeadFields"
+        SliceOutOfBuffer => "SliceOutOfBuffer"
+        InvalidUtf8 => "InvalidUtf8"
+        BodyTooLarge => "BodyTooLarge"
+        Transport => "Transport"
+        InvalidUrl => "InvalidUrl"
+        Resolve => "Resolve"
+        Connect => "Connect"
+        Timeout => "Timeout"
+        Tls => "Tls"
+        TooManyRedirects => "TooManyRedirects"
+        BadResponse => "BadResponse"
+    }
+}
+
+// A response's status, or an error's kind and message, `port` shown as
+// PORT.
+fn shown(label: String, r: Result<Response, HttpError>, port: String) -> String {
+    match r {
+        Ok(resp) => "${label}: ${resp.status}"
+        Err(e) => "${label}: ${kind_name(e.kind)} ${":PORT".join(e.message.split(":${port}"))}"
+    }
+}
+
+// Whether the client closes `conn` within `HOLD_MS`: its end of the stream,
+// or an error, after whatever it sent.
+async fn closed_by_the_client(conn: TcpStream) -> Bool {
+    let started = Instant::now()
+    while started.elapsed().as_millis() < HOLD_MS {
+        match conn.read_timeout(4096, HOLD_MS).await {
+            Ok(b) => { if b.len() == 0 { return true } }
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => return true
+                }
+            }
+        }
+    }
+    false
+}
+
+// Whether `conn` gives one whole TLS record within `HOLD_MS`, a handshake
+// record (type 22) holding a ClientHello (type 1). The record is read to its
+// last byte, so a close after it leaves nothing unread.
+async fn read_a_hello(conn: TcpStream) -> Bool {
+    let started = Instant::now()
+    let mut got = bytes_from_string("")
+    while started.elapsed().as_millis() < HOLD_MS {
+        if got.len() >= 5 {
+            let length = got.byte_at(3).unwrap_or(0) * 256 + got.byte_at(4).unwrap_or(0)
+            if got.len() >= 5 + length {
+                return got.byte_at(0).unwrap_or(0) == 22 && got.byte_at(5).unwrap_or(0) == 1
+            }
+        }
+        match conn.read_timeout(4096, HOLD_MS).await {
+            Ok(b) => {
+                if b.len() == 0 { return false }
+                got = got.concat(b)
+            }
+            Err(e) => {
+                match e.kind {
+                    TimedOut => {}
+                    _ => return false
+                }
+            }
+        }
+    }
+    false
+}
+
+// One connection to this program's server `kind` on `l`: `plain` answers
+// in plain HTTP and reads until the client closes, `closer` reads the
+// ClientHello and closes, and `silent` says nothing and reads until the
+// client closes; what it saw is pushed onto `saw`.
+async fn own(kind: String, l: TcpListener, mut saw: Vec<String>) {
+    match l.accept().await {
+        Ok(conn) => {
+            if kind == "plain" {
+                let wire = bytes_from_string("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi")
+                let _ = conn.write(wire).await
+                saw.push("the client closed ${closed_by_the_client(conn).await}")
+            } else if kind == "closer" {
+                saw.push("it read a ClientHello ${read_a_hello(conn).await}")
+            } else {
+                saw.push("the client closed ${closed_by_the_client(conn).await}")
+            }
+            let _ = conn.close().await
+        }
+        Err(e) => saw.push("accept: ${e.message}")
+    }
+}
+
+// A server of this program's own, `kind`, on a port it binds, serving one
+// connection: its port.
+fn started(kind: String, saw: Vec<String>) -> String {
+    let l = match bind("127.0.0.1:0") {
+        Ok(l) => l
+        Err(e) => panic("bind: ${e.message}")
+    }
+    let port = match l.local_port() {
+        Ok(port) => port
+        Err(e) => panic("local_port: ${e.message}")
+    }
+    let _ = spawn(own(kind, l, saw))
+    "${port}"
+}
+
+// What this program's server saw, `saw`'s entry `at`, once it is there or
+// `BOUND_MS` has passed.
+async fn server_saw(saw: Vec<String>, at: Int) {
+    let waited = Instant::now()
+    while saw.len() <= at && waited.elapsed().as_millis() < BOUND_MS {
+        sleep(Duration::from_millis(10)).await
+    }
+    println("  the server: ${saw.get(at).unwrap_or("nothing")}")
+}
+
+async fn main() {
+    let p = ports().await
+    let untrusted = p[2]
+    let other_name = p[3]
+    let saw: Vec<String> = Vec::new()
+
+    // The server's certificate refused: a CA the test does not trust, and a
+    // leaf for another name.
+    println(shown("unknown issuer", get("https://127.0.0.1:${untrusted}/echo").await, untrusted))
+    println(shown("another name", get("https://localhost:${other_name}/echo").await, other_name))
+
+    // A server that answers in plain HTTP, and one that closes after the
+    // ClientHello.
+    let plain = started("plain", saw)
+    println(shown("a plain HTTP server", get("https://127.0.0.1:${plain}/").await, plain))
+    server_saw(saw, 0).await
+    let closer = started("closer", saw)
+    let closed = get("https://127.0.0.1:${closer}/").await
+    println(shown("closed after the ClientHello", closed, closer))
+    server_saw(saw, 1).await
+
+    // A server that says nothing: the handshake waits for the request's one
+    // deadline, and no longer.
+    let silent = started("silent", saw)
+    let from = Instant::now()
+    let r = ClientRequest::new(Get, "https://127.0.0.1:${silent}/")
+        .timeout_ms(DEADLINE_MS)
+        .send().await
+    let ms = from.elapsed().as_millis()
+    let bounded = ms >= DEADLINE_MS && ms <= BOUND_MS
+    println("${shown("a silent server", r, silent)} bounded ${bounded}")
+    server_saw(saw, 2).await
+    exit(0)
+}

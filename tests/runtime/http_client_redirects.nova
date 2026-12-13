@@ -17,8 +17,7 @@
 // request's own `authorization`, `cookie` and `host`, and back to A without
 // them still; statuses not followed; `max_redirects`; chains of 10 and 11; a
 // redirect's body left unread and its connection closed; the locations
-// refused, an `https` one before any connect; and one deadline over every
-// hop. No host but `127.0.0.1` is named. The servers serve until the program
+// refused; and one deadline over every hop. No host but `127.0.0.1` is named. The servers serve until the program
 // ends, so it ends with `exit`.
 
 // The client's deadline over the slow chain, and the most it may take on a
@@ -94,7 +93,6 @@ fn answers(a: Int, b: Int) -> Map<String, String> {
     m.insert("/r/bare", "HTTP/1.1 301 Moved\r\ncontent-length: 4\r\n\r\nbare")
     let unread = "HTTP/1.1 302 Found\r\nlocation: /echo?unread\r\ncontent-length: 100000\r\n\r\n"
     m.insert("/r/unread", "${unread}only part of it")
-    m.insert("/r/https", moved(302, "https://127.0.0.1:${a}/echo"))
     m.insert("/r/ftp", moved(302, "ftp://127.0.0.1:${a}/file"))
     m.insert("/r/data", moved(302, "data:,hello"))
     m.insert("/r/space", moved(302, "/a b"))
@@ -366,10 +364,9 @@ async fn main() {
     }
     println("unread body: its connection closed by the client ${closed.get(0).unwrap_or(false)}")
 
-    // Locations the client refuses: an `https` one with `Tls`, before it
-    // connects anywhere, and another scheme, or one a URL cannot hold, with
-    // `BadResponse`. Each server read the first request only.
-    for target in ["/r/https", "/r/ftp", "/r/data", "/r/space", "/r/userinfo", "/r/no-host"] {
+    // Locations the client refuses: another scheme, or one a URL cannot
+    // hold, with `BadResponse`. Each server read the first request only.
+    for target in ["/r/ftp", "/r/data", "/r/space", "/r/userinfo", "/r/no-host"] {
         sent("refused ${target}", ClientRequest::new(Get, "${base}${target}"), log).await
     }
 

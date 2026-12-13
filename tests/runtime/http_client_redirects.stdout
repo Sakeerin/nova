@@ -85,8 +85,6 @@ unread body: 200 echoed by A
   A GET /r/unread
   A GET /echo?unread
 unread body: its connection closed by the client true
-refused /r/https: Tls https is not supported yet
-  A GET /r/https
 refused /r/ftp: BadResponse a redirect's location cannot be followed
   A GET /r/ftp
 refused /r/data: BadResponse a redirect's location cannot be followed

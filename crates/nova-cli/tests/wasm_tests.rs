@@ -3080,6 +3080,14 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("fs_write_then_read", "std/fs"),
     ("http_client_api", "std/http, std/net, std/process"),
     ("http_client_framing", "std/http, std/net, std/process"),
+    (
+        "http_client_https",
+        "std/fs, std/http, std/net, std/process",
+    ),
+    (
+        "http_client_https_failures",
+        "std/fs, std/http, std/net, std/process",
+    ),
     ("http_client_large", "std/http, std/net, std/process"),
     ("http_client_redirects", "std/http, std/net, std/process"),
     ("http_client_timeouts", "std/http, std/net, std/process"),

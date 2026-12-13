@@ -981,6 +981,7 @@ dependencies = [
  "nova-pm",
  "nova-runtime",
  "regex",
+ "rustls",
  "semver",
  "serde_json",
  "toml_edit",
