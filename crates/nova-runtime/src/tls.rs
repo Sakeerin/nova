@@ -61,6 +61,14 @@
 //!   watch still ends at it; only an `ms` below 0, which the client never
 //!   gives, means no deadline.
 //!
+//! The read's and the handshake's loops read the socket at most
+//! [`READS_A_POLL`] times a poll without progress, then park on read
+//! readiness, so a peer that sends without end what gives no plaintext
+//! cannot hold a poll past its deadline. And every write to the socket -- a
+//! flush, an alert's and the close's -- goes through [`Unsignalled`], so a
+//! write to a connection the peer has reset is an error, never the
+//! `SIGPIPE` that would end a program `nova build` links (ADR 0068 §15).
+//!
 //! A TLS failure is `INVALID_DATA` with `rustls`'s words -- alone in the
 //! handshake, whose caller prefixes them, and after "TLS failed: " on a read
 //! or a write -- once the alert `rustls` queued has had one attempt to go
@@ -186,7 +194,7 @@ impl TlsSession for TlsSock {
     fn close(mut self: Box<Self>) {
         let _ = catch_unwind(AssertUnwindSafe(|| {
             self.conn.send_close_notify();
-            let _ = self.conn.write_tls(&mut self.tcp);
+            let _ = write_tls(&mut self);
         }));
     }
 
@@ -247,6 +255,52 @@ fn tls_failed(words: &str) -> i64 {
     invalid_data(message)
 }
 
+/// The socket as `rustls`' `write_tls` writes to it: `TcpStream`'s own
+/// `write`, which sends with `MSG_NOSIGNAL` where the system has it, so a
+/// write to a connection the peer has reset is `EPIPE`, never `SIGPIPE`. A
+/// program `nova build` links runs from a C `main` that leaves `SIGPIPE`'s
+/// default, which ends the program, and `write_tls` writes with
+/// `write_vectored`, which for a `TcpStream` is `writev`, with no such flag:
+/// that killed a program whose TLS peer had reset the connection, at the
+/// close's `close_notify` (ADR 0068 §15, the review's first finding). This
+/// type has `write` and `flush` alone, so `Write`'s own `write_vectored`
+/// writes the first record through `write`, and the loops that call
+/// [`write_tls`] write the rest. macOS has no `MSG_NOSIGNAL`: `net.rs` sets
+/// `SO_NOSIGPIPE` on the sockets it connects and accepts. Windows has no
+/// `SIGPIPE`.
+struct Unsignalled<'a>(&'a mut TcpStream);
+
+impl Write for Unsignalled<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// One `write_tls` of `tls`'s session to its socket, through
+/// [`Unsignalled`]: every write this module makes to a socket.
+fn write_tls(tls: &mut TlsSock) -> std::io::Result<usize> {
+    tls.conn.write_tls(&mut Unsignalled(&mut tls.tcp))
+}
+
+/// The most times one poll of a read or a handshake reads the socket
+/// without progress -- plaintext for the read, the handshake's end for the
+/// handshake -- before it parks on read readiness, the socket still
+/// readable, so the poller wakes the task again at once: the deadline is
+/// checked before that park, and every other task on the thread has its
+/// turn. Without it, a peer that never stopped sending what gives no
+/// plaintext, such as TLS 1.3 session tickets, which `rustls` takes without
+/// limit, kept one poll reading past the deadline and the thread's other
+/// tasks waiting (ADR 0068 §15, the review's second finding). Eight:
+/// `rustls` reads the socket about 4 KiB a call, so the largest record TLS
+/// allows, 16 KiB and its overhead, takes five, and a read that is making
+/// progress never meets the bound; a handshake flight over 32 KiB parks
+/// once more on its way.
+const READS_A_POLL: usize = 8;
+
 /// What one flush of the records a session holds for its socket came to.
 enum Flushed {
     /// Nothing is left.
@@ -261,7 +315,7 @@ enum Flushed {
 /// or the socket takes no more.
 fn flush(tls: &mut TlsSock) -> Flushed {
     while tls.conn.wants_write() {
-        match tls.conn.write_tls(&mut tls.tcp) {
+        match write_tls(tls) {
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 return Flushed::Park(raw_socket_of(&tls.tcp));
@@ -273,8 +327,10 @@ fn flush(tls: &mut TlsSock) -> Flushed {
 }
 
 /// The read step: plaintext first, then the flush, then the socket, looping
-/// while the socket gives records (spec §3.1, R10).
+/// while the socket gives records (spec §3.1, R10), at most
+/// [`READS_A_POLL`] reads of it a poll.
 fn read_steps(tls: &mut TlsSock, buf: &mut Vec<u8>) -> ReadStep {
+    let mut reads = 0;
     loop {
         match tls.conn.reader().read(buf.as_mut_slice()) {
             Ok(n) => {
@@ -293,6 +349,10 @@ fn read_steps(tls: &mut TlsSock, buf: &mut Vec<u8>) -> ReadStep {
             Flushed::Park(socket) => return ReadStep::WouldBlock(socket, Interest::Write),
             Flushed::Failed(status) => return ReadStep::Done(status),
         }
+        if reads == READS_A_POLL {
+            return ReadStep::WouldBlock(raw_socket_of(&tls.tcp), Interest::Read);
+        }
+        reads += 1;
         match tls.conn.read_tls(&mut tls.tcp) {
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -301,7 +361,7 @@ fn read_steps(tls: &mut TlsSock, buf: &mut Vec<u8>) -> ReadStep {
             Err(e) => return ReadStep::Done(fail(&e)),
         }
         if let Err(e) = tls.conn.process_new_packets() {
-            let _ = tls.conn.write_tls(&mut tls.tcp);
+            let _ = write_tls(tls);
             return ReadStep::Done(tls_failed(&e.to_string()));
         }
     }
@@ -666,8 +726,10 @@ fn begin(fd: i64, host: &str) -> Result<(), i64> {
 
 /// The handshake's steps: flush; done once the session is no longer
 /// handshaking, its last flight flushed; else read the socket and process
-/// what it gave, looping while it gives.
+/// what it gave, looping while it gives, at most [`READS_A_POLL`] reads of
+/// it a poll.
 fn handshake_steps(tls: &mut TlsSock) -> HandshakeStep {
+    let mut reads = 0;
     loop {
         match flush(tls) {
             Flushed::Done => {}
@@ -677,6 +739,10 @@ fn handshake_steps(tls: &mut TlsSock) -> HandshakeStep {
         if !tls.conn.is_handshaking() {
             return HandshakeStep::Done(OK);
         }
+        if reads == READS_A_POLL {
+            return HandshakeStep::Park(raw_socket_of(&tls.tcp), Interest::Read);
+        }
+        reads += 1;
         match tls.conn.read_tls(&mut tls.tcp) {
             Ok(0) => {
                 return HandshakeStep::Done(fail(&std::io::Error::other(CLOSED_IN_HANDSHAKE)));
@@ -688,7 +754,7 @@ fn handshake_steps(tls: &mut TlsSock) -> HandshakeStep {
             Err(e) => return HandshakeStep::Done(fail(&e)),
         }
         if let Err(e) = tls.conn.process_new_packets() {
-            let _ = tls.conn.write_tls(&mut tls.tcp);
+            let _ = write_tls(tls);
             return HandshakeStep::Done(invalid_data(e.to_string()));
         }
     }
@@ -739,8 +805,12 @@ mod tests {
         nova_rt_net_read_timeout_future, nova_rt_net_write_future, register_stream_for_test,
         with_tls,
     };
+    use rustls::crypto::cipher::{OutboundChunks, OutboundPlainMessage};
     use rustls::pki_types::PrivateKeyDer;
-    use rustls::{HandshakeKind, ProtocolVersion, ServerConfig, ServerConnection};
+    use rustls::{
+        ConnectionTrafficSecrets, ContentType, HandshakeKind, ProtocolVersion, ServerConfig,
+        ServerConnection, SupportedCipherSuite,
+    };
     use std::net::{SocketAddr, TcpListener};
     use std::sync::mpsc;
     use std::thread::JoinHandle;
@@ -835,6 +905,16 @@ mod tests {
         after: impl FnOnce(&mut ServerConnection, &mut TcpStream) -> T + Send + 'static,
     ) -> (SocketAddr, Served<T>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        tls_server_on(listener, config, delay, after)
+    }
+
+    /// [`slow_tls_server`] on `listener`, bound and set up by the caller.
+    fn tls_server_on<T: Send + 'static>(
+        listener: TcpListener,
+        config: Arc<ServerConfig>,
+        delay: Duration,
+        after: impl FnOnce(&mut ServerConnection, &mut TcpStream) -> T + Send + 'static,
+    ) -> (SocketAddr, Served<T>) {
         let addr = listener.local_addr().expect("local_addr");
         let served = std::thread::spawn(move || {
             let (mut tcp, _) = listener.accept().map_err(|e| e.to_string())?;
@@ -1552,6 +1632,116 @@ mod tests {
         close(fd);
     }
 
+    /// A TLS 1.3 server that, once its handshake is done, sends session
+    /// tickets without end and no application data, until its peer is gone
+    /// or 60 s have passed: each a `NewSessionTicket` record sealed with
+    /// the server's own traffic key, which `rustls` hands out once the
+    /// session has nothing left to send. Its count of tickets sent.
+    fn endless_tickets_server() -> (SocketAddr, JoinHandle<Result<u64, String>>) {
+        let mut config = ticketless_server_config();
+        Arc::get_mut(&mut config)
+            .expect("a fresh configuration")
+            .enable_secret_extraction = true;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let served = std::thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().map_err(|e| e.to_string())?;
+            let _ = tcp.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = tcp.set_write_timeout(Some(Duration::from_secs(20)));
+            let mut conn = ServerConnection::new(config).map_err(|e| e.to_string())?;
+            while conn.is_handshaking() {
+                conn.complete_io(&mut tcp).map_err(|e| e.to_string())?;
+            }
+            while conn.wants_write() {
+                conn.write_tls(&mut tcp).map_err(|e| e.to_string())?;
+            }
+            let Some(SupportedCipherSuite::Tls13(suite)) = conn.negotiated_cipher_suite() else {
+                return Err("not TLS 1.3".to_string());
+            };
+            let secrets = conn
+                .dangerous_extract_secrets()
+                .map_err(|e| e.to_string())?;
+            let (mut seq, (key, iv)) = match secrets.tx {
+                (seq, ConnectionTrafficSecrets::Aes128Gcm { key, iv })
+                | (seq, ConnectionTrafficSecrets::Aes256Gcm { key, iv })
+                | (seq, ConnectionTrafficSecrets::Chacha20Poly1305 { key, iv }) => (seq, (key, iv)),
+                _ => return Err("an AEAD this test does not know".to_string()),
+            };
+            let mut seal = suite.aead_alg.encrypter(key, iv);
+            // A NewSessionTicket of 46 bytes: a lifetime of 3600 s, an
+            // age_add of 0, a nonce of one byte, a ticket of 32 and no
+            // extensions.
+            let mut ticket = vec![4, 0, 0, 46];
+            ticket.extend_from_slice(&3600u32.to_be_bytes());
+            ticket.extend_from_slice(&[0, 0, 0, 0, 1, 0, 0, 32]);
+            ticket.extend_from_slice(&[7; 32]);
+            ticket.extend_from_slice(&[0, 0]);
+            let give_up = Instant::now() + Duration::from_secs(60);
+            let mut sent = 0u64;
+            while Instant::now() < give_up {
+                let mut records = Vec::new();
+                for _ in 0..64 {
+                    let message = OutboundPlainMessage {
+                        typ: ContentType::Handshake,
+                        version: ProtocolVersion::TLSv1_3,
+                        payload: OutboundChunks::Single(&ticket),
+                    };
+                    let sealed = seal.encrypt(message, seq).map_err(|e| e.to_string())?;
+                    records.extend_from_slice(&sealed.encode());
+                    seq += 1;
+                }
+                if tcp.write_all(&records).is_err() {
+                    break;
+                }
+                sent += 64;
+            }
+            Ok(sent)
+        });
+        (addr, served)
+    }
+
+    /// A server that sends session tickets without end and no application
+    /// data: a read with a 50 ms deadline is `TIMED_OUT` at it, the tickets
+    /// read and processed meanwhile, never one poll spinning on them past
+    /// the deadline (ADR 0068 §15, the review's second finding). Run on a
+    /// thread of its own, so a read that spins fails this test rather than
+    /// hanging it.
+    #[test]
+    fn tickets_without_end_leave_a_read_its_deadline() {
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            trust_the_test_ca();
+            let (addr, served) = endless_tickets_server();
+            let fd = connect(addr);
+            let shook = outcome(handshake_future(fd, "127.0.0.1", 10_000));
+            assert_eq!((shook.status, shook.message.as_str()), (OK, ""));
+            let started = Instant::now();
+            // SAFETY: no pointer argument.
+            let read = outcome(unsafe { nova_rt_net_read_timeout_future(fd, 64, 50) });
+            let took = started.elapsed();
+            let tickets = with_tls(fd, |tls| tls.conn_for_test().tls13_tickets_received());
+            close(fd);
+            let sent = served.join().expect("server");
+            let _ = done.send((read.status, read.message, took, tickets, sent));
+        });
+        let (status, message, took, tickets, sent) = finished
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the read returned within 20 s");
+        assert_eq!(
+            (status, message.as_str()),
+            (
+                TIMED_OUT,
+                "read_timeout: the deadline passed before any data was available"
+            )
+        );
+        assert!(took < Duration::from_secs(5), "the read took {took:?}");
+        assert!(sent.is_ok(), "the server: {sent:?}");
+        assert!(
+            tickets.is_some_and(|n| n >= 100),
+            "tickets read: {tickets:?}"
+        );
+    }
+
     // -----------------------------------------------------------------------
     // Writes.
     // -----------------------------------------------------------------------
@@ -1628,16 +1818,32 @@ mod tests {
     /// still waiting for the socket: one attempt, never a wait. The client
     /// writes until a write has stayed parked for 200 ms, so the socket has
     /// no room left for what the session holds: a first refusal alone can
-    /// pass, the kernel making room again a moment later. Run on a thread of
-    /// its own, so a close that waits fails this test rather than hanging it.
+    /// pass, the kernel making room again a moment later. On Unix the
+    /// client's send buffer and the server's receive buffer are set small
+    /// first (H34), so what the two can hold is far less than what the
+    /// session holds, and no room the kernel makes again lets a close that
+    /// waits finish, as it once did with the system's sizes (ADR 0068 §15).
+    /// Run on a thread of its own, so a close that waits fails this test
+    /// rather than hanging it.
     #[test]
     fn close_returns_at_once_against_a_server_that_never_reads() {
         let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
             let (stop, hold) = mpsc::channel::<()>();
-            let (fd, served) = shaken("127.0.0.1", move |_, _| {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            #[cfg(unix)]
+            shrink_for_test(&listener, libc::SO_RCVBUF);
+            let config = server_config("server", &both_versions());
+            let (addr, served) = tls_server_on(listener, config, Duration::ZERO, move |_, _| {
                 let _ = hold.recv_timeout(Duration::from_secs(30));
             });
+            trust_the_test_ca();
+            let tcp = TcpStream::connect(addr).expect("connect");
+            #[cfg(unix)]
+            shrink_for_test(&tcp, libc::SO_SNDBUF);
+            let fd = register_stream_for_test(tcp);
+            let shook = outcome(handshake_future(fd, "127.0.0.1", 10_000));
+            assert_eq!((shook.status, shook.message.as_str()), (OK, ""));
             let data = vec![7u8; 1 << 20];
             let give_up = Instant::now() + Duration::from_secs(10);
             let mut fut = write_future(fd, &data);
@@ -1671,6 +1877,28 @@ mod tests {
             .recv_timeout(Duration::from_secs(20))
             .expect("close returned within 20 s");
         assert!(took < Duration::from_secs(1), "close took {took:?}");
+    }
+
+    /// Test-only, Unix: `socket`'s buffer `option`, `SO_SNDBUF` or
+    /// `SO_RCVBUF`, set to 4 KiB (Linux doubles it and keeps it from
+    /// growing), for a test that needs a socket to stay full (H34). A
+    /// listener's passes to the connections it accepts.
+    #[cfg(unix)]
+    fn shrink_for_test(socket: &impl std::os::unix::io::AsRawFd, option: libc::c_int) {
+        let size: libc::c_int = 4096;
+        // SAFETY: a live socket's descriptor, a `SOL_SOCKET` option that
+        // takes an `int`, and a pointer to one with its size, read during the
+        // call alone.
+        let rc = unsafe {
+            libc::setsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                std::ptr::addr_of!(size).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        assert_eq!(rc, 0, "setsockopt: {}", std::io::Error::last_os_error());
     }
 
     // -----------------------------------------------------------------------

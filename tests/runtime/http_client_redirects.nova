@@ -17,8 +17,8 @@
 // request's own `authorization`, `cookie` and `host`, and back to A without
 // them still; statuses not followed; `max_redirects`; chains of 10 and 11; a
 // redirect's body left unread and its connection closed; the locations
-// refused; and one deadline over every hop. No host but `127.0.0.1` is named. The servers serve until the program
-// ends, so it ends with `exit`.
+// refused; and one deadline over every hop. No host but `127.0.0.1` is
+// named. The servers serve until the program ends, so it ends with `exit`.
 
 // The client's deadline over the slow chain, and the most it may take on a
 // slow machine.

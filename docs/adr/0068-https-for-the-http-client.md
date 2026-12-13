@@ -16,8 +16,9 @@ its own, with its own spec, prototype, plan and pull request, and the
 Release workflow's run. There was no draft pull request, by the spec's
 R20; the figures here are local, each measured in the prototype on one
 Linux machine on 2026-12-11 and 2026-12-12 and labelled with the part
-that took it (§11), and name no CI run of this pull request (§14). It
-names `main`'s commits only.
+that took it (§11), with those of the review's fixes from the plan's
+last checks on the same machine (§15), and name no CI run of this pull
+request (§14). It names `main`'s commits only.
 
 The user's decisions, quoted as the spec's §11 quotes them; each option's
 name ends "(แนะนำ)", "recommended", and the words after it say what was
@@ -133,10 +134,11 @@ open". So `nova_rt_net_read_future`, `nova_rt_net_write_future`,
 descriptor with their symbols, signatures and tables unchanged, as H18
 asks.
 
-**The read step** (`read_steps`, `tls.rs:277`), looping while it makes
-progress: the session's plaintext first, `reader().read` into a buffer of
-the read's maximum, whose bytes are stashed as a plain read's are; `Ok(0)`,
-the peer's `close_notify`, is an empty read, the end of the stream; and
+**The read step** (`read_steps`, `tls.rs:332`), looping while it makes
+progress, at most eight reads of the socket a poll (§15): the session's
+plaintext first, `reader().read` into a buffer of the read's maximum,
+whose bytes are stashed as a plain read's are; `Ok(0)`, the peer's
+`close_notify`, is an empty read, the end of the stream; and
 `UnexpectedEof`, the end without it, is `INVALID_DATA`, "the connection
 closed without TLS close_notify". Then a flush of what the session holds
 for the socket, parking on **write** readiness; then `read_tls` from the
@@ -146,15 +148,15 @@ error, after one attempt to send the alert `rustls` queued, is
 while the session holds plaintext, which would wait for nothing, and never
 parks on the socket while an alert or a post-handshake message waits to go
 out (R10). `ReadStep::WouldBlock` carries the interest it parks on
-(`net.rs:1327`), `Interest::Read` for every stream, and `poll_read` and
+(`net.rs:1364`), `Interest::Read` for every stream, and `poll_read` and
 `poll_read_timeout` stage it, `poll_read_timeout` with its deadline in
 every park.
 
-**The write step** (`write_steps`, `tls.rs:312`): a flush of what is
+**The write step** (`write_steps`, `tls.rs:372`): a flush of what is
 pending, parking on write readiness; the plaintext queued once,
 `writer().write`, its count kept in the write future's third slot,
 `WRITE_SLOT_QUEUED`, -1 until set, the state now 24 bytes past the
-minimum where it was 16 (`net.rs:1522-1526`); then a flush until nothing
+minimum where it was 16 (`net.rs:1559-1563`); then a flush until nothing
 is left. A later poll skips the queueing, so no byte is queued twice, and
 a TLS write is done when its bytes have reached the socket, as a stream's
 is (R9). A stream's write ignores the slot.
@@ -162,10 +164,11 @@ is (R9). A stream's write ignores the slot.
 **Close** (H27): `nova_rt_net_close` takes the entry out of the table, the
 table's borrow ended (`take_socket`, `net.rs:375`); a TLS entry then
 queues `close_notify` once and makes one `write_tls` attempt on the
-non-blocking socket, its result ignored, and is dropped, closing the
-socket (`tls.rs:186-191`). It never waits: a peer that does not read, or a
-full send buffer, loses the alert. After a fatal alert `rustls` queues
-nothing more, so a session that failed sends its alert alone. Close stays
+non-blocking socket, through the writer every write of `tls.rs` goes
+through (§15), its result ignored, and is dropped, closing the socket
+(`tls.rs:194-199`). It never waits: a peer that does not read, or a full
+send buffer, loses the alert. After a fatal alert `rustls` queues nothing
+more, so a session that failed sends its alert alone. Close stays
 idempotent: a second close finds nothing.
 
 **No unwinding** (R13): `rustls` forbids unsafe code but is not panic-free
@@ -193,7 +196,7 @@ function (`crates/nova-runtime/src/task.rs:713-729`).
 
 `net_tls_handshake(fd: Int, host: String, ms: Int) -> Future<Int>`,
 `STD_ONLY` and native only, the symbol `nova_rt_net_tls_handshake_future`
-(`tls.rs:715`), MIR `(I64, Ptr, I64) -> Ptr`. Its state holds the
+(`tls.rs:781`), MIR `(I64, Ptr, I64) -> Ptr`. Its state holds the
 descriptor, the host's pointer in a scanned slot until the first poll has
 read it, the deadline and the tag.
 
@@ -211,15 +214,16 @@ dns name"; the configuration for the socket's peer (§3, §4); and
 `ClientConnection::new`, which queues the ClientHello. The entry becomes a
 TLS one under the same descriptor.
 
-**Each poll, the first included** (`handshake_steps`, `tls.rs:670`),
-looping while it makes progress: a flush, parking on write readiness;
-done, `OK` with no payload, once the session is no longer handshaking, its
-last flight flushed; else `read_tls`, parking on read readiness, the end
-of the stream being `OTHER`, "the connection closed during the TLS
-handshake", and a socket error the socket's own status and message; then
+**Each poll, the first included** (`handshake_steps`, `tls.rs:731`),
+looping while it makes progress, at most eight reads of the socket a poll
+as the read (§15): a flush, parking on write readiness; done, `OK` with no
+payload, once the session is no longer handshaking, its last flight
+flushed; else `read_tls`, parking on read readiness, the end of the stream
+being `OTHER`, "the connection closed during the TLS handshake", and a
+socket error the socket's own status and message; then
 `process_new_packets`, whose error, after one attempt to send the queued
 alert, is `INVALID_DATA` with `rustls`'s words alone, which the client
-prefixes. **Every park carries the deadline** (`tls.rs:621`), so a socket
+prefixes. **Every park carries the deadline** (`tls.rs:681`), so a socket
 the poller cannot watch still ends at it; a park due once the deadline has
 passed is `TIMED_OUT` instead, "the TLS handshake took longer than its
 deadline", words the client replaces with its own.
@@ -238,16 +242,16 @@ its own, so it is never abandoned between steps.
 ### 3. The configuration and the roots (H17, H24, H25, H26)
 
 **Built once per executor thread,** lazily, at its first handshake, in a
-`thread_local!` `OnceCell` (`tls.rs:341-345`), as every runtime table is
+`thread_local!` `OnceCell` (`tls.rs:401-405`), as every runtime table is
 per thread (ADR 0009), so the resumption cache is a thread's; a program
-has one executor thread. `config_with` (`tls.rs:470-478`):
+has one executor thread. `config_with` (`tls.rs:530-538`):
 `ClientConfig::builder_with_provider` over
 `rustls::crypto::ring::default_provider()`, never `builder()`, whose
 process-wide provider panics when a build enables two (R14);
 `with_protocol_versions(rustls::ALL_VERSIONS)`, TLS 1.3 and 1.2 with the
 `ring` provider's three TLS 1.3 suites and six TLS 1.2 ECDHE suites (H25);
 a `RootCertStore` of `webpki_roots::TLS_SERVER_ROOTS`, 112 anchors, built
-in (`tls.rs:427`), with no system store and no revocation check (H17); no
+in (`tls.rs:487`), with no system store and no revocation check (H17); no
 client certificate; ALPN `http/1.1`, a server that names no protocol
 being accepted (H26); `rustls`'s default resumption, in memory, up to 256
 server names, and no early data (H24); SNI for a name, as `rustls` sends
@@ -266,7 +270,7 @@ handshake whose socket's **peer** is a loopback address (`127.0.0.0/8` or
 `::1`: `IpAddr::is_loopback` of `peer_addr()`) uses a second
 configuration, the first with the file's certificates added to its roots;
 any other peer gets the first, whatever the variable says, so the variable
-cannot make a remote server trusted (`config_for`, `tls.rs:385-391`). It
+cannot make a remote server trusted (`config_for`, `tls.rs:445-451`). It
 is the peer that is checked, not the host's spelling: `localhost` reaches
 a loopback peer and is one (H30). It is read once a thread, when the first
 handshake to a loopback peer builds that configuration; unset or empty,
@@ -275,7 +279,7 @@ cannot be read, holds no certificate, or holds one its PEM parser or the
 root store refuses, fails every handshake to a loopback peer on that
 thread, `OTHER`, "NOVA_TEST_TLS_ROOTS: " and why: `cannot read <path>: `
 and the system's message, `<path> holds no certificate`, or the parser's
-words (`with_test_roots`, `tls.rs:433`). Other peers are unaffected. It
+words (`with_test_roots`, `tls.rs:493`). Other peers are unaffected. It
 is **not promised**: "Other `NOVA_` environment variables, which serve
 Nova's own tests and tools" are outside the promise
 (`docs/stability.md:77-78`), and it is documented in `tls.rs`'s module doc
@@ -299,16 +303,17 @@ header says. `.gitattributes` gains `*.pem text eol=lf`
 
 ### 5. The client (H7, H8, H9, H22, H23)
 
-**The handshake in `hop_to`** (`std/http/lib.nova:2826-2844`), for an
-`https` URL, once the connect has given a `TcpStream`: what is left of
-the deadline, `Timeout` when nothing is; `net_tls_handshake(conn.fd,
-u.host, left).await`, straight-line from the await to the slot read, as
-the connect's is; on a status other than 0 the message read and the
-connection closed, status 6 being `Timeout`, `the request took longer
-than <ms> ms`, and any other `Tls`, `TLS with <host>:<port> failed: ` and
-the runtime's message. `<host>:<port>` is the connect's `addr`, an IPv6
-host in brackets (`:2808`), so no message holds more of the URL than its
-host and port (R6); `u.host`, lower-cased and without brackets, is the
+**The handshake in `hop_to`** (`std/http/lib.nova:2826-2848`), for an
+`https` URL, once the connect has given a `TcpStream`: what is left of the
+deadline, `Timeout` when nothing is; `net_tls_handshake(conn.fd, u.host,
+left).await`, straight-line from the await to the slot read, as the
+connect's is; on a status other than 0 the message read and the connection
+closed, status 6 being `Timeout`, `the request took longer than <ms> ms`,
+once the exchange's deadline has passed on its clock, as the connect's
+guard reads it (§15), and any other `Tls`, `TLS with <host>:<port> failed:
+` and the runtime's message. `<host>:<port>` is the connect's `addr`, an
+IPv6 host in brackets (`:2808`), so no message holds more of the URL than
+its host and port (R6); `u.host`, lower-cased and without brackets, is the
 name the certificate is checked against. Then `exchanged` as before: the
 write and the reads go through the same `TcpStream`, whose descriptor now
 names a TLS entry, under the same deadline (H9), and `conn.close()` sends
@@ -316,12 +321,12 @@ names a TLS entry, under the same deadline (H9), and `conn.close()` sends
 
 **`exchange`** loses its refusal of `https`, and `no_tls()` goes. The port
 of `https` stays 443, and `host` leaves `:443` out, as since 6.5a
-(`:2880`, `:3343`).
+(`:2884`, `:3347`).
 
 **Redirects** (H8, H22; R7, R24): `redirect_url`'s refusal of an `https`
 location becomes the refusal of a downgrade: from `https` to `http`,
 `Tls`, "a redirect from https to http is refused", before anything is
-connected (`:3437-3439`). From `http` to `https`, and from `https` to
+connected (`:3441-3443`). From `http` to `https`, and from `https` to
 `https`, a redirect is followed. `redirected` is unchanged: `http` to
 `https` is another origin by its scheme, so the request's own
 `authorization`, `cookie` and `host` are dropped for it, as for another
@@ -576,13 +581,16 @@ release archive by `release.yml`'s pack step
   for another host by 6.5a's goldens); "invalid dns name" (held at the
   runtime by `a_host_is_a_name_or_an_address_and_a_bad_one_is_invalid_dns_name`;
   such a host reaches its lookup first through the client); `<host>:<port>`
-  with an IPv6 host in brackets (IPv4 held; no IPv6 here); and the list
-  of what is not built. **Held by none, true of the code:** "443 for
-  `https`", no test being able to listen on 443 (R22); each program
-  carrying the roots of the `nova` that built it; no system store, no
-  revocation check and no client certificate (the configuration's code);
-  the socket's own failure during the handshake; a TLS failure after the
-  handshake, `TLS failed: ` and `rustls`'s words, on a read or a write;
+  with an IPv6 host in brackets (IPv4 held; no IPv6 here); the socket's
+  own failure during the handshake (a reset held, by
+  `a_built_program_outlives_a_reset_in_the_handshake`, since the review's
+  fixes; a socket's own timeout, which they made `Tls`, by none: §15);
+  and the list of what is not built. **Held by none, true of the code:**
+  "443 for `https`", no test being able to listen on 443 (R22); each
+  program carrying the roots of the `nova` that built it; no system
+  store, no revocation check and no client certificate (the
+  configuration's code); a TLS failure after the handshake,
+  `TLS failed: ` and `rustls`'s words, on a read or a write;
   and the pinned version's words carrying the time of the check (the
   expired leaf's unit test checks the start of its message alone).
 - **`std/http`'s module docs** (part 3; the spec's §3.4): the module doc,
@@ -651,7 +659,8 @@ From the spec's §3.10, each as the spec records it:
 5. **The deadline in a handshake is `Timeout`, not `Tls`** (H22's "every
    handshake ... failure `Tls`"), as H8's one deadline gives `Timeout`
    for every wait; a socket's failure or end during the handshake is
-   `Tls`.
+   `Tls`, a socket's own timeout before the deadline among them since the
+   review's third fix (§15).
 6. **`Transport`'s words for a TLS connection that ends early without
    `close_notify`** are the runtime's, not 6.5a's "connection closed
    mid-head" or "mid-body", which stay for an end after `close_notify`
@@ -693,7 +702,7 @@ for the spec's dated amendment at plan time:
 2. **`handshake_step` on the trait:** the handshake's later polls reach
    the session through the table as a trait object (`with_tls`,
    `net.rs:277`), so the trait carries the handshake's steps too, beside
-   the read, the write and the close (`tls.rs:145-163`); a test-only
+   the read, the write and the close (`tls.rs:153-171`); a test-only
    `conn_for_test` looks inside the session.
 3. **The dev-profile tables** (H31) in the workspace's `Cargo.toml`, which
    the spec's §3.8 left alone: part 2 found the debug runtime's programs
@@ -898,7 +907,8 @@ with the flag in 379.0 s (part 1, one run each); 2,972 with the runtime's
 TLS (part 2); 2,976 with the client (part 3). The release walk "164
 passed, 9 excluded" at the base and "164 passed, 11 excluded" from part 3
 on. `selfhost.rs` 73 passed and 3 ignored throughout. The suite's count
-grows by 28: 23 unit tests in `tls.rs` and 5 run tests.
+grows by 28: 23 unit tests in `tls.rs` and 5 run tests; with the review's
+fixes, by 31: 24 and 7 (§15).
 
 **Elsewhere at the tip** (part 4b, with H31's tables): `cargo test
 --workspace` 2,976 passed, 1 failed (the IPv6 test) and 9 ignored, in
@@ -928,7 +938,7 @@ after each. Parts 1 to 3:
 | a read that does not flush first | `a_read_flushes_what_the_session_holds_before_it_reads`, at its read's 5 s deadline (parts 2 and 3) |
 | a write that queues on every poll | `a_large_write_to_a_server_that_reads_late_queues_each_byte_once` (parts 2 and 3) |
 | close without `close_notify` | `close_sends_close_notify_and_the_server_reads_a_clean_end` and three others (parts 2 and 3) |
-| a close that waits on the socket | **not at first:** `close_returns_at_once_against_a_server_that_never_reads` passed, writing until one write parked, the kernel making room again within microseconds; the test now writes until a write has stayed parked 200 ms, and catches it at its 20 s bound (parts 2 and 3) |
+| a close that waits on the socket | **not at first:** `close_returns_at_once_against_a_server_that_never_reads` passed, writing until one write parked, the kernel making room again within microseconds; the test now writes until a write has stayed parked 200 ms, and catches it at its 20 s bound (parts 2 and 3); it passed once more at the plan's last check, and since H34 the test shrinks both sockets' buffers on Unix, so that it catches it every run (§15) |
 | an end without `close_notify` read as the end of the stream | `bytes_before_an_end_without_close_notify_come_first`, `the_end_alone_is_invalid_data_in_the_runtimes_words` (parts 2 and 3); `http_client_https_runs`, "to the close, no close_notify: 200" (part 3) |
 | the handshake parked without its deadline | the by-address handshake test and `a_silent_server_times_the_handshake_out_never_before_its_deadline`, at their 20 s bound (part 2); `http_client_https_failures_runs`, "a silent server: Tls ... the connection closed during the TLS handshake bounded false", after its server's 15 s hold (part 3) |
 | the handshake's deadline floored to the millisecond | the by-address handshake test (its park's deadline before 10 s from its start) and the silent server's test: caught, so no slip is left to name as uncaught |
@@ -955,7 +965,9 @@ commit, seven of them part 2's again, at the goldens or, for N's
 signature, at the differentials. All are caught, but for
 the close that waits on its first run, caught once its test was tightened,
 and N's wrong signature, which has nothing to catch before std calls the
-builtin. The spec's last slip, the handshake's deadline floored to the
+builtin. The plan ran them all again at the last commit, and the close
+that waits passed once more; §15 has that, H34 and the review's two new
+mutants. The spec's last slip, the handshake's deadline floored to the
 millisecond, is caught.
 
 ### 13. The Selfhost job's lines (H11, H15)
@@ -1008,34 +1020,151 @@ pull request's CI:
   `LICENSE-CDLA-PERMISSIVE-2.0`, and the smoke test with its size line on
   the three runnable targets. Its figures are the pull request's, in its
   body and its checks.
-- **The counts:** the Test job should count 28 tests more on Linux and
-  macOS and 27 on Windows, where `programs_are_linked_without_dead_code`
-  does not run; `selfhost.rs` keeps its count, the new cases being data;
-  the release walk reads "164 passed, 11 excluded"; and `index_complete`
-  counts 204 programs and 239 files. The plan writes each as its replay
-  finds it.
+- **The counts:** the Test job should count 31 tests more on Linux and
+  macOS and 28 on Windows, where `programs_are_linked_without_dead_code`
+  and the two reset tests of §15 do not run; `selfhost.rs` keeps its
+  count, the new cases being data; the release walk reads "164 passed, 11
+  excluded"; and `index_complete` counts 204 programs and 239 files. The
+  plan writes each as its replay finds it.
 - **The Selfhost job's lines** under H15 (§13).
 
 The figures of those first runs are the pull request's, not this
 record's: they are in its body and its checks.
 
-### 15. The rule
+### 15. The review's findings and their fixes
+
+The plan's one fresh review of this branch's whole diff found five
+things, numbered here as it numbered them: one blocking, one to fix and
+three small. Each was fixed in the smallest way, test first where a test
+could show it, in one commit after the records, and the mutants the
+fixes touch ran again on that commit. The figures are the plan's last
+checks', on the prototype's machine.
+
+1. **A program `nova build` links died of `SIGPIPE` when its TLS peer
+   reset the connection** (blocking). `rustls`' `write_tls` writes with
+   `write_vectored`, which for a `TcpStream` is `writev`, with no
+   `MSG_NOSIGNAL`, where the stream's own `write`, which the plain path
+   uses, sends with it. A built program runs from a C `main` and never
+   ignores `SIGPIPE`, as `nova` itself does, so once a read had met the
+   reset, the close's `close_notify` killed the program with no line
+   printed, where `get` should have returned `Tls` or `Transport`; `nova
+   run` was not affected. **The tests:** two run tests, Unix only, each a
+   program built by `nova build`:
+   `a_built_program_outlives_a_reset_in_the_handshake`, whose server
+   reads the ClientHello's record header and closes with the rest unread
+   (the spec's amendment, item 7), and
+   `a_built_program_outlives_a_reset_while_it_reads`, whose server shakes
+   hands over TLS 1.2, waits for the request and closes with it unread
+   (over TLS 1.3 the server's last read of its handshake can take the
+   request in, leaving nothing unread to reset the connection). Each
+   program must exit 0 having printed `Tls TLS with 127.0.0.1:<port>
+   failed: Connection reset by peer` or `Transport Connection reset by
+   peer`, with the system's error number after it. Before the fix both
+   died, "the built program: signal: 13 (SIGPIPE); it printed """, every
+   run. **The fix:** every write of `tls.rs` to a socket, the flush, the
+   two alerts and the close, goes through one function, `write_tls`, and
+   a writer, `Unsignalled`, that has `write` and `flush` alone
+   (`crates/nova-runtime/src/tls.rs:271-287`), so `Write`'s own
+   `write_vectored` writes the first record through the stream's
+   `write`, and the loops write the rest. The close still makes one
+   attempt: it writes the first record the session holds, `close_notify`
+   itself whenever nothing else waits, as after every exchange the client
+   finishes. macOS has no `MSG_NOSIGNAL`: `net.rs` now sets
+   `SO_NOSIGPIPE` (`net.rs:689-712`) on the sockets `platform_connect`
+   makes with `libc::socket`, which std's own setting of it does not
+   reach, and on those `accept` returns, rather than count on the system
+   passing the listener's on. That arm was compiled here only through a
+   stand-in, so this pull request's macOS jobs run it first. Windows has
+   no `SIGPIPE`. Both tests then passed, five runs of five.
+2. **A read's loop had no bound** (to fix). The read step looped while
+   the socket gave records and no plaintext came, the deadline being
+   checked only before a park, and `rustls` takes TLS 1.3 session tickets
+   without limit, so a server that sent tickets without end held one poll
+   past the read's deadline, the thread's other tasks waiting. **The
+   test:** `tickets_without_end_leave_a_read_its_deadline`, whose server
+   seals `NewSessionTicket` records with its own traffic key, 64 a write,
+   without end; a `read_timeout` with a 50 ms deadline must be
+   `TIMED_OUT` within 5 s, the client having read at least 100 tickets.
+   Before the fix the read never returned: "the read returned within 20
+   s: Timeout". **The fix:** `READS_A_POLL` (`tls.rs:302`), eight reads of
+   the socket a poll without plaintext, or in the handshake without its
+   end, after which the step parks on read readiness: the deadline is
+   checked before the park, and the poller wakes the task again at once.
+   `rustls` reads about 4 KiB a call, so the largest record TLS allows
+   takes five, and a read that is making progress never meets the bound.
+   The handshake has the same bound and no test that fails without it, a
+   handshake that never ends needing a peer that `rustls`'s counters do
+   not stop.
+3. **A socket's own timeout in the handshake was read as the deadline**
+   (small). The runtime gives a socket's `ETIMEDOUT` status 6, as it gives
+   the handshake's deadline, and `hop_to` read every 6 as `Timeout`, so a
+   dead peer's timeout before the deadline, about 20 s on Windows, would
+   have said "took longer than" a deadline not reached, against `send`'s
+   "never before" and §5's row for a socket's failure. Now 6 is `Timeout`
+   only once the exchange's deadline has passed on its clock, as the
+   connect's guard reads it, and `Tls` with the socket's message before
+   (`std/http/lib.nova:2843-2845`); the handshake's deadline is never
+   earlier than the exchange's (§2), so the silent server's line is still
+   `Timeout`. No test can show it, for it needs a socket's own timeout,
+   which no test here can make; so it has no mutant, which would survive.
+4. **`poll_write`'s safety comment** said "both slots" of the three it
+   reads; it says three.
+5. **A comment line of `tests/runtime/http_client_redirects.nova`** was
+   left unwrapped; it is wrapped, the golden's output unchanged.
+
+**H34**, the user's, of 2026-12-13, on the mutant of a close that waits:
+"แก้ test ให้จับได้ทุกครั้ง (แนะนำ)" ("fix the test so that it catches it
+every time"). That mutant survived the plan's run at the last commit:
+`close_returns_at_once_against_a_server_that_never_reads` passed, the
+kernel having again made room for what the session held within the test's
+20 s bound, as on part 2's first run (§12). The test now sets, on Unix,
+the client's send buffer and the never-reading server's receive buffer to
+4 KiB, which Linux doubles and keeps from growing, so the two hold far
+less than the session's records and a close that waits never finishes;
+Windows as before.
+
+**The mutants, again.** Before the commit, by hand on the working tree:
+the close that waits, with H34's change, caught twice at the test's 20 s
+bound; `write_tls` given the `TcpStream` itself rather than
+`Unsignalled`, both reset tests' programs killed by `SIGPIPE`, three
+runs of three; and without the bound, the tickets test's red above. On
+the commit, the plan's script runs the mutants the fixes touch: two new
+ones, `write_tls` given the `TcpStream` and the bound removed; the close
+that waits, five times or more; and the read, write, close and handshake
+mutants of §12, from the read that reads the socket before the session's
+plaintext to no `catch_unwind` around the read step, each with the tests
+it must fail. The test roots never used has the tickets test added to
+the set it must fail.
+
+**The counts:** `cargo test --workspace` 2,979 passed, 1 failed (the
+IPv6 test) and 9 ignored, three more than §11's 2,976: the 24th unit
+test and the two reset tests. `selfhost.rs` 73 passed and 3 ignored; the
+`clang-18` tests 3 passed, S1 == S2 == S3 at 12,852,304 bytes with the
+debug runtime, 26,928 more than at the plan's earlier checks, and N's
+`.ll` unchanged at 13,046,383; the release walk "164 passed, 11
+excluded". The fixes' code and tests add 399 lines and remove 24:
+`tls.rs` 238 and 10 (72 of production added), `run_tests.rs` 107 and 5,
+`net.rs` 45 and 4, `std/http` 7 and 3, and the redirects golden's
+comment 2 and 2.
+
+### 16. The rule
 
 A TLS session lives in the runtime's socket table under its stream's
-descriptor, made by the handshake alone and reached by the read, the
-write and the close through a trait object, so a program that never
-shakes hands links none of `rustls`. Every wait of the handshake carries
-the request's deadline, and no TLS step unwinds into a poll. Every native
-program is linked without the code it never reaches, in S0 and N alike.
-`rustls` and the roots move only with a record, by exact pins, and a
-dependency's debug info that the debug runtime's programs would carry is
-left out of dev builds. A test variable that changes what a program
-trusts is honoured for loopback peers alone and stays outside the
-promise. Every claim of a std module's `20-STDLIB.md` amendment is held
-by a golden line, a unit test or a run test, or named in its record as
-held in part or by none. The records name `main`'s commits only, by 8
-characters, and pull request numbers; no local path, no person's name or
-email, no model identifier.
+descriptor, made by the handshake alone and reached by the read, the write
+and the close through a trait object, so a program that never shakes hands
+links none of `rustls`. Every wait of the handshake carries the request's
+deadline, and no TLS step unwinds into a poll. Every native program is
+linked without the code it never reaches, in S0 and N alike. `rustls` and
+the roots move only with a record, by exact pins, and a dependency's debug
+info that the debug runtime's programs would carry is left out of dev
+builds. A test variable that changes what a program trusts is honoured for
+loopback peers alone and stays outside the promise. No write of the
+runtime's to a socket can raise `SIGPIPE`, and no TLS step reads its
+socket without bound in one poll. Every claim of a std module's
+`20-STDLIB.md` amendment is held by a golden line, a unit test or a run
+test, or named in its record as held in part or by none. The records name
+`main`'s commits only, by 8 characters, and pull request numbers; no local
+path, no person's name or email, no model identifier.
 
 ## Consequences
 

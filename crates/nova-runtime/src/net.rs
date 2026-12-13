@@ -675,6 +675,42 @@ fn raw_socket_of_listener(listener: &TcpListener) -> RawSocket {
     RawSocket(listener.as_raw_socket() as i64)
 }
 
+/// Keep a write to `stream` from raising `SIGPIPE` where only a socket
+/// option can: on macOS, which has no `MSG_NOSIGNAL` for std's `send` to
+/// pass, `SO_NOSIGPIPE`. std sets it on the sockets it makes itself, which
+/// `platform_connect`'s `libc::socket` is not, and not on those its `accept`
+/// returns, which this sets it on too rather than count on the system
+/// passing the listener's on. A program `nova build` links never ignores
+/// `SIGPIPE`, so a write to a connection its peer had reset would end the
+/// program (ADR 0068 §15). Elsewhere nothing: on Linux std's `write` sends
+/// with `MSG_NOSIGNAL`, and a TLS session's writes go through
+/// `crate::tls`'s `Unsignalled`, which uses it.
+#[cfg(unix)]
+fn no_sigpipe(stream: &TcpStream) -> std::io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::unix::io::AsRawFd;
+        let on: libc::c_int = 1;
+        // SAFETY: `stream`'s descriptor is a live socket; `SO_NOSIGPIPE`
+        // takes an `int`, and `on` is one, read during the call alone.
+        let rc = unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                std::ptr::addr_of!(on).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = stream;
+    Ok(())
+}
+
 /// Create a socket for `addr`'s family, set it non-blocking, and issue the
 /// `connect` syscall against it.
 ///
@@ -710,6 +746,7 @@ fn platform_connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
     // returned above.
     let stream = unsafe { TcpStream::from_raw_fd(fd) };
     set_nonblocking(raw_socket_of(&stream))?;
+    no_sigpipe(&stream)?;
 
     let rc = match addr {
         SocketAddr::V4(a) => {
@@ -1533,7 +1570,7 @@ const _: () = assert!(WRITE_STATE_SIZE >= (WRITE_SLOT_QUEUED + 1) * 8);
 unsafe extern "C-unwind" fn poll_write(state: *mut u8, _task_ctx: *mut u8) -> i64 {
     let slots = state as *mut i64;
     // SAFETY: `state` is the object `nova_rt_net_write_future` built, at least
-    // `WRITE_STATE_SIZE` bytes, so both slots below are in bounds.
+    // `WRITE_STATE_SIZE` bytes, so the three slots below are in bounds.
     let fd = unsafe { slots.add(WRITE_SLOT_FD).read() };
     let ptr = unsafe { slots.add(WRITE_SLOT_BYTES).read() } as *const NovaStr;
     // SAFETY: `ptr` is the `NovaStr` `nova_rt_net_write_future` was given,
@@ -1854,6 +1891,10 @@ fn try_accept(fd: i64) -> AcceptStep {
             if let Err(e) = stream.set_nonblocking(true) {
                 return AcceptStep::Done(fail(&e));
             }
+            #[cfg(unix)]
+            if let Err(e) = no_sigpipe(&stream) {
+                return AcceptStep::Done(fail(&e));
+            }
             let accepted = register_new_socket(Sock::Stream(stream));
             stash_i64(accepted);
             AcceptStep::Done(OK)
@@ -1893,9 +1934,9 @@ const _: () = assert!(ACCEPT_STATE_SIZE >= (ACCEPT_SLOT_FD + 1) * 8);
 ///
 /// Must not unwind, as every other `PollFn` in this crate must not: every
 /// fallible step -- the fallible table borrows inside [`try_accept`],
-/// `set_nonblocking` on the accepted stream, and the `accept` call itself --
-/// already returns a value [`try_accept`] maps into a status rather than
-/// unwrapping it.
+/// `set_nonblocking` (and on macOS `SO_NOSIGPIPE`) on the accepted stream,
+/// and the `accept` call itself -- already returns a value [`try_accept`]
+/// maps into a status rather than unwrapping it.
 unsafe extern "C-unwind" fn poll_accept(state: *mut u8, _task_ctx: *mut u8) -> i64 {
     let slots = state as *mut i64;
     // SAFETY: `state` is the object `nova_rt_net_accept_future` built, at
