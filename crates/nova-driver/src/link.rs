@@ -163,6 +163,9 @@ const MSVC_LIBS: [&str; 9] = [
     "synchronization.lib",
 ];
 
+/// Windows: `link.exe`. Without `/DEBUG`, which this does not give, it
+/// applies `/OPT:REF` by default, and so leaves out the functions nothing
+/// refers to, as `link_cc`'s last argument does on Unix (6.5b spec §3.6).
 #[cfg(windows)]
 fn link_msvc(object: &Path, runtime: &Path, output: &Path) -> Result<()> {
     let target = match std::env::consts::ARCH {
@@ -192,14 +195,28 @@ fn link_msvc(_object: &Path, _runtime: &Path, _output: &Path) -> Result<()> {
 }
 
 /// Unix-likes: drive the system C compiler as the linker front-end.
+///
+/// The last argument lets the linker leave out every section that nothing
+/// reachable from the program's entry refers to (6.5b spec §3.6, H19), as
+/// `rustc` links its own executables: `-Wl,-dead_strip` on macOS and
+/// `-Wl,--gc-sections` on Linux, the one other Unix this links for. So a
+/// program carries the parts of the runtime it calls, not the whole
+/// archive. N's `compile_and_link` (`selfhost/src/driver.nova`) gives `cc`
+/// the same line.
 fn link_cc(object: &Path, runtime: &Path, output: &Path) -> Result<()> {
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    let dead_code = if cfg!(target_os = "macos") {
+        "-Wl,-dead_strip"
+    } else {
+        "-Wl,--gc-sections"
+    };
     let mut cmd = Command::new(cc);
     cmd.arg("-o")
         .arg(output)
         .arg(object)
         .arg(runtime)
-        .args(["-lpthread", "-ldl", "-lm"]);
+        .args(["-lpthread", "-ldl", "-lm"])
+        .arg(dead_code);
     run_linker(cmd)
 }
 
