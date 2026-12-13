@@ -1684,3 +1684,375 @@ word, CI green on it and on `main`'s merged commit, and:
 **The user's answers on this draft** (2026-12-11): H28, the CDLA text
 now; H29, R17 as written; H30, R11 as written; and the spec approved
 with R1 to R26, R21 as H28 changes it (§11).
+
+## Amendment (2026-12-13)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-12-phase-6-5b-https-for-the-http-client.md`,
+after the prototype's six parts, of 2026-12-11 and 2026-12-12; the user's
+H31 to H33 on its part 4a's figures, of 2026-12-12; the main session's
+check of each part and its rulings (a) to (j) and (l) on the records,
+the split, the reds, Rust 1.78's check and the goldens' times, of
+2026-12-12, which the plan carries out (items 11, 18, 28 and 32 to 39);
+and the plan's split, of 2026-12-12,
+and its replay, of 2026-12-12 and 2026-12-13 (items 40 to 43). Where
+this section and the text above differ, this section holds; ADR 0068
+records each point.
+It names `main`'s commits only, and the plan's tasks where it names where
+a change lands. Line numbers are this spec's own, as approved.
+
+### Where the spec is wrong
+
+1. **The TLS entry is a trait object** (§3.1, :299-306 and :308-316; R3,
+   :1546-1549: `Sock::Tls(Box<TlsSock>)`, `try_read` and `try_write`
+   calling the TLS steps by name). Built so in the prototype's part 2,
+   every program that reads, writes or closes a socket linked `rustls`'
+   record layer, which the link's flag cannot drop while a plain path
+   names it: `http_client_api`, with no HTTPS in std yet, grew from
+   6,712,272 bytes with the flag to 7,028,944 (+316,672; stripped
+   +237,568), 376 of `rustls`' symbols in it. The entry is
+   `Sock::Tls(Box<dyn TlsSession>)`, boxed in one place, `net.rs`'s
+   `start_tls`, by the handshake's first poll; the read, the write and the
+   close reach the steps through the trait, so only the handshake names
+   them: 6,727,152 bytes (stripped 734,280, against the flag's 726,088), 6
+   of `rustls`' symbols, hello world within 112 bytes. The session stays
+   in the socket table under its stream's descriptor, and there is one
+   builtin: within H18 (the main session's ruling (f)). `TlsSock` keeps
+   §3.1's two fields and is the trait's one implementation.
+2. **`handshake_step` on the trait** (§3.2, :432-446). The handshake's
+   later polls reach the session through the table as a trait object, so
+   the trait carries the handshake's steps beside the read, the write and
+   the close (`crates/nova-runtime/src/tls.rs:145-163`); a test-only
+   `conn_for_test` looks inside the session.
+3. **`with_tls` and `start_tls`** (§3.1, :310-316, which keeps
+   `with_stream` `Stream`-only and names no accessor for a TLS entry).
+   `with_tls(fd, f)` (`crates/nova-runtime/src/net.rs:277-290`) hands `f`
+   a `&mut dyn TlsSession` inside the table's borrow, a missing entry or
+   another kind being `None`, as `with_stream` does; `f` must not touch
+   the table again, and a step that panics is caught inside it, its entry
+   removed by the caller once the borrow has ended. `start_tls(fd, begin,
+   not_a_stream)` (`:302-322`) turns a `Stream` entry into a `Tls` one
+   under the same descriptor, `begin` making the session from the stream,
+   whose peer it reads; any other entry is "socket is not open" (R25).
+4. **`ms` 0** (§3.2, :410-412; R25, :1652-1654: "0 gives up at once"). It
+   gives up at the first park, the first poll having made its attempt;
+   the client never gives 0.
+5. **`stage_io_park`'s production sites** (§3.9 item 6, :947-952, "with the
+   handshake's two and the TLS read's write park"). Seven, not eight: the
+   handshake's poll function stages whichever interest its step names at
+   one site, and a TLS read's write park goes through `poll_read`'s and
+   `poll_read_timeout`'s own sites (`crates/nova-runtime/src/task.rs:713-726`).
+6. **A handshake can settle with no park** (§2.6, :269: "every loopback
+   handshake took one park"; §5 item 3, :1188: "one interest a park").
+   In part 2's measures a plain HTTP server that answered at once failed
+   the handshake in its first poll, with no park; a full TLS 1.2
+   handshake took two parks, and a full TLS 1.3 handshake or a resumed
+   one took one; and once in ten runs a loopback TLS server's flight
+   arrived within the first poll. So the park test's server waits 50 ms
+   before it answers, and no test asserts a park for a failure.
+7. **The ClientHello is read whole before a close** (§5 item 1,
+   :1165-1166: "its own listener closing once it has read the
+   ClientHello"; §5 item 3, :1196). A server that closes with part of the
+   ClientHello unread resets the connection, and the client then gets the
+   system's reset, not the end of the stream that "the connection closed
+   during the TLS handshake" names. The ClientHello is one record, 233
+   bytes by address here; the golden's server
+   (`tests/runtime/http_client_https_failures.nova:87-114`) and the unit
+   test's read it to its last byte, by its header's length, and then
+   close.
+8. **Tickets, and closes that reset** (§5 item 3, :1207-1211). A TLS 1.3
+   server's session tickets that the client has not read make the
+   client's close a reset, which cut the server's reading short; so the
+   unit tests' servers send no tickets where the client writes a large
+   body or closes, and the harness's servers shut their write side and
+   read to the end before they close.
+
+### Where the spec is silent, and what the prototype chose
+
+9. **The debug runtime's size, and H31** (§2.6, :276-277; §3.8, :814-911,
+   which changes no profile). With TLS in the runtime, the programs
+   linked with the debug runtime nearly doubled despite the flag: hello
+   world from 10,179,992 bytes (the flag alone) to 19,549,400, the
+   bootstrap's S1 from 12,005,848 to 21,408,152, by the debug info of the
+   archive members the link keeps (`rustls` 2.91 MB of `.debug_info`,
+   `rustls-webpki` 0.43, `rustls-pki-types` 0.11, `nova_runtime` 0.29
+   more, `.debug_str` 3.6 more; `ring`'s unchanged). Part 4a measured four
+   variants; the user's H31 (2026-12-12) took `[profile.dev.package.<name>]
+   debug = false` for `rustls`, `rustls-webpki` and `webpki-roots` in the
+   workspace's `Cargo.toml`: hello world 10,970,944 bytes, S1 12,825,360,
+   hello's link 357 to 259 ms, and a backtrace still naming the runtime's
+   frames with file and line. Cargo reads the tables only where this
+   workspace is the root (`cargo test`, CI), not for an installed
+   `nova`'s release runtime or the packaged crates. The plan's Task 2.
+10. **`install_scripts.rs`'s `pack`** (§7 item 4, :1322-1329, which names
+    `release.yml`'s step alone). The test's `pack` mirrors `release.yml`'s
+    pack step, so it copies `LICENSE-CDLA-PERMISSIVE-2.0` too; without the
+    file, 7 of its 9 tests fail (part of Task 2's red).
+11. **The harness's four servers and one ports file** (§5 item 1,
+    :1126-1141). `TLS_SERVERS` (`crates/nova-cli/tests/run_tests.rs:10425-10430`):
+    the trusted server, one speaking TLS 1.2 alone, one with the second
+    CA's leaf and one with the `example.test` leaf, all four started for
+    each golden by `https_golden` (`:10713`) and for each run test, their
+    ports written in that order to one file, `nova_<name>_ports.txt`, from
+    which each golden reads the two it uses. `https_golden` returns what
+    the servers saw, and the tests assert it: every connection served for
+    `http_client_https`, and for `http_client_https_failures` the client's
+    alerts, `UnknownCA` and `BadCertificate`, once a run. The failures
+    golden's own servers hold a connection 15 s at most; `https_golden`
+    prints each run's time on standard error.
+12. **The goldens' lines beyond §5's list** (§5 item 1, :1142-1156). In
+    `http_client_https`: `put`, a `PUT` with `authorization` and a body
+    through `ClientRequest`; `by its length`, a `content-length` body of
+    its own beside the echo's; and the echo's `auth` field, which shows
+    `authorization` dropped from `http` to `https` and kept on the TLS
+    server's redirect to itself (R24).
+13. **The missing roots file's message** (§5 item 2, :1176-1178).
+    `https_with_a_bad_test_roots_file_is_tls` checks it up to `cannot read
+    <path>: `, the system's words after it differing by system; the file
+    with no certificate is checked whole.
+14. **The certificates and `.gitattributes`** (§4, :1086-1091; §7 item 4).
+    The plan's split puts `tests/tls/` in Task 2's tests block and
+    `.gitattributes`' `*.pem text eol=lf` line, with its comment, in its
+    code block; the task's one commit holds both, so no commit of `main`
+    holds the certificates without the line. They were made on
+    2026-12-12, valid 36,500 days, the expired leaf from 2020-01-01 to
+    2021-01-01, as §5 has them.
+
+### The reds, and the plan's cut
+
+15. **The reds' shape** (§5, :1098-1100: each test seen to fail before its
+    code, or a mutant showing its red, or the plan saying that none does).
+    Task 1's tests block fails at `programs_are_linked_without_dead_code`,
+    `cc`'s arguments ending at `-lm`. Task 2's fails to compile (`E0599`,
+    `E0061`, `E0023`): the runtime's unit tests are `tls.rs`', a file the
+    task makes whole and its code block holds, and `net.rs`' test hunks use
+    the code's new forms; `install_scripts` (item 10),
+    `every_form_the_emitter_handles_occurs_in_the_compared_ll` (the new
+    `LL_UNREACHABLE` entry names no form) and N's count of runtime
+    functions fail beside it. Each of `tls.rs`' 23 tests' own red is a
+    mutant's or the prototype's run with the steps stubbed (22 of 23
+    failing, the 23rd, `no_tls_intrinsic_can_panic`, by a mutant); four
+    are failed by no mutant aimed at them, and the plan names them. Task
+    3's: by the main session's ruling (h), `nova-cli`'s `rustls`
+    dev-dependency and its lock line are test infrastructure and come in
+    the tests block, so the block builds and its red is the four new run
+    tests' "Tls https is not supported yet", not `E0433` for a crate the
+    harness cannot find. The differential's new cases pass before their
+    code, both compilers refusing `_103`'s call and taking the reserved
+    word alike; WASM's gate and `index_complete` pass before Task 3's
+    code, counting files its tests block adds.
+16. **The runtime's item in two blocks** (§7 item 4, :1322-1329): still one
+    commit, the plan's Task 2, its tests block and its code block applied
+    before it, so nothing of the runtime's TLS is committed without its
+    builtin.
+17. **The lock** (§3.8, :873-875: "The plan makes the change with `cargo
+    update -p webpki-roots --precise 1.0.12`"). The prototype made it so,
+    offline, and the plan's blocks carry the lines it made; `--locked`
+    refuses any other, and each task checks the lock's SHA-256. The diff
+    is §3.8's exactly: the three dependency-list lines (two at Task 2, one
+    at Task 3) and `webpki-roots` 1.0.9 to 1.0.12 with the checksum §3.8
+    gives; 255 packages before and after.
+
+### Figures against the spec's expectations
+
+18. **The size** (§3.10 item 9, :999-1000; §7, :1340-1346: "about 2,000 to
+    3,000 lines"). The plan's Tasks 1 to 3 add 3,630 lines and remove 173
+    between the spec's commit and Task 3's tree, as ADR 0068 and the
+    Phase 6 plan's note now say (the main session's ruling (i)), and 3,638
+    and 181 as commits (`LL_UNREACHABLE`'s entry and its count, which Task
+    2 adds and Task 3 takes out, counting in both): `tls.rs` 1,847 (732 of
+    production and 1,115 of unit tests, against 500 to 800 and 700 to
+    1,000), `run_tests.rs` 562 (the link's test, the harness's servers and
+    the run tests; 400 to 600), the two goldens and their outputs 344 (300
+    to 450), `net.rs` 298 added and 81 removed (80 to 150), `gen.sh` 105
+    (about 80) and the certificates 92, `std/http` 78 and 47 (about 90),
+    the CDLA text 61, and the link 52 with `gate.sh`'s line (about 30).
+    Between this spec's commit and the prototype's tree before its docs
+    commit, the prototype's net diff added 3,612 lines and removed 163,
+    without the docs commit's comment lines in `net.rs` and `tls.rs`,
+    which the plan's Task 2 holds. 6.5a, too, went past its estimate (ADR
+    0067 §9).
+19. **Every program's size** (§2.6, :272-280; §3.6, :723-735). Hello
+    world with the release runtime from 8,270,872 bytes to 6,243,152 with
+    the flag (the research's 6,243,144), stripped 1,918,344 to 365,408;
+    6,245,184 with TLS in the runtime and 6,245,296 behind the trait
+    object, stripped unchanged; measured in one session with the base's
+    runtime beside the tip's, TLS adds 2,144 bytes to it, none stripped
+    (the research's 2,440). A program that uses the client links TLS:
+    `http_client_api` 8,406,144 to 8,524,960 bytes (+1.4%), stripped +9.0%,
+    `rustls`' 985 symbols and 456 KB in it. `14-CODEGEN.md` §10.3's
+    "Stripped release hello world: < 5 MB" holds. Rust's own link
+    (:709-713): `rustc --print link-args` for a Rust executable shows
+    `-Wl,--gc-sections`.
+20. **Link time and the suite's time** (§3.6, :736-738; §6 item 1,
+    :1275-1282). Hello world's link, best of five, with the release
+    runtime 117 to 104 ms with the flag (the research's 105 to 96), 139
+    ms with TLS; with the debug runtime 207 to 177 ms with the flag, 377
+    with TLS, 357 behind the trait object and 259 with H31's tables.
+    `cargo test --workspace` with the debug runtime, 399.9 s at the base
+    and 379.0 s with the flag, one run each.
+21. **The bootstrap and N's `.ll`** (§3.6, :731-735; §3.7, :809-812). S1 ==
+    S2 == S3 with the debug runtime: 14,887,040 bytes at `1a332917` (§3.6
+    cites ADR 0067 §11's 14,882,816, 6.5a's own figure), 12,005,848 with
+    the flag, 21,408,152 with TLS (item 9), 21,275,608 behind the trait
+    object, 12,825,360 with H31's tables, and 12,825,376 in the plan's
+    split, with the runtime's doc-comment lines; N's `.ll` 13,035,726 to
+    13,041,229 bytes (+5,503, N's flag and `uname`) and 13,046,383
+    (+5,154, N's seven entries and S0's new `declare`).
+22. **The nested build and `nova`** (§2.6, :284-286; §3.8, :888-894). The
+    nested release runtime rebuild, best of three, 2.21 s at the base and
+    3.84 s at the tip; the release `nova` 28,473,656 to 29,734,096 bytes
+    (+1,260,440), its gzipped runtime payload 7,571,215 to 8,642,534
+    (+1,071,319; the research's "about 1.07 MB").
+23. **Memory** (§3.3, :538-543; §9 risk 8). A configuration with the
+    bundled roots 24,088 bytes, the loopback one with the test CA 32,347;
+    a connection 2,450 bytes made, 8,045 after its handshake and 8,194
+    after a 53-byte body (8,468 with tickets), 1,095 kept after its drop
+    (part 2, a test-only measuring module, since removed).
+24. **The handshake's cost** (§6 item 2, :1283-1287). On loopback, 300
+    each, medians: TLS 1.3 full by address 1,228 µs (one park), resumed by
+    name 1,342 µs (one); TLS 1.2 full 1,303 µs (two), resumed 456 µs
+    (one). A resumed TLS 1.3 handshake took no less time here than a full
+    one.
+25. **The words on 0.23.45** (§5 item 1, :1170-1171; §3.4, :627-635). None
+    of the goldens' and unit tests' texts differs from the research's on
+    0.23.48. Each handshake failure took 0 or 1 ms and at most one park.
+26. **The goldens' times** (§6 item 3, :1288-1291). `http_client_https`
+    0.70 to 0.76 s under `nova run` and 2.73 to 2.83 s under GC stress;
+    `http_client_https_failures` 0.80 to 0.86 s each way, its silent
+    server's 300 ms among them: neither nears 20 s, so both keep GC
+    stress.
+27. **The suite and `selfhost.rs`** (§4, :1053-1071; §6 item 4,
+    :1292-1296). 28 new tests, 23 in `tls.rs` and 5 run tests (one Unix
+    only): `cargo test --workspace` 2,948 to 2,976 passed, 117 result
+    lines; the release walk "164 passed, 11 excluded"; `index_complete`
+    204 programs and 239 files; `selfhost.rs` 73 passed throughout. Base
+    and tip side by side, four interleaved runs each, `selfhost.rs` took
+    +2.5% (medians 233.5 and 239.4 s, the pairs +1.5% to +3.9%), not
+    6.5a's +13.7%: 14 lines of `std/http` code (1,533 to 1,547; §4's
+    "about 20") and two goldens join the corpus. N's check of hello world
+    +2.2% and +1.2%; S0's within its spread.
+28. **Rust 1.78** (§6 item 7, :1300-1304). Offline, the 1.78 cargo could
+    not read the registry's index the newer cargo wrote ("no matching
+    package named `smol_str` found"); online, `cargo check --locked
+    --workspace` under `-D warnings` was clean in 28 s, the lock
+    unchanged. That check filled 1.78's cache, and the same check with
+    `--offline` then ran clean in 19 s at the plan's split (the main
+    session's ruling (j)). The plan runs it once more at its last commit,
+    offline; if 1.78 cannot read the index there, CI's MSRV job settles it,
+    and no step goes online for it.
+
+### The prototype's measures beyond §6
+
+29. **The playground** (§6 item 4, :1292-1296). Part 4a could not build
+    it, the machine having no `wasm32-unknown-unknown` target; the user's
+    H33 (2026-12-12) installed it, and part 4b measured the base beside
+    the tip: 732,855 to 733,405 bytes gzipped (+550), hello world's first
+    compile 114.1 to 114.05 ms, the median of ten medians of five 70.75 to
+    71.15 ms.
+30. **`nova-bench-http`** (not in §6; H32). Part 4a's first command was
+    refused by a safety check, holding a removal by an unguarded path, and
+    nothing of it ran; by the user's H32 part 4b ran it with guarded
+    paths, the base's server beside the tip's, four rounds: medians
+    50,182.8 and 51,042.7 requests a second, +1.7%, errors 0. The third
+    kind of socket entry costs a plain server nothing measurable.
+31. **ADR 0067's mutant "`https` refused as `InvalidUrl`"** (§3.10 item 7,
+    :989-995). With 6.5a's `https` lines out of `http_client_api` and
+    `http_client_redirects`, it has nothing left to catch; ADR 0067's
+    dated note says so (the plan's Task 5), and the plan's mutants do not
+    carry it.
+
+### The main session's rulings, and the plan's cut
+
+32. **The records' own dates:** ruling (a). ADR 0068's Status and every
+    dated note (`20-STDLIB.md`'s §1 note and §6 amendment,
+    `14-CODEGEN.md`'s §11 amendment; the Phase 6 plan's, the master
+    spec's, and ADRs 0059's, 0060's, 0062's and 0067's) carry the day of
+    the commit that writes them, set by the plan's `redate.sh` in that
+    commit's task and checked against that day: three places in Task 4,
+    seven in Task 5. The split carries the placeholder `2026-12-..` in
+    each. History stays, each date found by its words: the user's
+    decisions, the research's day, the prototype's runs, the certificates'
+    days, 6.5a's amendment of 2026-12-10, and file names.
+33. **No pending CI section:** ruling (b). ADR 0068 §14 keeps what this
+    pull request's CI runs first (macOS, Windows, IPv6, a `localhost`
+    that gives `::1` first, the Release workflow, the counts, the Selfhost
+    lines) and says those figures are the pull request's, not the
+    record's.
+34. **The plan's path:** ruling (c). ADR 0068's Status and References
+    name it; so does this section's opening.
+35. **Folding:** ruling (d). The trait object (items 1 to 3),
+    `install_scripts.rs`'s `pack` (item 10), H31's tables (item 9) and the
+    docs commit's doc-comment lines in `net.rs` and `tls.rs` go to the
+    runtime's item, the plan's Task 2.
+36. **The Selfhost job:** ruling (e), H11, H15. The plan's CI Expected
+    gives the job's times scaled by item 27's ratio, ×1.025 (the largest
+    pair ×1.039), against the lines of 80, 100 and 110 s: about 62, 92
+    and 74 s from `main`'s run at `1a332917`, each under its line; a time
+    past its line goes to the user with the figures and the merge
+    question, 6.2's choice first.
+37. **The trait object:** ruling (f), item 1.
+38. **The claims that hold the docs:** ruling (g). As 6.5a's, a list of
+    `20-STDLIB.md` §6's amendment's claims, each held by a golden line, a
+    unit test or a run test, or named as held in part or by none ("443 for
+    `https`", R22), checked at the plan's Tasks 4 and 5.
+39. **The client's dev-dependency:** ruling (h), item 15.
+
+### The plan's split and replay
+
+40. **The split** (§7): items 3 to 7 are the plan's Tasks 1 to 5, Tasks 1
+    to 3 a tests block and a code block each, one commit a task, Tasks 4
+    and 5 one block each; 60 files, 4,929 lines added and 173 removed, the
+    prototype's last tree; no added line holds a CR, a NUL, trailing
+    whitespace or a local path.
+41. **The suite at each code commit:** `2949 1 9`, `2972 1 9` and `2976 1
+    9` at Tasks 1 to 3, `2948 1 9` at the spec's commit, 117 result lines
+    each, the one failure an IPv6 test the machine cannot run; so the
+    replay found them, the plan followed step by step on a local branch
+    from this spec's commit, each task's tree the split's: `selfhost.rs`
+    73 passed and 3 ignored each time; the `clang-18` command 3 passed,
+    S1 == S2 == S3 12,005,848 bytes at Task 1 and 12,825,376 at Tasks 2
+    and 3 (the debug runtime), N's `.ll` 13,041,229 and then 13,046,383
+    bytes; the release walk "164 passed, 9 excluded" at Tasks 1 and 2 and
+    "164 passed, 11 excluded" at Task 3; and each tests block's red as the
+    plan gives it: Task 1's `programs_are_linked_without_dead_code`, "cc's
+    arguments end with -Wl,--gc-sections after -lm"; Task 2's compile
+    errors (`E0599` in the resolver's tests, `E0061` and `E0023` in
+    `net.rs`'), `install_scripts` failing 7 of 9 on the missing CDLA file,
+    `LL_UNREACHABLE`'s entry that names no form and N's 113 runtime
+    functions; Task 3's four run tests, every line "Tls https is not
+    supported yet", and "no compared .ll holds" the builtin's call.
+42. **The mutants:** 30, §5's list as the prototype ran it, each caught by
+    the tests it names, M15 (the handshake's deadline floored to the
+    millisecond) among them, so no slip of §5's is left uncaught; M22 (N's
+    signature) is caught only once `std/http` calls the builtin, at Task
+    3; at the plan's last commit, in its replay, all 30 were caught, each
+    by exactly the tests the plan names for it, the tree clean after
+    each.
+43. **At the last commit,** in the plan's replay, on 2026-12-13:
+    `cargo test --workspace` under `RUST_BACKTRACE=1`, `2976 1 9`, 117
+    result lines; `selfhost.rs` 73 passed, 3 ignored; `cargo fmt`, both
+    Clippy commands, the Playground job's wasm32 Clippy and `nova fmt
+    --check std examples selfhost` clean; Rust 1.78's `cargo check
+    --locked --workspace --offline` under `-D warnings` clean (item 28),
+    the index read offline; against this spec's commit, the manifests and
+    the lock `4 files changed, 48 insertions(+), 2 deletions(-)`, the
+    lock's diff §3.8's lines (item 17); the bootstrap S1 == S2 == S3,
+    12,825,376 bytes each with the debug runtime, and N's `.ll` 13,046,383
+    bytes from each; the release walk "164 passed, 11 excluded" and the
+    two new goldens under `--release` (at Task 3, `http_client_https`
+    3.02 s under GC stress, far from §6 item 3's 20 s); the playground
+    2,370,437 bytes raw and 733,405 gzipped without `wasm-opt` (item 29),
+    its Node and Chromium tests passing, hello world's first compile 111.1
+    ms in Chromium; the Browser job's `blog.mjs` passing, and `ssr.mjs`
+    failing as at 6.5a's base under the machine's Playwright 1.63
+    ("route.continue: Route is already handled!"), which CI's pinned
+    1.56.1 decides. What the replay found was the plan's own text (its
+    times, a disk check before the release walk, the few seconds a narrow
+    test run spends building, the lock's share of the manifests' count, a
+    count of processes that counted its own shell, and `RUST_BACKTRACE`
+    for `selfhost.rs` as CI sets it), and a second replay of the last
+    commit's `selfhost.rs`, `clang-18`, release and browser steps, as
+    the plan then wrote them, found a count that ran before the server it
+    had stopped had ended; each was fixed in the plan, and none changes
+    this spec.
