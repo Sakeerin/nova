@@ -713,13 +713,18 @@ fn stage_park(wait: Wait) {
 /// `net.rs` calls this from six production sites, in five poll functions:
 /// two in `poll_connect`'s `connecting` (`Interest::Write`, for a socket in
 /// progress and for the next address tried, each passing the connect's
-/// deadline when it has one), and one each in `poll_read` (`Interest::Read`),
-/// `poll_write` (`Interest::Write`), `poll_read_timeout` (`Interest::Read`,
-/// always with a `deadline`) and `poll_accept` (`Interest::Read`, because
-/// accept-readiness *is* read-readiness on both `select` and `WSAPoll`, which
-/// is why a listening socket needed no third `Interest`). A connect whose
-/// name is still being looked up parks through [`stage_deadline_park`]
-/// instead. An earlier `#[allow(dead_code)]` here recorded that no caller
+/// deadline when it has one), and one each in `poll_read`, `poll_write`
+/// (`Interest::Write`), `poll_read_timeout` (always with a `deadline`) and
+/// `poll_accept` (`Interest::Read`, because accept-readiness *is*
+/// read-readiness on both `select` and `WSAPoll`, which is why a listening
+/// socket needed no third `Interest`). `poll_read` and `poll_read_timeout`
+/// park on the interest their read step names: `Interest::Read`, or, for a
+/// TLS entry whose session still holds records for the socket,
+/// `Interest::Write` (6.5b). `tls.rs` adds a seventh site, in its
+/// handshake's poll function: `Interest::Read` or `Interest::Write`, as the
+/// handshake's step names, always with the handshake's deadline when it has
+/// one. A connect whose name is still being looked up parks through
+/// [`stage_deadline_park`] instead. An earlier `#[allow(dead_code)]` here recorded that no caller
 /// existed yet; it has been removed with its reason rather than left to mask a
 /// real dead-code finding.
 pub(crate) fn stage_io_park(socket: RawSocket, interest: Interest, deadline: Option<Instant>) {
@@ -1725,7 +1730,11 @@ fn deadline_nanos_from_now(nanos: i64) -> i64 {
 /// re-stage the same broken `Instant::now()` -- forever, burning CPU with no
 /// progress. See [`furthest_representable_instant`] for why its answer does
 /// not have that problem.
-fn instant_from_deadline_nanos(deadline: i64) -> Instant {
+///
+/// `pub(crate)` since 6.5b: `crate::tls`'s handshake keeps its deadline in
+/// the same epoch-nanoseconds as a sleep keeps its own, and stages it through
+/// this conversion, the same guarantee included.
+pub(crate) fn instant_from_deadline_nanos(deadline: i64) -> Instant {
     let ns = u64::try_from(deadline).unwrap_or(0);
     furthest_representable_instant(crate::time::epoch(), Duration::from_nanos(ns))
 }

@@ -146,15 +146,22 @@ const NOT_A_PROGRAM: &[u8] = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0 not a nova\
 
 /// Pack release `version`'s archive for `target` in `dir` as release.yml
 /// does: one directory, `nova-<version>-<target>`, holding `binary` as
-/// `nova` (or `nova.exe`), `README.md` and both licences; `tar -czf` on
-/// Unix and `Compress-Archive` on Windows. Returns the archive's path. The
-/// packed directory is removed, as each copy of a debug `nova` is large.
+/// `nova` (or `nova.exe`), `README.md`, both licences and
+/// `LICENSE-CDLA-PERMISSIVE-2.0`, the agreement of the root certificates
+/// `nova` carries; `tar -czf` on Unix and `Compress-Archive` on Windows.
+/// Returns the archive's path. The packed directory is removed, as each
+/// copy of a debug `nova` is large.
 fn pack(dir: &Path, version: &str, target: &str, binary: &Path) -> PathBuf {
     let name = format!("nova-{version}-{target}");
     let stage = dir.join(format!("stage-{version}"));
     let inner = stage.join(&name);
     std::fs::create_dir_all(&inner).expect("create the archive's directory");
-    for file in ["README.md", "LICENSE-MIT", "LICENSE-APACHE"] {
+    for file in [
+        "README.md",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+        "LICENSE-CDLA-PERMISSIVE-2.0",
+    ] {
         std::fs::copy(repo().join(file), inner.join(file)).expect("copy a release file");
     }
     std::fs::copy(binary, inner.join(format!("nova{EXE_SUFFIX}"))).expect("copy nova");

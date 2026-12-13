@@ -1,21 +1,42 @@
 //! Open TCP handles, keyed by descriptor; the two-phase, non-blocking
 //! `connect` that populates the table, with or without a deadline; the
 //! `read`, `write`, and
-//! `read_timeout` futures that act on it; the `listen` that puts the table's
-//! other kind of entry -- a listening socket -- into it; the `local_port`
+//! `read_timeout` futures that act on it; the `listen` that puts a second
+//! kind of entry -- a listening socket -- into it; the `local_port`
 //! that reads back which port the kernel gave one; and the `accept` that
 //! turns an incoming connection into an ordinary stream entry.
 //!
-//! # Two kinds of handle, one table
+//! # Three kinds of handle, one table
 //!
-//! An entry is a [`Sock`]: a connected `TcpStream` or a listening
-//! `TcpListener`. One table rather than two, so there is one `NEXT_FD` space,
-//! one closedness invariant, and one `close` -- see [`Sock`]'s own doc comment
-//! for why that is the better trade, and [`remove_socket`]'s for why it is
-//! what lets `close` serve both kinds with no second intrinsic. The cost is
-//! that every accessor has to say which kind it wants ([`with_stream`],
-//! [`with_listener`]), and a caller asking for the wrong one gets the same
-//! `None` an absent fd gives.
+//! An entry is a [`Sock`]: a connected `TcpStream`, a listening
+//! `TcpListener`, or, since 6.5b, a connected stream with a TLS client
+//! session beside it. One table rather than two, so there is one `NEXT_FD`
+//! space, one closedness invariant, and one `close` -- see [`Sock`]'s own doc
+//! comment for why that is the better trade, and [`remove_socket`]'s for why
+//! it is what lets `close` serve every kind with no second intrinsic. The cost
+//! is that every accessor but one has to say which kind it wants
+//! ([`with_stream`], [`with_listener`], [`with_tls`]), and a caller asking for
+//! the wrong one gets the same `None` an absent fd gives. The one,
+//! [`with_entry`], serves [`try_read`] and [`try_write`], which take a stream
+//! and a TLS entry alike and find a listener the wrong kind themselves.
+//!
+//! **A TLS entry keeps its stream's descriptor** (spec
+//! `docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`
+//! §3.1): `crate::tls`'s handshake turns a `Stream` entry into a `Tls` one
+//! under the same fd ([`start_tls`]), so `std/net`'s `TcpStream { fd }` goes
+//! on naming it. [`try_read`], [`try_write`] and [`nova_rt_net_close`] look
+//! the entry up once and take its kind: a `Stream` as before, a `Tls` entry
+//! through `crate::tls`'s steps. So the `read`, `write`, `read_timeout` and
+//! `close` intrinsics serve a TLS connection with their symbols, signatures
+//! and tables unchanged. Every other stream accessor ([`with_stream`]:
+//! `local_port`, a connect's `settle`) treats a `Tls` entry as a wrong kind,
+//! "socket is not open". `crate::tls`'s module doc holds the steps.
+//!
+//! **A `Tls` entry is a trait object, `Box<dyn crate::tls::TlsSession>`,
+//! boxed in [`start_tls`] alone**, so this module's read, write and close
+//! reach the TLS steps through its vtable and name none of them: a program
+//! that never calls the handshake references no `rustls` code from here, and
+//! the link leaves it out (`crate::tls`'s module doc).
 //!
 //! # The table is `file.rs`'s model, not a second one
 //!
@@ -127,20 +148,25 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-/// A registered handle: either a connected stream or a listening socket.
+/// A registered handle: a connected stream, a listening socket, or (6.5b) a
+/// connected stream with a TLS client session beside it.
 ///
 /// **One table rather than two, and the whole payoff is in what stays
 /// single**: one `NEXT_FD` space, so no fd can ever name two different
 /// handles; one closedness invariant, so "absence from the table is
-/// closedness" holds for both kinds at once rather than being restated per
-/// table; and one `close` -- [`remove_socket`] removes an entry by key
-/// regardless of which variant it holds, so [`nova_rt_net_close`] serves a
-/// listener unchanged and this increment adds no fourth intrinsic.
+/// closedness" holds for every kind at once rather than being restated per
+/// table; and one `close` -- [`take_socket`], which [`remove_socket`] also
+/// runs, removes an entry by key regardless of which variant it holds, so
+/// [`nova_rt_net_close`] serves a listener unchanged and this increment adds
+/// no fourth intrinsic.
 ///
 /// **A kind mismatch is *not* separately reportable, and that is a deliberate
-/// consequence rather than a second payoff.** Every accessor has to say which
-/// kind it wants ([`with_stream`], [`with_listener`]), and asking for the
-/// wrong one collapses into the same `None` an absent fd gives -- so a read
+/// consequence rather than a second payoff.** Every accessor but
+/// [`with_entry`] has to say which kind it wants ([`with_stream`],
+/// [`with_listener`], [`with_tls`]), and asking for the wrong one collapses
+/// into the same `None` an absent fd gives; [`try_read`] and [`try_write`],
+/// which take any entry through [`with_entry`], give a listener that `None`
+/// themselves. So a read
 /// against a listener fd produces exactly what a closed, stale or forged fd
 /// produces: [`closed_fd_error`]'s status `OTHER`, with the message "socket is
 /// not open". Bit for bit the same answer, at the Nova boundary and here. The
@@ -152,9 +178,21 @@ use std::time::{Duration, Instant};
 /// for the same statement where the status is actually produced, and
 /// `reading_a_listener_fd_is_an_error_not_a_stream_read` for the test that
 /// pins it.
+///
+/// **The third kind, `Tls`, is a stream with a TLS client session beside it**
+/// (6.5b): a [`TlsSession`](crate::tls::TlsSession) trait object, whose one
+/// implementation is `crate::tls`'s `TlsSock`, boxed because a
+/// `rustls::ClientConnection` is about a kilobyte and the other two kinds are
+/// a descriptor each, and a trait object so that the box is made in one
+/// place, [`start_tls`], by the handshake from a `Stream` entry under the
+/// same fd. Reads, writes and close dispatch on it ([`try_read`],
+/// [`try_write`], [`nova_rt_net_close`]) through its vtable, naming no TLS
+/// step, so a program that never shakes hands links none; every other
+/// accessor finds it the wrong kind.
 enum Sock {
     Stream(TcpStream),
     Listener(TcpListener),
+    Tls(Box<dyn crate::tls::TlsSession>),
 }
 
 thread_local! {
@@ -212,6 +250,77 @@ fn with_listener<R>(fd: i64, f: impl FnOnce(&mut TcpListener) -> R) -> Option<R>
     })
 }
 
+/// Run `f` against the entry behind `fd`, whatever its kind: `None` only
+/// when the table holds nothing under `fd`.
+///
+/// The one accessor that does not choose a kind, for the two operations that
+/// serve more than one: [`try_read`] and [`try_write`], which take a `Stream`
+/// and a `Tls` entry alike and find a `Listener` the wrong kind, each with
+/// one lookup a poll. Same fallible borrow as [`with_stream`].
+fn with_entry<R>(fd: i64, f: impl FnOnce(&mut Sock) -> R) -> Option<R> {
+    SOCKETS.with(|sockets| {
+        let Ok(mut sockets) = sockets.try_borrow_mut() else {
+            crate::task::abort_with("nova_rt_net: handle table is already borrowed")
+        };
+        sockets.get_mut(&fd).map(f)
+    })
+}
+
+/// Run `f` against the TLS entry behind `fd`. Same collapse of absent and
+/// wrong kind into one `None` as [`with_stream`]: `crate::tls`'s handshake
+/// takes its later steps through this, and a `Stream` or `Listener` entry
+/// there is "socket is not open".
+///
+/// `f` runs inside the table's borrow, so it must not touch the table again;
+/// `crate::tls`'s steps do not, and a step that panics is caught inside `f`,
+/// its entry removed by the caller once the borrow has ended.
+pub(crate) fn with_tls<R>(
+    fd: i64,
+    f: impl FnOnce(&mut dyn crate::tls::TlsSession) -> R,
+) -> Option<R> {
+    SOCKETS.with(|sockets| {
+        let Ok(mut sockets) = sockets.try_borrow_mut() else {
+            crate::task::abort_with("nova_rt_net: handle table is already borrowed")
+        };
+        match sockets.get_mut(&fd) {
+            Some(Sock::Tls(tls)) => Some(f(tls.as_mut())),
+            _ => None,
+        }
+    })
+}
+
+/// Make the `Stream` entry behind `fd` a `Tls` entry, under the same fd, with
+/// the session `begin` makes for its stream: the first poll of
+/// `crate::tls`'s handshake. **The one place a `Tls` entry's box is made**
+/// ([`Sock`]), so that only the handshake reaches the TLS steps by name.
+///
+/// `Err` with [`closed_fd_error`]'s status when `fd` is not a `Stream` --
+/// absent, a listener, or a TLS entry already (spec 6.5b §3.2, R25) -- and
+/// `Err` with `begin`'s own value when it cannot make one, the entry then
+/// left a `Stream` as it was. `begin` runs inside the table's borrow and is
+/// given the stream only to read its peer, so it must not touch the table.
+pub(crate) fn start_tls<E>(
+    fd: i64,
+    begin: impl FnOnce(&TcpStream) -> Result<rustls::ClientConnection, E>,
+    not_a_stream: impl FnOnce() -> E,
+) -> Result<(), E> {
+    SOCKETS.with(|sockets| {
+        let Ok(mut sockets) = sockets.try_borrow_mut() else {
+            crate::task::abort_with("nova_rt_net: handle table is already borrowed")
+        };
+        let conn = match sockets.get(&fd) {
+            Some(Sock::Stream(tcp)) => begin(tcp)?,
+            _ => return Err(not_a_stream()),
+        };
+        if let Some(Sock::Stream(tcp)) = sockets.remove(&fd) {
+            let session: Box<dyn crate::tls::TlsSession> =
+                Box::new(crate::tls::TlsSock { tcp, conn });
+            sockets.insert(fd, Sock::Tls(session));
+        }
+        Ok(())
+    })
+}
+
 /// Allocate a fresh, never-reused fd for `sock` and insert it into the
 /// table. Mirrors `file.rs`'s `register_new_file` exactly, including the
 /// fallible-borrow reasoning: a `RefCell` failure here would cross a generated
@@ -249,13 +358,27 @@ fn register_new_socket(sock: Sock) -> i64 {
 /// kind-checked accessors exist to stop a *read* from treating a listener as
 /// a stream; releasing a handle needs no such distinction, since dropping
 /// either closes exactly one OS handle.
-fn remove_socket(fd: i64) {
+///
+/// **A TLS entry removed here sends no `close_notify`**: this is the path of
+/// a session whose TLS step panicked (`crate::tls`), which is dropped and
+/// never reused. [`nova_rt_net_close`] takes a TLS entry out through
+/// [`take_socket`] instead, to send its `close_notify` once the table's
+/// borrow has ended.
+pub(crate) fn remove_socket(fd: i64) {
+    drop(take_socket(fd));
+}
+
+/// Take `fd`'s entry out of the table and hand it back, the table's borrow
+/// ended, so that dropping it -- and, for a TLS entry, sending its
+/// `close_notify` first -- runs outside the borrow. `None` when the table
+/// holds nothing under `fd`.
+fn take_socket(fd: i64) -> Option<Sock> {
     SOCKETS.with(|sockets| {
         let Ok(mut sockets) = sockets.try_borrow_mut() else {
             crate::task::abort_with("nova_rt_net: handle table is already borrowed")
         };
-        sockets.remove(&fd);
-    });
+        sockets.remove(&fd)
+    })
 }
 
 /// Stash `n` as an 8-byte little-endian `Bytes` payload in `Slot::Buffer`.
@@ -288,8 +411,9 @@ fn remove_socket(fd: i64) {
 /// trades a claim that goes stale for one that is wrong** -- so this names its
 /// members and quantifies only over the thing it actually covers. `file.rs`'s
 /// own copy carries the same multiple use, for `open`'s fd and `write`'s
-/// count.
-fn stash_i64(n: i64) {
+/// count. `crate::tls`'s write step is a second caller of the same encoding
+/// for a TLS write's count, which is why this is `pub(crate)`.
+pub(crate) fn stash_i64(n: i64) {
     stash(Slot::Buffer, crate::bytes::gc_bytes(&n.to_le_bytes()));
 }
 
@@ -309,7 +433,7 @@ fn stash_i64(n: i64) {
 /// and adding one is a wire-contract change across `fs.rs` and `std/io`
 /// together. A Nova program can still tell the two apart only by the
 /// `message`, which this fabricates as "socket is not open" for both.
-fn closed_fd_error() -> i64 {
+pub(crate) fn closed_fd_error() -> i64 {
     fail(&std::io::Error::other("socket is not open"))
 }
 
@@ -319,18 +443,51 @@ fn closed_fd_error() -> i64 {
 /// receiver, because Nova has no move checking, so a caller can always reach a
 /// second call, and it must find nothing and still succeed.
 ///
-/// **Serves both [`Sock`] variants, which is why this increment's listener
+/// **Serves every [`Sock`] variant, which is why this increment's listener
 /// needs no second close intrinsic**: see [`remove_socket`]'s own doc comment
 /// for why removing by key regardless of variant is right rather than merely
 /// convenient.
+///
+/// **A TLS entry sends its `close_notify` first, and never waits** (spec 6.5b
+/// §3.1, H27): the entry is taken out of the table, the borrow ended, and its
+/// [`TlsSession::close`](crate::tls::TlsSession::close) queues the alert once
+/// and makes one attempt to write it to the non-blocking socket, whatever
+/// comes of it, before the entry is dropped and its socket closed. A peer
+/// that does not read, or a full send buffer, loses the alert. Still `OK`,
+/// and still idempotent: a second close finds nothing.
 ///
 /// # Safety
 /// No pointer argument, so no dereference precondition; marked `unsafe
 /// extern "C"` for uniformity with this crate's other JIT-registered symbols.
 #[no_mangle]
 pub unsafe extern "C" fn nova_rt_net_close(fd: i64) -> i64 {
-    remove_socket(fd);
+    if let Some(Sock::Tls(tls)) = take_socket(fd) {
+        tls.close();
+    }
     OK
+}
+
+/// Test-only: register `stream`, set non-blocking, as a `Stream` entry, and
+/// return its fd -- for `crate::tls`'s tests, which connect with `std`'s
+/// blocking `connect` rather than through this module's future.
+#[cfg(test)]
+pub(crate) fn register_stream_for_test(stream: TcpStream) -> i64 {
+    match stream.set_nonblocking(true) {
+        Ok(()) => register_new_socket(Sock::Stream(stream)),
+        Err(_) => crate::task::abort_with("test setup: set_nonblocking failed"),
+    }
+}
+
+/// Test-only: which kind `fd`'s entry is, "stream", "listener" or "tls", or
+/// "none" when the table holds nothing under it.
+#[cfg(test)]
+pub(crate) fn entry_kind_for_test(fd: i64) -> &'static str {
+    with_entry(fd, |entry| match entry {
+        Sock::Stream(_) => "stream",
+        Sock::Listener(_) => "listener",
+        Sock::Tls(_) => "tls",
+    })
+    .unwrap_or("none")
 }
 
 /// Bind and listen on `addr` ("host:port"), registering a non-blocking
@@ -487,13 +644,13 @@ pub unsafe extern "C" fn nova_rt_net_local_port(fd: i64) -> i64 {
 /// The raw OS handle underneath `stream`, widened to the `RawSocket` this
 /// crate's poller and executor share.
 #[cfg(unix)]
-fn raw_socket_of(stream: &TcpStream) -> RawSocket {
+pub(crate) fn raw_socket_of(stream: &TcpStream) -> RawSocket {
     use std::os::unix::io::AsRawFd;
     RawSocket(i64::from(stream.as_raw_fd()))
 }
 
 #[cfg(windows)]
-fn raw_socket_of(stream: &TcpStream) -> RawSocket {
+pub(crate) fn raw_socket_of(stream: &TcpStream) -> RawSocket {
     use std::os::windows::io::AsRawSocket;
     RawSocket(stream.as_raw_socket() as i64)
 }
@@ -1154,7 +1311,7 @@ pub unsafe extern "C-unwind" fn nova_rt_net_connect_timeout_future(
 // ---------------------------------------------------------------------------
 
 /// What one non-blocking `Read::read` attempt against a socket produced.
-enum ReadStep {
+pub(crate) enum ReadStep {
     /// The attempt settled: success (bytes stashed via `Slot::Buffer`,
     /// truncated to what was actually read -- an **empty** result is EOF, a
     /// **short** one is not) or a real I/O error (`fail`'s status) or the fd
@@ -1162,8 +1319,12 @@ enum ReadStep {
     /// do but report this status.
     Done(i64),
     /// The fd is open but has nothing to read right now. Carries the raw
-    /// socket a caller should park on for `Interest::Read`.
-    WouldBlock(RawSocket),
+    /// socket a caller should park on, and the interest to park with:
+    /// `Interest::Read` for a `Stream`, and for a TLS entry whichever its step
+    /// names -- `Interest::Write` while the session holds records the socket
+    /// has not taken yet (`crate::tls`'s read step), so one park waits on one
+    /// interest.
+    WouldBlock(RawSocket, Interest),
 }
 
 /// One non-blocking `Read::read` attempt against `fd`, truncating and
@@ -1187,31 +1348,48 @@ enum ReadStep {
 /// negative value aborts rather than wrapping into an enormous allocation
 /// request. A large `max` still allocates the whole capacity eagerly before
 /// any read happens, the identical known asymmetry those two already carry.
+///
+/// **One lookup, then the entry's kind** (6.5b): a `Stream` makes the one
+/// `Read::read` above; a `Tls` entry runs its session's `read_step`, which
+/// reads the session's plaintext first, then flushes what the session holds,
+/// then reads the socket, and stashes its bytes the same way; a `Listener` is
+/// the wrong kind, as an absent fd is. A TLS step that panicked leaves its
+/// entry to be removed here, once the table's borrow has ended, and is a TLS
+/// failure.
 fn try_read(fd: i64, max: i64) -> ReadStep {
     let Ok(cap) = usize::try_from(max) else {
         crate::task::abort_with("nova_rt_net: read: negative maximum")
     };
     let mut buf = vec![0u8; cap];
-    let outcome = with_stream(fd, |stream| match std::io::Read::read(stream, &mut buf) {
-        Ok(n) => {
-            buf.truncate(n);
-            stash(Slot::Buffer, crate::bytes::gc_bytes(&buf));
-            ReadStep::Done(OK)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            ReadStep::WouldBlock(raw_socket_of(stream))
-        }
-        Err(e) => ReadStep::Done(fail(&e)),
+    let outcome = with_entry(fd, |entry| match entry {
+        Sock::Stream(stream) => Some(Ok(match std::io::Read::read(stream, &mut buf) {
+            Ok(n) => {
+                buf.truncate(n);
+                stash(Slot::Buffer, crate::bytes::gc_bytes(&buf));
+                ReadStep::Done(OK)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                ReadStep::WouldBlock(raw_socket_of(stream), Interest::Read)
+            }
+            Err(e) => ReadStep::Done(fail(&e)),
+        })),
+        Sock::Tls(tls) => Some(tls.read_step(&mut buf)),
+        Sock::Listener(_) => None,
     });
-    match outcome {
-        Some(step) => step,
+    match outcome.flatten() {
+        Some(Ok(step)) => step,
+        Some(Err(crate::tls::Panicked)) => {
+            remove_socket(fd);
+            ReadStep::Done(crate::tls::panicked())
+        }
         None => ReadStep::Done(closed_fd_error()),
     }
 }
 
 /// What one non-blocking `Write::write` attempt against a socket produced.
-/// Mirrors [`ReadStep`] exactly, against the opposite direction.
-enum WriteStep {
+/// Mirrors [`ReadStep`], against the opposite direction; a write parks on
+/// `Interest::Write` alone, for a `Stream` and a TLS entry alike.
+pub(crate) enum WriteStep {
     Done(i64),
     WouldBlock(RawSocket),
 }
@@ -1224,19 +1402,35 @@ enum WriteStep {
 /// no partial write. See `io.rs`'s own `write_and_stash` doc comment for the
 /// full contract this mirrors; a caller of this boundary that wants a
 /// guaranteed full write must loop on the returned count itself.
-fn try_write(fd: i64, bytes: &[u8]) -> WriteStep {
-    let outcome = with_stream(fd, |stream| match std::io::Write::write(stream, bytes) {
-        Ok(n) => {
-            stash_i64(n as i64);
-            WriteStep::Done(OK)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            WriteStep::WouldBlock(raw_socket_of(stream))
-        }
-        Err(e) => WriteStep::Done(fail(&e)),
+///
+/// **One lookup, then the entry's kind** (6.5b), as [`try_read`]: a `Stream`
+/// makes the one `Write::write` above and ignores `queued`; a `Tls` entry
+/// runs its session's `write_step`, which flushes what the session holds,
+/// queues the plaintext once -- `queued`, the write future's third slot,
+/// recording how much, -1 until then -- and flushes until nothing is left, so
+/// a TLS write is done when its bytes have reached the socket, as a stream's
+/// is, and no poll queues them twice.
+fn try_write(fd: i64, bytes: &[u8], queued: &mut i64) -> WriteStep {
+    let outcome = with_entry(fd, |entry| match entry {
+        Sock::Stream(stream) => Some(Ok(match std::io::Write::write(stream, bytes) {
+            Ok(n) => {
+                stash_i64(n as i64);
+                WriteStep::Done(OK)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                WriteStep::WouldBlock(raw_socket_of(stream))
+            }
+            Err(e) => WriteStep::Done(fail(&e)),
+        })),
+        Sock::Tls(tls) => Some(tls.write_step(bytes, queued)),
+        Sock::Listener(_) => None,
     });
-    match outcome {
-        Some(step) => step,
+    match outcome.flatten() {
+        Some(Ok(step)) => step,
+        Some(Err(crate::tls::Panicked)) => {
+            remove_socket(fd);
+            WriteStep::Done(crate::tls::panicked())
+        }
         None => WriteStep::Done(closed_fd_error()),
     }
 }
@@ -1261,9 +1455,13 @@ const _: () = assert!(READ_STATE_SIZE >= (READ_SLOT_MAX + 1) * 8);
 /// [`ReadStep::Done`] on the very first call and this never parks at all.
 ///
 /// Must not unwind, as every other `PollFn` in this crate must not: every
-/// fallible step -- the borrow inside [`try_read`]/`with_stream`, and the I/O call
-/// itself -- already returns a value this function maps into a status rather
-/// than unwrapping.
+/// fallible step -- the borrow inside [`try_read`]/`with_entry`, and the I/O
+/// call itself -- already returns a value this function maps into a status
+/// rather than unwrapping, and a TLS entry's step catches a panic of its
+/// library's (`crate::tls`).
+///
+/// It parks on the interest [`try_read`] names: `Interest::Read`, or for a TLS
+/// entry whose session still holds records for the socket, `Interest::Write`.
 unsafe extern "C-unwind" fn poll_read(state: *mut u8, _task_ctx: *mut u8) -> i64 {
     let slots = state as *mut i64;
     // SAFETY: `state` is the object `nova_rt_net_read_future` built, at least
@@ -1276,8 +1474,8 @@ unsafe extern "C-unwind" fn poll_read(state: *mut u8, _task_ctx: *mut u8) -> i64
             unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
             POLL_READY
         }
-        ReadStep::WouldBlock(socket) => {
-            stage_io_park(socket, Interest::Read, None);
+        ReadStep::WouldBlock(socket, interest) => {
+            stage_io_park(socket, interest, None);
             POLL_PENDING
         }
     }
@@ -1317,11 +1515,17 @@ pub unsafe extern "C-unwind" fn nova_rt_net_read_future(fd: i64, max: i64) -> *m
 const WRITE_SLOT_FD: usize = STATE_SLOT_TEMPS;
 const WRITE_SLOT_BYTES: usize = STATE_SLOT_TEMPS + 1;
 
-/// State size for a write future: the ABI minimum plus the two temp slots
-/// holding `fd` and the `bytes` pointer.
-const WRITE_STATE_SIZE: usize = STATE_MIN_SIZE + 16;
+/// How many of the bytes a TLS write has queued in its session, -1 until it
+/// has (spec 6.5b §3.1, R9): written once, by the poll that queues them, so a
+/// TLS write that parks while it flushes never queues them again. A `Stream`
+/// write never reads it.
+const WRITE_SLOT_QUEUED: usize = STATE_SLOT_TEMPS + 2;
 
-const _: () = assert!(WRITE_STATE_SIZE >= (WRITE_SLOT_BYTES + 1) * 8);
+/// State size for a write future: the ABI minimum plus the three temp slots
+/// holding `fd`, the `bytes` pointer and the count queued.
+const WRITE_STATE_SIZE: usize = STATE_MIN_SIZE + 24;
+
+const _: () = assert!(WRITE_STATE_SIZE >= (WRITE_SLOT_QUEUED + 1) * 8);
 
 /// The write future's poll function. Mirrors [`poll_read`] exactly, against
 /// the opposite direction and interest -- see that function's own doc comment
@@ -1337,7 +1541,12 @@ unsafe extern "C-unwind" fn poll_write(state: *mut u8, _task_ctx: *mut u8) -> i6
     // never overwritten across this future's whole life, so it is still the
     // original pointer on every poll.
     let bytes = unsafe { crate::bytes::as_bytes(ptr) };
-    match try_write(fd, bytes) {
+    // SAFETY: same object; the slot `nova_rt_net_write_future` set to -1.
+    let mut queued = unsafe { slots.add(WRITE_SLOT_QUEUED).read() };
+    let step = try_write(fd, bytes, &mut queued);
+    // SAFETY: same object; read back by this future's next poll, if any.
+    unsafe { slots.add(WRITE_SLOT_QUEUED).write(queued) };
+    match step {
         WriteStep::Done(status) => {
             // SAFETY: same object, output slot.
             unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
@@ -1365,11 +1574,12 @@ pub unsafe extern "C-unwind" fn nova_rt_net_write_future(
 ) -> *mut u8 {
     let poll: PollFn = poll_write;
     build_future(poll, WRITE_STATE_SIZE, |slots| {
-        // SAFETY: `slots` addresses a live `WRITE_STATE_SIZE` block, and both
-        // slots are in bounds by the assertion above.
+        // SAFETY: `slots` addresses a live `WRITE_STATE_SIZE` block, and all
+        // three slots are in bounds by the assertion above.
         unsafe {
             slots.add(WRITE_SLOT_FD).write(fd);
             slots.add(WRITE_SLOT_BYTES).write(bytes as i64);
+            slots.add(WRITE_SLOT_QUEUED).write(-1);
         }
     })
 }
@@ -1496,7 +1706,7 @@ unsafe extern "C-unwind" fn poll_read_timeout(state: *mut u8, _task_ctx: *mut u8
             unsafe { slots.add(STATE_SLOT_OUTPUT).write(status) };
             POLL_READY
         }
-        ReadStep::WouldBlock(socket) => {
+        ReadStep::WouldBlock(socket, interest) => {
             let remaining_ms = deadline_ms.saturating_sub(now_epoch_ms());
             if remaining_ms <= 0 {
                 let status = fail(&std::io::Error::new(
@@ -1509,7 +1719,7 @@ unsafe extern "C-unwind" fn poll_read_timeout(state: *mut u8, _task_ctx: *mut u8
             }
             stage_io_park(
                 socket,
-                Interest::Read,
+                interest,
                 Some(instant_from_remaining_ms(remaining_ms)),
             );
             POLL_PENDING
@@ -1522,11 +1732,15 @@ unsafe extern "C-unwind" fn poll_read_timeout(state: *mut u8, _task_ctx: *mut u8
 /// nothing to read first. Otherwise identical to [`nova_rt_net_read_future`],
 /// including EOF/short-read semantics and where the bytes land on success.
 ///
-/// Stages `Wait::Io { socket, interest: Interest::Read, deadline: Some(_) }`
-/// through `task.rs`'s `stage_io_park` seam -- one of the two operations in
-/// this module that pass a deadline through it, with a connect that has one
-/// (`nova_rt_net_connect_timeout_future`); `std/net`'s `connect`, plain
-/// `read`, plain `write` and `accept` each stage `None`.
+/// Stages `Wait::Io { socket, interest, deadline: Some(_) }` through
+/// `task.rs`'s `stage_io_park` seam, `interest` being what [`try_read`]
+/// names: `Interest::Read` for a stream, and for a TLS entry
+/// `Interest::Write` while its session's records wait for the socket (6.5b),
+/// so the deadline rides every park either way. One of the three operations
+/// that pass a deadline through that seam, with a connect that has one
+/// (`nova_rt_net_connect_timeout_future`) and `crate::tls`'s handshake;
+/// `std/net`'s `connect`, plain `read`, plain `write` and `accept` each stage
+/// `None`.
 ///
 /// # Safety
 /// No pointer argument, so no dereference precondition beyond `build_future`'s
@@ -2298,7 +2512,7 @@ mod tests {
     /// returns, so it has no precondition left to lose.
     fn fill_send_buffer_until_would_block_for_test(fd: i64, chunk: &[u8]) {
         for _ in 0..256 {
-            match try_write(fd, chunk) {
+            match try_write(fd, chunk, &mut -1) {
                 WriteStep::Done(status) => {
                     assert_eq!(status, OK, "a write that is not WouldBlock must succeed")
                 }
@@ -3936,7 +4150,10 @@ mod tests {
             "and must not answer as a listener -- one table, two variants"
         );
         assert!(
-            matches!(try_read(accepted_fd, 1), ReadStep::WouldBlock(_)),
+            matches!(
+                try_read(accepted_fd, 1),
+                ReadStep::WouldBlock(_, Interest::Read)
+            ),
             "the accepted stream must be non-blocking: nothing has been \
              written to it, so a read must report would-block rather than \
              waiting for a byte"
@@ -4098,8 +4315,8 @@ mod tests {
         assert_eq!(
             crate::gc::object_info(state),
             Some((WRITE_STATE_SIZE, true)),
-            "the state object must be the ABI minimum plus the two temp \
-             slots holding fd and the bytes pointer, scanned"
+            "the state object must be the ABI minimum plus the three temp \
+             slots holding fd, the bytes pointer and the count queued, scanned"
         );
         let poll = unsafe {
             (fut as *mut usize)

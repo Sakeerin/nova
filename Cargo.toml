@@ -149,3 +149,24 @@ inherits = "release"
 opt-level = "z"
 codegen-units = 1
 strip = true
+
+# rustls, rustls-webpki and webpki-roots without debug info in dev builds
+# (spec
+# docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md;
+# ADR 0068). A program linked with the debug runtime, as `cargo test`'s
+# and the Selfhost job's are, would otherwise carry these crates' debug
+# info: hello world 19,416,848 bytes with it and 10,970,944 without, the
+# bootstrap's S1 21,275,608 and 12,825,360, hello's link 357 and 259 ms.
+# Cargo reads these tables only where this workspace is the root (`cargo
+# test`, CI), not for an installed `nova`, whose runtime is built in
+# release, nor for the packaged crates. `nova-runtime` keeps its own debug
+# info, so a backtrace still names the runtime's frames with file and
+# line.
+[profile.dev.package.rustls]
+debug = false
+
+[profile.dev.package.rustls-webpki]
+debug = false
+
+[profile.dev.package.webpki-roots]
+debug = false

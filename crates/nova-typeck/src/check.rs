@@ -4703,6 +4703,7 @@ impl<'a> Checker<'a> {
             | Builtin::NetLocalPort
             | Builtin::NetAccept
             | Builtin::NetConnectTimeout
+            | Builtin::NetTlsHandshake
             | Builtin::BytesLen
             | Builtin::BytesFromString
             | Builtin::BytesIsUtf8
@@ -9269,6 +9270,10 @@ pub(crate) fn builtin_signature(builtin: Builtin) -> (Vec<Ty>, Ty) {
         Builtin::NetLocalPort => (vec![Ty::Int], Ty::Int),
         Builtin::NetAccept => (vec![Ty::Int], Ty::Future(Box::new(Ty::Int))),
         Builtin::NetConnectTimeout => (vec![Ty::String, Ty::Int], Ty::Future(Box::new(Ty::Int))),
+        Builtin::NetTlsHandshake => (
+            vec![Ty::Int, Ty::String, Ty::Int],
+            Ty::Future(Box::new(Ty::Int)),
+        ),
         Builtin::BytesLen => (vec![Ty::Bytes], Ty::Int),
         Builtin::BytesFromString => (vec![Ty::String], Ty::Bytes),
         Builtin::BytesIsUtf8 => (vec![Ty::Bytes], Ty::Bool),
@@ -17629,6 +17634,15 @@ mod tests {
                     "`net_connect_timeout(addr, left).await`, the HTTP client's \
                      connect in `std/http` (6.5a); no std code calls it before \
                      the client lands",
+                ),
+                Builtin::NetTlsHandshake => (
+                    (
+                        vec![Ty::Int, Ty::String, Ty::Int],
+                        Ty::Future(Box::new(Ty::Int)),
+                    ),
+                    "`net_tls_handshake(conn.fd, u.host, left).await` in \
+                     `std/http`'s `hop_to` (6.5b); no std code calls it before \
+                     the client's HTTPS lands",
                 ),
                 Builtin::BytesLen => (
                     (vec![Ty::Bytes], Ty::Int),
