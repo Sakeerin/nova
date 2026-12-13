@@ -10,7 +10,8 @@
 # (and the `package.json` that makes the shim a module to Node), the module
 # begins with WASM's magic number, and, where `node` is on PATH, the shim
 # run under Node prints what the native build prints. With --node that run
-# is required, and a PATH without `node` fails the gate. Its callers, each
+# is required, and a PATH without `node` fails the gate. Since 6.5b it also
+# prints the size of the program `nova build` wrote. Its callers, each
 # on runners that have `node`: CI's `install` job, with --node;
 # package-gate.sh, which CI's `package` job and publish-crates.yml run,
 # with --node; release.yml's smoke test, with --node; and the Release gate
@@ -77,6 +78,15 @@ if [ "$built" != "Hello, Nova!" ]; then
   echo "gate: the program nova build wrote printed '$built'" >&2
   exit 1
 fi
+# Its size, for each system's log to keep (6.5b, spec
+# docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md
+# §4, R19): how much of the runtime a program links shows in it. Windows
+# names it demo.exe.
+program=./target/debug/demo
+if [ -f "$program.exe" ]; then
+  program=$program.exe
+fi
+echo "gate: the program nova build wrote is $(wc -c < "$program" | tr -d ' ') bytes"
 
 "$nova" build --target wasm
 for file in index.html app.js app.wasm manifest.json package.json; do

@@ -527,15 +527,35 @@ pub fn intermediate(output: String, ext: String) -> String {
 // `compile_ir_to_object` and `link_executable` run them: `clang -O2 -c LL
 // -o OBJ`, `$NOVA_CLANG` or `clang`, when it can be spawned; then the
 // runtime, looked for only now, as S0 does; then `$CC` or `cc`, `-o OUT
-// OBJ RUNTIME -lpthread -ldl -lm`. The causes of the first failure, in
-// S0's words.
+// OBJ RUNTIME -lpthread -ldl -lm` and the flag that leaves out the code
+// the program never reaches (`dead_code_flag`). The causes of the first
+// failure, in S0's words.
 async fn compile_and_link(ll: String, obj: String, out: String) -> Result<(), [String]> {
     let clang = env_or("NOVA_CLANG", "clang")
     if !tool_available(clang) { return Err([NO_TOOLCHAIN]) }
     run_tool(clang, ["-O2", "-c", ll, "-o", obj], "clang", "clang")?
     let runtime = find_runtime().await?
     let cc = env_or("CC", "cc")
-    run_tool(cc, ["-o", out, obj, runtime, "-lpthread", "-ldl", "-lm"], "linker", "linking")
+    let dead_code = dead_code_flag()
+    run_tool(
+        cc,
+        ["-o", out, obj, runtime, "-lpthread", "-ldl", "-lm", dead_code],
+        "linker",
+        "linking",
+    )
+}
+
+// The flag that lets the linker leave out every section nothing reachable
+// refers to, as S0's `link_cc` gives it (6.5b spec §3.6, H19, H29). N has
+// no `cfg`, so it runs `uname -s`, once a build: `-Wl,-dead_strip` when it
+// prints `Darwin`, and `-Wl,--gc-sections` otherwise, on Linux and when
+// `uname` cannot run or fails.
+fn dead_code_flag() -> String {
+    let system = match run("uname", ["-s"]) {
+        Ok(output) => if output.status == 0 { tool_text(output.stdout).trim() } else { "" }
+        Err(_) => ""
+    }
+    if system == "Darwin" { "-Wl,-dead_strip" } else { "-Wl,--gc-sections" }
 }
 
 // The variable `name`'s value, or `fallback` when it is not set

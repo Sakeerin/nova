@@ -2015,6 +2015,57 @@ fn build_hello_world_standalone() {
     assert_eq!(out, "Hello, World!\n");
 }
 
+/// Every native program is linked without the code it never reaches (6.5b
+/// spec §3.6, H19): `nova build` gives `cc` `-Wl,--gc-sections` on Linux
+/// and `-Wl,-dead_strip` on macOS, after `-lm`. `CC` is a `cc` that writes
+/// its arguments, one a line, to `cc-args.txt` in its working directory and
+/// then links with them, as `selfhost.rs`'s `CC_ARGS` does; hello world,
+/// built so, must still run. Unix only: Windows links with `link.exe`,
+/// which leaves unreferenced functions out by default when, as here, no
+/// `/DEBUG` is given.
+#[cfg(unix)]
+#[test]
+fn programs_are_linked_without_dead_code() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join("nova-linked-without-dead-code");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let cc = dir.join("cc-args");
+    std::fs::write(
+        &cc,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > cc-args.txt\nexec cc \"$@\"\n",
+    )
+    .expect("write cc-args");
+    std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755))
+        .expect("make cc-args executable");
+    let exe = dir.join("hello");
+    nova()
+        .current_dir(&dir)
+        .env("CC", &cc)
+        .arg("build")
+        .arg(repo_root().join("examples/01-hello-world/src/main.nova"))
+        .arg("-o")
+        .arg(&exe)
+        .assert()
+        .success();
+    let args = std::fs::read_to_string(dir.join("cc-args.txt")).expect("cc's arguments");
+    let args: Vec<&str> = args.lines().collect();
+    let flag = if cfg!(target_os = "macos") {
+        "-Wl,-dead_strip"
+    } else {
+        "-Wl,--gc-sections"
+    };
+    assert!(
+        args.ends_with(&["-lpthread", "-ldl", "-lm", flag]),
+        "cc's arguments end with {flag} after -lm: {args:?}"
+    );
+    Command::new(&exe)
+        .assert()
+        .success()
+        .stdout("Hello, World!\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn build_match_enum_standalone() {
     let out = build_and_run("tests/runtime/match_enum.nova", "match_enum");
