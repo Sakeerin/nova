@@ -436,6 +436,23 @@ messages; on macOS that line has not yet run (the tests that link run
 on Linux only). On Windows its `build` refuses with `Error: selfhost
 build links on Linux and macOS only`; it does not look for `link.exe`.
 
+**Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+0068):** every native program is linked without the code it never
+reaches. S0's `link_cc` gives `cc` one more argument, after `-lm`:
+`-Wl,-dead_strip` on macOS and `-Wl,--gc-sections` on Linux, the one
+other Unix it links for, so that the linker leaves out every section
+nothing reachable from the program's entry refers to, and a program
+carries the parts of the runtime it calls rather than the whole archive.
+The self-hosted compiler gives `cc` the same line. It has no `cfg`, so it
+runs `uname -s` once a build, and passes `-Wl,-dead_strip` when that
+prints `Darwin` and `-Wl,--gc-sections` otherwise, a `uname` that fails
+or cannot run included. On Windows S0 still runs `link.exe` with no
+`/DEBUG`, under which `link.exe` applies `/OPT:REF` by default and
+leaves out the functions nothing refers to; the self-hosted compiler
+still refuses to build there. The self-hosted compiler's `Darwin` path
+has no test: the tests that compare the two compilers' `cc` lines and
+binaries run on Linux only. ADR 0068 gives the sizes.
+
 ---
 
 ## 12. Tests

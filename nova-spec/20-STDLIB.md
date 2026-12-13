@@ -117,6 +117,15 @@ refused, and HTTPS waits for 6.5b. The index's line for `std/http`,
 "HTTP client + server", stays as written. A handler now awaits, `fn(Request)
 -> Future<Response>`. §6 has the details.
 
+**Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`,
+ADR 0068): `std/http`'s client speaks HTTPS.** An `https` URL is sent
+over TLS 1.3 or 1.2, by `rustls` in the runtime, the server's
+certificate checked against Mozilla's root certificates, which each
+program carries; a redirect from `https` to `http` is refused. No
+signature changes, and the client stays native only. The 2026-12-10
+note's "an `https` URL is refused" stays as written, true until this
+one. §6 has the details.
+
 ---
 
 ## 2. `std/core` — Foundational Types
@@ -913,6 +922,76 @@ pub type HttpErrorKind =
   streaming bodies, and chunked requests, from the client or to the
   server; a public `Url` type, a typed JSON decoder, a `ready` helper, and
   UDP.
+
+**Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+0068): HTTPS for the client.** `get`, `post` and `ClientRequest`'s `send`
+send an `https` URL over TLS. No signature changes, so this amendment has
+no code block of its own: the 2026-12-10 amendment's stands for the API.
+The TLS is `rustls`'s, on `ring`, in the runtime, behind one runtime
+function, `net_tls_handshake`, which only std calls, and the client stays
+native only
+(`docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`;
+ADR 0068). The 2026-12-10 amendment's "An `https` URL is refused with
+`Tls`", its `Tls` row, "an `https` one is `Tls`" among its redirects and
+its "**Not yet.** HTTPS waits for 6.5b" stay as they were written, true
+until this one.
+
+- **HTTPS.** After the connect, the client runs a TLS handshake within
+  what is left of the request's one deadline, then writes the request and
+  reads the response over TLS by the 2026-12-10 amendment's rules: the
+  same framing, redirects and limits. TLS 1.3 and 1.2; ALPN `http/1.1`;
+  the host sent as SNI when it is a name, and none sent for an address;
+  the server's certificate checked for the URL's host against Mozilla's
+  root certificates, from `webpki-roots` 1.0.12, which each program
+  carries from the `nova` that built it, so they are as new as that
+  `nova`. No system store is read, no revocation is checked, and no
+  client certificate is sent. A later handshake in the same run may
+  resume an earlier one's session, kept in memory. Closing the
+  connection makes one attempt to send TLS `close_notify` and never
+  waits. Without a port, an `https` URL's port is 443. The roots are data
+  under CDLA-Permissive-2.0, whose text, `LICENSE-CDLA-PERMISSIVE-2.0`,
+  is in `nova`'s release archive.
+- **The end of a body.** A TLS connection that ends without the server's
+  `close_notify` may have been cut short. So a body read to the
+  connection's close is `Transport`, `the connection closed without TLS
+  close_notify`, unless `close_notify` came first; a body framed by
+  `content-length`, or chunked, is read to its last byte and accepted,
+  whether or not `close_notify` follows; and a connection that ends
+  before such a body is whole is `Transport`, with those words when no
+  `close_notify` came, and with `connection closed mid-head` or
+  `connection closed mid-body` when it did.
+- **Redirects.** From `http` to `https` is followed, as to another
+  origin: the request's own `authorization`, `cookie` and `host` are not
+  sent on that hop or any later one. From `https` to `https` is followed.
+  From `https` to `http` is refused with `Tls`, `a redirect from https to
+  http is refused`, before anything is connected.
+- **Errors.** No kind is new. `Tls` is a failed TLS handshake or a
+  refused redirect from `https` to `http`; `Transport` gains two
+  messages:
+
+  | Failure | Kind | Message |
+  |---|---|---|
+  | the server's certificate refused, or another TLS failure in the handshake | `Tls` | `TLS with <host>:<port> failed: ` and `rustls`'s words, such as `invalid peer certificate: UnknownIssuer` |
+  | the connection ends during the handshake | `Tls` | `TLS with <host>:<port> failed: the connection closed during the TLS handshake` |
+  | the socket fails during the handshake | `Tls` | `TLS with <host>:<port> failed: ` and the system's message |
+  | a host `rustls` does not take as a name | `Tls` | `TLS with <host>:<port> failed: invalid dns name` |
+  | a redirect from `https` to `http` | `Tls` | `a redirect from https to http is refused` |
+  | the deadline, in the handshake as anywhere | `Timeout` | `the request took longer than <ms> ms` |
+  | a TLS failure after the handshake, on a read or a write | `Transport` | `TLS failed: ` and `rustls`'s words |
+  | the end without `close_notify` where it could cut a body short | `Transport` | `the connection closed without TLS close_notify` |
+
+  `<host>:<port>` is the connect's, an IPv6 host in brackets, so no
+  message holds more of the URL than its host and port. `rustls`'s words
+  are those of the version the runtime pins, 0.23.45, and some carry the
+  time of the check, such as an expired certificate's.
+- **Not yet.** The 2026-12-10 amendment's list stands, HTTPS aside; and,
+  for TLS: client certificates, roots a program chooses, the system's
+  store or verifier, revocation, certificate pinning, and any way to skip
+  verification; ALPN `h2`, and TLS versions or suites a program sets; a
+  TLS server, `Server` over HTTPS, TLS streams in `std/net`, and TLS on
+  WASM, where `std/dom`'s `fetch` serves; `HTTPS_PROXY` and `CONNECT`;
+  early data (0-RTT), Encrypted Client Hello, a key log and post-quantum
+  key exchange; and FIPS.
 
 ```nova
 module std.http
