@@ -140,6 +140,14 @@ release head on its failures. Recorded (differs).
      carry one. …", with N's own path.
 - **`cc`:** `$CC` or `cc`, run as `-o OUT OBJ RUNTIME -lpthread -ldl
   -lm`, S0's `link_cc` line, on macOS too.
+  **Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+  0068):** the line gains a last argument, as S0's does, so that the
+  linker leaves out the code a program never reaches: `-Wl,-dead_strip`
+  when `uname -s`, run once a build, prints `Darwin`, and
+  `-Wl,--gc-sections` otherwise, a `uname` that fails or cannot run
+  included (`dead_code_flag`, `selfhost/src/driver.nova`). N's binaries
+  still equal S0's `--release` ones on Linux, where the tests that link
+  run; the `Darwin` path has no test.
 - **A spawn failure** has two causes, `failed to spawn clang: "NAME"` (or
   `linker`) and the system's message, NAME quoted as Rust's `{:?}` quotes
   it for the names N meets: in `"`, with `"` and `\` escaped

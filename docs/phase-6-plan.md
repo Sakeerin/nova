@@ -704,6 +704,47 @@ measured in the prototype on Linux on 2026-12-08.
 6.5b is next, on the user's word. This plan's `path:line`s stay
 `4fe11d55`'s.
 
+**Amended 2026-12-13 (6.5b, branch `claude/loving-archimedes-frtf5q-65b`,
+ADR 0068; spec
+`docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`):**
+6.5 is done with 6.5b, on the user's H16 to H33. `std/http`'s client
+sends an `https` URL over TLS 1.3 or 1.2, by `rustls` 0.23.45 on `ring`
+in the runtime, the server's certificate checked against Mozilla's roots
+from `webpki-roots` 1.0.12, built in (H16, H17, H25); the TLS session is
+kept in the runtime's socket table under its stream's descriptor, made by
+one new runtime function, `net_tls_handshake`, in S0's and N's tables,
+within the request's one deadline (H9, H18); every handshake and
+certificate failure is `Tls` with `rustls`'s words, and a redirect from
+`https` to `http` is refused as `Tls` (H8, H22); a missing `close_notify`
+is an error only for a body read to the close (H23); resumption is
+`rustls`'s, ALPN `http/1.1`, and `close_notify` is sent without waiting
+(H24, H26, H27). The tests need no internet: TLS servers the tests start,
+and test certificates checked in, trusted through `NOVA_TEST_TLS_ROOTS`
+for loopback peers alone and outside the promise (H20, H21, H30). Every
+native program is now linked without the code it never reaches, in S0
+and N, N knowing macOS by `uname -s` (H19, H29), and the agreement for
+the roots, CDLA-Permissive-2.0, ships in the release archive (H28). No
+API changes. Decision 12's row for 6.5 (`:372`) named `webpki-roots`
+1.0.9; H16 took 1.0.12, nine roots fewer, `ureq`'s with it, and no
+package is added. Risk 3 (`:934-937`) is answered: TLS costs only the
+programs that use the client, hello world built with the release runtime
+falling from 8,270,848 to 6,245,280 bytes, and a program that uses the
+client carrying about 0.55 MB of TLS code; the test certificates last
+until 2126; the roots still go stale in built programs. **The check
+cost** (H11), the base and the tip measured side by side: S0's check of
+hello world unchanged, N's +2.2% and +1.2% (two sets), native std's code
+7,235 to 7,249 lines, the playground's compiler 732,855 to 733,405 bytes
+gzipped, the suite +5.0%, and `selfhost.rs` 233.5 s to 239.4 s (+2.5%,
+medians of four runs each, interleaved), which H15 leaves to the pull
+request's CI. `nova-bench-http`'s server, over `std/http`'s
+`read_request` and `write_response`, serves as many requests a second
+as before. The code and tests of this plan's Tasks 1 to 3 add 3,630
+lines and remove 173, against the spec's 2,000 to 3,000; ADR 0068
+records the spec's departures, the TLS steps behind a trait object
+made by the handshake alone among them, with the figures, each measured
+in the prototype on Linux on 2026-12-11 and 2026-12-12. This plan's
+`path:line`s stay `4fe11d55`'s.
+
 ### 6.6 — Hardening
 - **Goal:** what an auditor is handed, and checks that keep it true.
 - **Deliverables:** a threat model (`docs/security/`, name per spec):
