@@ -737,6 +737,26 @@ builtins! {
     /// the HTTP client's. Runtime symbol `nova_rt_net_connect_timeout_future`
     /// (`crates/nova-runtime/src/net.rs`). Std-only.
     NetConnectTimeout,
+    /// `net_tls_handshake(fd: Int, host: String, ms: Int) -> Future<Int>` —
+    /// make the connected stream behind `fd` a TLS client session for `host`
+    /// and run its handshake, giving up `ms` milliseconds after the future is
+    /// first polled (spec
+    /// `docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`
+    /// §3.2).
+    ///
+    /// A future constructor, as [`Builtin::NetConnect`]'s doc comment
+    /// explains. `host` is a DNS name, sent as SNI, or an IP address, against
+    /// which the server's certificate is checked; the descriptor does not
+    /// change, so `NetRead`, `NetWrite`, `NetReadTimeout` and `NetClose` then
+    /// act on the session unchanged. `.await`ing it produces a status: `OK`;
+    /// `TIMED_OUT` at the deadline; `INVALID_DATA` for what TLS refuses; the
+    /// socket's own status for what the socket does; `OTHER` for the end of
+    /// the stream mid-handshake and a descriptor that is not a plain stream.
+    /// `ms` below 0 is no deadline. Native only, and with no caller in `std`
+    /// until the HTTP client's HTTPS. Runtime symbol
+    /// `nova_rt_net_tls_handshake_future` (`crates/nova-runtime/src/tls.rs`).
+    /// Std-only.
+    NetTlsHandshake,
     /// `bytes_len(b: Bytes) -> Int` — the byte length. Not a character
     /// count: `Bytes` has no encoding. Backs `std/bytes`'s `Bytes::len`.
     /// No primitive reads a `Bytes` value's own header, exactly as none walks
@@ -1188,6 +1208,7 @@ impl Builtin {
             Builtin::NetLocalPort => "net_local_port",
             Builtin::NetAccept => "net_accept",
             Builtin::NetConnectTimeout => "net_connect_timeout",
+            Builtin::NetTlsHandshake => "net_tls_handshake",
             Builtin::BytesLen => "bytes_len",
             // Deliberately not "bytes_from_string" — see this variant's doc
             // comment for why that would collide with `std/bytes`'s own
@@ -1273,7 +1294,7 @@ impl Builtin {
     /// consecutive review rounds (see the Phase 2.2b whole-branch review),
     /// because the roster is duplicated information that only this array
     /// needs to stay exact.
-    pub const STD_ONLY: [Builtin; 102] = [
+    pub const STD_ONLY: [Builtin; 103] = [
         Builtin::StrCmp,
         Builtin::StrHash,
         Builtin::CharToInt,
@@ -1379,6 +1400,7 @@ impl Builtin {
         // cases and its reserved-word case follow this array's order.
         Builtin::NetConnectTimeout,
         Builtin::HttpParseResponse,
+        Builtin::NetTlsHandshake,
     ];
 
     /// Builtins seeded into an std module's scope only when the target is
@@ -5076,7 +5098,8 @@ mod tests {
     /// The list grows with the module, and has grown three times while
     /// `std/net` gained its listener: `NetListen` joined the original five,
     /// then `NetLocalPort`, then `NetAccept`; 6.5a added `NetConnectTimeout`,
-    /// the HTTP client's connect. This test is the reason a new net
+    /// the HTTP client's connect, and 6.5b `NetTlsHandshake`, its HTTPS
+    /// handshake. This test is the reason a new net
     /// builtin cannot be
     /// added to the enum and left out of `STD_ONLY` without a named failure --
     /// provided whoever adds it also adds it *here*, which no compiler
@@ -5103,6 +5126,7 @@ mod tests {
             Builtin::NetLocalPort,
             Builtin::NetAccept,
             Builtin::NetConnectTimeout,
+            Builtin::NetTlsHandshake,
         ] {
             assert!(
                 Builtin::STD_ONLY.contains(&b),

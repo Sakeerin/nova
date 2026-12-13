@@ -110,6 +110,15 @@ pub mod signal;
 pub mod task;
 /// The monotonic clock behind `std/time`.
 mod time;
+/// TLS client sessions for `std/http`'s HTTPS: the configuration with
+/// Mozilla's roots, the steps a TLS entry of [`net`]'s socket table takes
+/// when it is read, written and closed, and the handshake that makes one,
+/// `nova_rt_net_tls_handshake_future` (spec
+/// `docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`
+/// §3.1 to §3.3, ADR 0068). Private, like [`net`]: its one symbol reaches the
+/// JIT and linked binaries through its `#[no_mangle]` C name and through
+/// [`symbols`]; [`net`] dispatches to the rest.
+mod tls;
 /// The state of `std/ui` and of `std/ui/router`, kept for the thread.
 mod ui;
 
@@ -1203,6 +1212,10 @@ pub fn symbols() -> Vec<(&'static str, *const u8)> {
         (
             "nova_rt_net_connect_timeout_future",
             net::nova_rt_net_connect_timeout_future as *const u8,
+        ),
+        (
+            "nova_rt_net_tls_handshake_future",
+            tls::nova_rt_net_tls_handshake_future as *const u8,
         ),
         ("nova_rt_bytes_len", bytes::nova_rt_bytes_len as *const u8),
         (

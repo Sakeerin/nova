@@ -474,6 +474,17 @@ rt_funcs! {
     /// `TIMED_OUT` once the deadline passes, with the socket in progress
     /// closed. `ms` below 0 is no deadline.
     NetConnectTimeout,
+    /// `(i64 fd, ptr host, i64 ms) -> ptr to { poll_code, state }` — a fresh
+    /// future that makes the stream behind `fd` a TLS client session for
+    /// `host` and runs its handshake, giving up `ms` milliseconds after its
+    /// first poll.
+    ///
+    /// A future constructor, as `NetConnect`'s doc comment explains:
+    /// `.await`ing it produces a status, `OK` once the handshake is done. The
+    /// descriptor does not change, so `NetRead`, `NetWrite`,
+    /// `NetReadTimeout` and `NetClose` then act on the session unchanged.
+    /// `ms` below 0 is no deadline.
+    NetTlsHandshake,
     /// `(bytes) -> i64` — the byte length. Not a character count: `Bytes` has
     /// no encoding.
     BytesLen,
@@ -677,6 +688,7 @@ impl RtFunc {
             RtFunc::NetLocalPort => "nova_rt_net_local_port",
             RtFunc::NetAccept => "nova_rt_net_accept_future",
             RtFunc::NetConnectTimeout => "nova_rt_net_connect_timeout_future",
+            RtFunc::NetTlsHandshake => "nova_rt_net_tls_handshake_future",
             RtFunc::BytesLen => "nova_rt_bytes_len",
             RtFunc::BytesFromString => "nova_rt_bytes_from_string",
             RtFunc::BytesIsUtf8 => "nova_rt_bytes_is_utf8",
@@ -882,6 +894,7 @@ impl RtFunc {
             RtFunc::NetLocalPort => (vec![MirTy::I64], MirTy::I64),
             RtFunc::NetAccept => (vec![MirTy::I64], MirTy::Ptr),
             RtFunc::NetConnectTimeout => (vec![MirTy::Ptr, MirTy::I64], MirTy::Ptr),
+            RtFunc::NetTlsHandshake => (vec![MirTy::I64, MirTy::Ptr, MirTy::I64], MirTy::Ptr),
             RtFunc::BytesLen => (vec![MirTy::Ptr], MirTy::I64),
             RtFunc::BytesFromString => (vec![MirTy::Ptr], MirTy::Ptr),
             RtFunc::BytesIsUtf8 => (vec![MirTy::Ptr], MirTy::I8),
@@ -1087,6 +1100,7 @@ impl RtFunc {
             | RtFunc::NetLocalPort
             | RtFunc::NetAccept
             | RtFunc::NetConnectTimeout
+            | RtFunc::NetTlsHandshake
             | RtFunc::HttpParseRequest
             | RtFunc::HttpParseResponse
             | RtFunc::CryptoHash

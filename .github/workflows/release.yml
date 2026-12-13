@@ -101,7 +101,11 @@ jobs:
           version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
           name="nova-$version-${{ matrix.target }}"
           mkdir -p "dist/$name"
-          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          # LICENSE-CDLA-PERMISSIVE-2.0: nova, and every program it builds
+          # that reaches the HTTP client, carry Mozilla's root certificates
+          # from webpki-roots, whose agreement asks that its text go with
+          # the data (ADR 0068).
+          cp README.md LICENSE-MIT LICENSE-APACHE LICENSE-CDLA-PERMISSIVE-2.0 "dist/$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "target/${{ matrix.target }}/release/nova.exe" "dist/$name/"
             (cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null)

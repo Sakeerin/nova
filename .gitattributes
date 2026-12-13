@@ -1,3 +1,6 @@
 # Shell scripts run under bash on every CI runner, Windows included, and
 # bash rejects the carriage returns a CRLF checkout would give them.
 *.sh text eol=lf
+# The HTTPS tests' certificates and keys (tests/tls/) are the same bytes on
+# every system, whatever line ends a checkout would otherwise give them.
+*.pem text eol=lf
