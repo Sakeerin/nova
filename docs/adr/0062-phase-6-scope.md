@@ -189,6 +189,15 @@ on the page.
     entry in 6.1; an oracle crate in 6.4; `rustls` and `webpki-roots` in
     6.5; the dependency check's tool in 6.6; the Pages actions in 6.8.
     The user allowed the target locally, for the spike, on 2026-11-26.
+    **Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`,
+    ADR 0068):** for 6.5 the user's word came as H3 and H16: `rustls`
+    0.23.45 (`ring`, `std` and `tls12`, no default features) and
+    `webpki-roots` 1.0.12, not the plan's 1.0.9, for `nova-runtime`, each
+    pinned exactly, and `rustls` 0.23.45 as a dev-dependency of
+    `nova-cli`; no package was added, the lock moving `webpki-roots`
+    alone, `ureq`'s with it. No rustup target or CI tool was added to the
+    repository; the user's H33 allowed `wasm32-unknown-unknown` locally,
+    to measure the playground in 6.5b's prototype.
 
 ### The spike's figures
 

@@ -840,6 +840,17 @@ numbers; no local path, no person's name or email, no model identifier.
   the certificate's failures, `https` to `http` refused with `Tls` as
   the spec recommends, and the Release workflow's run; on the user's
   word.
+  **Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+  0068):** 6.5b adds it so, on the user's H16 to H33, with `rustls`
+  0.23.45 and `webpki-roots` 1.0.12, not the 1.0.9 H3's gloss named.
+  `Tls` gains its producers: a failed handshake or a refused certificate,
+  `TLS with <host>:<port> failed: ` and `rustls`'s words, and a redirect
+  from `https` to `http`, refused with `Tls`, `a redirect from https to
+  http is refused`, as the 6.5a spec recommended; `https is not supported
+  yet`, its one producer here, goes. `http_client_api`'s two `https`
+  lines and `http_client_redirects`' `/r/https` leave those goldens, so
+  §12's mutant "`https` refused as `InvalidUrl`" has nothing left to
+  catch.
 - **6.6's threat model gains the client and the lookup thread:** the
   URL parser, the response parser and its walls, redirects across
   hosts, the deadline, and the thread's soundness argument (§5).

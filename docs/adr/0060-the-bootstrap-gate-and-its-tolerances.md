@@ -636,6 +636,16 @@ Each decision comes with its cost if it is wrong.
 - The binaries' size and digest are recorded as of the tree and the
   runtime: this machine's and CI's differ, since each S0 carries its
   own runtime (§10).
+  **Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+  0068):** S0 and N now link every program without the code it never
+  reaches (`-Wl,--gc-sections` on Linux), S1, S2 and S3 included, and
+  S1 == S2 == S3 still holds, smaller. With the debug runtime, measured
+  in 6.5b's prototype: 14,887,040 bytes each at `1a332917`; 12,005,848
+  with the flag alone; 21,275,608 once the runtime held `rustls`, whose
+  debug info the debug runtime's programs then carried; and 12,825,360
+  with that debug info left out of dev builds. N's `.ll` went from
+  13,035,726 bytes to 13,046,383, the same from S0, S1 and S2. CI's
+  figures are the pull request's.
 - A later change to N that varies its output from run to run is caught
   by the `.ll` differential or by this gate, with §5's search as the
   record.

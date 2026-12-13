@@ -1028,6 +1028,16 @@ which the server awaits under the request's deadline. A host name is
 looked up on a thread of the runtime's that touches no Nova object.
 HTTPS waits for 6.5b, with its own spec, by the user's H1.
 
+**Amended 2026-12-13 (branch `claude/loving-archimedes-frtf5q-65b`, ADR
+0068):** the plan's P9 has its client speak HTTPS
+(`docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`):
+an `https` URL is sent over TLS 1.3 or 1.2 by `rustls` in the runtime,
+the server's certificate checked against Mozilla's root certificates from
+`webpki-roots`, which each program that uses the client carries; a
+redirect from `https` to `http` is refused, and no API changes. Every
+native program is now linked without the code it never reaches, so TLS
+costs only the programs that use the client.
+
 ---
 
 ## 4. Files in This Spec Bundle

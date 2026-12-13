@@ -111,6 +111,15 @@ changes yet.
   tasks,** on a thread of the runtime's that touches no Nova object, and
   tries each address the name gives, in turn; the client's connect does
   the same, within its deadline (6.5a, ADR 0067).
+- **HTTPS for the HTTP client:** `get`, `post` and `ClientRequest` send an
+  `https` URL over TLS 1.3 or 1.2, after the connect and within the
+  request's one deadline, the server's certificate checked against
+  Mozilla's root certificates, which each program that uses the client
+  carries from the `nova` that built it. A redirect from `http` to
+  `https` is followed, and one from `https` to `http` refused with `Tls`.
+  The roots' licence, CDLA-Permissive-2.0, ships in the release archive
+  as `LICENSE-CDLA-PERMISSIVE-2.0`. No API changes; native only, as
+  before (6.5b, ADR 0068).
 
 ### Changed
 
@@ -149,6 +158,19 @@ changes yet.
   kind needs the seven arms, or `_` (6.5a, ADR 0067).
 - **`std/net`'s `connect` reports a host name it cannot look up as
   `NotFound`,** where it was `Other` (6.5a, ADR 0067).
+- **Every native program is linked without the code it never calls**
+  (`-Wl,--gc-sections` on Linux, `-Wl,-dead_strip` on macOS, by `nova
+  build` and by the self-hosted compiler alike): hello world built
+  `--release` with the release runtime, as an installed `nova` links it,
+  from 8,270,848 bytes to 6,245,280 (6.5b, ADR 0068).
+- **`Tls` is a TLS failure:** a failed handshake or a refused
+  certificate, `TLS with <host>:<port> failed: ` and why, or a refused
+  redirect from `https` to `http`; no longer `https is not supported yet`.
+  A TLS connection that ends without `close_notify` where that could cut
+  a body short is `Transport`, `the connection closed without TLS
+  close_notify` (6.5b, ADR 0068).
+- **`nova` trusts `webpki-roots` 1.0.12's 112 root certificates** for its
+  own index and downloads, nine fewer than 1.0.9's (6.5b, ADR 0068).
 
 ### Fixed
 
