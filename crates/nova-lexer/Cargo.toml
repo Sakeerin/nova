@@ -17,7 +17,16 @@ bench = false
 
 [dependencies]
 nova-diagnostics = { workspace = true }
-logos = { workspace = true }
+# `forbid_unsafe`: `logos`'s checked reads, so that its unchecked ones
+# (`Source::slice_unchecked`, the token's `ManuallyDrop` take), which its
+# generic code would otherwise compile into this crate, stay out of it, and
+# the crate's `#![forbid(unsafe_code)]` covers all it compiles from its
+# grammar. The derive writes no `unsafe` for this grammar either way, so
+# `forbid` would build without it (spec
+# docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md §3.3,
+# docs/security/unsafe.md; held by nova-cli's tests/security.rs). It turns
+# on no optional dependency: the lock does not change.
+logos = { workspace = true, features = ["forbid_unsafe"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]

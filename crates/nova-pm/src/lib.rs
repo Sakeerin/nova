@@ -8,6 +8,9 @@
 //! `docs/superpowers/specs/2026-10-09-phase-3-3b-index-and-publishing-design.md`
 //! §4, §5). See ARCHITECTURE.md for the crate's place in the pipeline.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod graph;
 mod home;
 mod index_name;

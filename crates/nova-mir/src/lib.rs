@@ -14,6 +14,9 @@
 //! Sum values are boxed: `{ tag: i64, fields: 8 bytes each }`, allocated
 //! through the runtime. Strings and function values are opaque pointers.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod async_lower;
 pub mod dump;
 mod lower;

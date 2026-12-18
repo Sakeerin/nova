@@ -5,6 +5,9 @@
 //! and publishing. Everything nova does on the network is in this crate.
 //! See ARCHITECTURE.md for its place in the pipeline.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod cache;
 mod credentials;
 mod download;

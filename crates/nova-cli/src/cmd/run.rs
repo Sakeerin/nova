@@ -143,6 +143,7 @@ pub struct Compiled {
 // executor, its file and socket tables) is per thread, made on first use
 // by the thread that runs the program: compiling calls nothing of the
 // runtime but its symbol table, and `set_args` is process-wide (ADR 0052).
+#[allow(unsafe_code)] // against the crate's `deny`: docs/security/unsafe.md
 unsafe impl Send for Compiled {}
 
 impl Compiled {

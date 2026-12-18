@@ -13,6 +13,9 @@
 //! inference (it can contain [`Ty::Var`] inference variables); a fully
 //! checked module contains no `Var` types.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 use nova_diagnostics::Span;
 use nova_resolver::{Builtin, DefId};
 

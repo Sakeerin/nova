@@ -11,6 +11,9 @@
 //!
 //! `dump` renders a tree as the canonical text both parsers print (ADR 0052).
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 pub mod dump;
 pub mod expr;
 pub mod item;

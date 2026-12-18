@@ -12,6 +12,9 @@
 //! `docs/superpowers/specs/2026-10-15-phase-4-1-the-language-on-wasm-design.md`
 //! §4.3); and none.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod shim;
 mod structure;
 

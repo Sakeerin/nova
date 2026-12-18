@@ -11,6 +11,9 @@
 //! namespace and the shared [`DefId`] / [`Res`] vocabulary used by the rest
 //! of the pipeline.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 use indexmap::IndexMap;
 use nova_ast::item::{AttrArg, Attribute, ExternItem, Import, ImportKind, TypeDef};
 use nova_ast::{File, Function, Item, Type};

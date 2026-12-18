@@ -7,6 +7,9 @@
 //! `docs/superpowers/specs/2026-10-07-phase-3-0-foundations-design.md` §3).
 //! `nova-resolver` gives each module its `$std.*` name and its place.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 /// `std/bytes/lib.nova`.
 pub const BYTES: &str = include_str!("bytes/lib.nova");
 /// `std/collections/lib.nova`.

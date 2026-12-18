@@ -4,6 +4,9 @@
 //! `codespan-reporting`. Every compiler crate that produces user-facing errors
 //! depends on this crate.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 pub mod files;
 pub mod line_index;
 pub mod lines;

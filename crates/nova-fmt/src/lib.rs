@@ -1,6 +1,9 @@
 //! The Nova formatter (spec
 //! `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md`).
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod check;
 mod comments;
 mod doc;

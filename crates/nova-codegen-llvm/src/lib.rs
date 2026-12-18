@@ -19,6 +19,9 @@
 //! at every use/def. LLVM's `mem2reg` promotes these to SSA registers with
 //! phis during optimization, keeping this emitter simple and obviously correct.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 use anyhow::{bail, Result};
 use nova_hir::BinOp;
 use nova_mir::{Function, MirTy, Module, OperandClass, RtFunc, Stmt, Temp, Terminator};

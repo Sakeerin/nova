@@ -13,6 +13,9 @@
 //! inserts block parameters (phis) at join points automatically. Unit-class
 //! temps carry no runtime value and are never materialized.
 
+// One `unsafe` item, allowed where it stands (docs/security/unsafe.md).
+#![deny(unsafe_code)]
+
 use anyhow::{anyhow, Context, Result};
 use cranelift::codegen::ir::{types, AbiParam, InstBuilder, MemFlags, Signature, Value};
 use cranelift::codegen::isa::TargetIsa;
@@ -56,6 +59,7 @@ pub struct CompiledProgram {
 
 impl CompiledProgram {
     /// Execute the program's `main` function.
+    #[allow(unsafe_code)] // against the crate's `deny`: docs/security/unsafe.md
     pub fn run(&self) {
         // SAFETY: `main` was compiled from a `fn main()` with no params and
         // unit return, and `_module` keeps its memory alive.
