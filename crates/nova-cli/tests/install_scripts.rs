@@ -144,25 +144,33 @@ fn sha256(path: &Path) -> String {
 /// Unix shell refuses them as a binary ("Exec format error").
 const NOT_A_PROGRAM: &[u8] = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0 not a nova\n";
 
+/// The files release.yml's pack step copies beside `nova` into each
+/// archive: `README.md`, both licences, `LICENSE-CDLA-PERMISSIVE-2.0`, the
+/// agreement of the root certificates `nova` carries, and
+/// `THIRD-PARTY-NOTICES`, the licence texts of the crates linked into
+/// `nova` (spec
+/// `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md` §3.5).
+const RELEASE_FILES: [&str; 5] = [
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "LICENSE-CDLA-PERMISSIVE-2.0",
+    "THIRD-PARTY-NOTICES",
+];
+
 /// Pack release `version`'s archive for `target` in `dir` as release.yml
 /// does: one directory, `nova-<version>-<target>`, holding `binary` as
-/// `nova` (or `nova.exe`), `README.md`, both licences and
-/// `LICENSE-CDLA-PERMISSIVE-2.0`, the agreement of the root certificates
-/// `nova` carries; `tar -czf` on Unix and `Compress-Archive` on Windows.
-/// Returns the archive's path. The packed directory is removed, as each
-/// copy of a debug `nova` is large.
+/// `nova` (or `nova.exe`) and [`RELEASE_FILES`]; `tar -czf` on Unix and
+/// `Compress-Archive` on Windows. Returns the archive's path. The packed
+/// directory is removed, as each copy of a debug `nova` is large.
 fn pack(dir: &Path, version: &str, target: &str, binary: &Path) -> PathBuf {
     let name = format!("nova-{version}-{target}");
     let stage = dir.join(format!("stage-{version}"));
     let inner = stage.join(&name);
     std::fs::create_dir_all(&inner).expect("create the archive's directory");
-    for file in [
-        "README.md",
-        "LICENSE-MIT",
-        "LICENSE-APACHE",
-        "LICENSE-CDLA-PERMISSIVE-2.0",
-    ] {
-        std::fs::copy(repo().join(file), inner.join(file)).expect("copy a release file");
+    for file in RELEASE_FILES {
+        std::fs::copy(repo().join(file), inner.join(file))
+            .unwrap_or_else(|e| panic!("copy {file}, a release file: {e}"));
     }
     std::fs::copy(binary, inner.join(format!("nova{EXE_SUFFIX}"))).expect("copy nova");
     let archive = archive_name(version, target);
@@ -608,6 +616,49 @@ fn install_ps1_on_an_unknown_system_names_cargo_install() {
     assert!(err.contains(message), "no `{message}` in:\n{err}");
     assert_eq!(paths(&server), Vec::<String>::new());
     assert!(!dir.join("nova-home").exists());
+}
+
+/// `pack` copies what release.yml's pack step copies, [`RELEASE_FILES`],
+/// so the scripts meet the archive a release publishes; and each is in the
+/// repository.
+#[test]
+fn pack_copies_what_release_yml_packs() {
+    let path = repo().join(".github").join("workflows").join("release.yml");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .replace("\r\n", "\n");
+    let lines: Vec<&str> = text.lines().collect();
+    let step = lines
+        .iter()
+        .position(|line| line.trim() == "- name: Pack the archive")
+        .expect("release.yml has no step `- name: Pack the archive`");
+    let copies: Vec<&str> = lines[step + 1..]
+        .iter()
+        .take_while(|line| !line.trim_start().starts_with("- "))
+        .filter_map(|line| line.trim().strip_prefix("cp "))
+        .filter(|rest| rest.ends_with("\"dist/$name/\"") && !rest.contains("target/"))
+        .collect();
+    assert_eq!(
+        copies.len(),
+        1,
+        "release.yml's pack step: one `cp` of the repository's files into \"dist/$name/\", \
+         found {copies:?}"
+    );
+    let files: Vec<&str> = copies[0]
+        .split_whitespace()
+        .filter(|word| *word != "\"dist/$name/\"")
+        .collect();
+    assert_eq!(
+        files, RELEASE_FILES,
+        "release.yml's pack step copies {files:?} into each archive, and this test's `pack` \
+         {RELEASE_FILES:?}: keep them the same"
+    );
+    for file in RELEASE_FILES {
+        assert!(
+            repo().join(file).is_file(),
+            "{file}: copied into each archive, and not in the repository"
+        );
+    }
 }
 
 /// Windows PowerShell 5.1 reads a script that has no byte-order mark in
