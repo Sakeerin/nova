@@ -1,0 +1,51 @@
+name: Advisories
+
+# RustSec's advisories against Cargo.lock, by cargo-deny with deny.toml
+# (spec
+# docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+# §3.6, §3.8; ADR 0069): daily, on a pull request that changes Cargo.lock,
+# deny.toml or this file, by hand from the Actions tab, and called by
+# release.yml on a `v*` tag before the publish, which it gates (K14). Kept
+# apart from ci.yml's Dependencies job, so that an advisory published
+# upstream fails no unrelated pull request: the daily run on `main` is the
+# maintainer's notice. Each run fetches the database afresh. An advisory
+# found is read against Nova and brought to the user, to update the lock or
+# to ignore it in deny.toml with a reason (K13). 05:41 UTC is an arbitrary
+# quiet minute.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  pull_request:
+    paths: [Cargo.lock, deny.toml, .github/workflows/advisories.yml]
+  workflow_dispatch:
+  workflow_call:
+
+# Only a job that writes is given more; this one does not.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # cargo-deny installed as ci.yml's Dependencies job installs it (K2): the
+  # same version, which crates/nova-cli/tests/security.rs holds equal, and
+  # the same cache.
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-deny
+        with:
+          path: ~/.cargo-deny
+          key: cargo-deny-${{ env.CARGO_DENY_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        if: steps.cargo-deny.outputs.cache-hit != 'true'
+        run: cargo install --locked --root ~/.cargo-deny cargo-deny@"$CARGO_DENY_VERSION"
+      - run: echo "$HOME/.cargo-deny/bin" >> "$GITHUB_PATH"
+      - name: cargo deny check advisories
+        run: cargo deny --locked check advisories

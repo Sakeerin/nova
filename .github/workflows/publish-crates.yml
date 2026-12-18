@@ -55,7 +55,7 @@ jobs:
     # hosted runner's job may last 360.
     timeout-minutes: 345
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       # The input reaches the shell through `env:` only, never pasted into
