@@ -46,15 +46,16 @@ ring = "0.17"
 # `tls.rs`'s TLS client for `std/http`'s HTTPS (spec
 # `docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md`
 # section 3.8, ADR 0068): `rustls` on the `ring` above, with Mozilla's roots
-# from `webpki-roots` built in. Both pinned exactly. `rustls` 0.23.45 is the
-# version the lock already holds for `ureq`, and its `ring` provider carries
-# no deprecation, which a later 0.23 adds and `-D warnings` would refuse; its
-# error texts, which the client's messages carry, change between versions.
+# from `webpki-roots` built in. Both pinned exactly. `rustls` 0.23.47 (6.6:
+# 0.23.45 had RUSTSEC-2026-0346 to 0349, patched in 0.23.46) is the newest
+# whose `ring` provider carries no deprecation, which 0.23.48 adds and `-D
+# warnings` would refuse; its error texts, which the client's messages
+# carry, change between versions. One `rustls` serves `ureq` too.
 # `default-features = false` keeps out `aws-lc-rs`, post-quantum preference
 # and logging: `ring` is the provider, `std` gives the I/O, `tls12` lets a
 # TLS 1.2 server answer. The roots are pinned so they never move without a
 # record; one `webpki-roots` serves `ureq` too. Both declare Rust 1.71.
-rustls = { version = "=0.23.45", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "=1.0.12"
 
 # `poll.rs`'s platform shim: `select`'s `fd_set` has a different bit-mask

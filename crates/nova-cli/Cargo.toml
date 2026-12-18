@@ -86,8 +86,8 @@ regex = "=1.13.1"
 # The TLS servers the HTTPS goldens' tests start on 127.0.0.1 (spec
 # docs/superpowers/specs/2026-12-11-phase-6-5b-https-for-the-http-client-design.md
 # section 3.8, ADR 0068): `rustls` as the runtime has it, pinned exactly to
-# the lock's 0.23.45. `default-features = false`, since the default
+# the runtime's 0.23.47. `default-features = false`, since the default
 # features would bring in `aws-lc-rs` and give `rustls` two providers in a
 # test build; `tls12` lets one server speak TLS 1.2 alone. No package is
 # added.
-rustls = { version = "=0.23.45", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
