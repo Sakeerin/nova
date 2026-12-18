@@ -892,8 +892,17 @@ mod prop {
     use nova_lexer::lex;
     use nova_parser::parse;
     use proptest::prelude::*;
+    use proptest::test_runner::RngSeed;
 
     proptest! {
+        // A fixed seed, so that every target CI runs is on fixed seeds (spec
+        // docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+        // §3.7, R13); 256 cases, as before.
+        #![proptest_config(ProptestConfig {
+            rng_seed: RngSeed::Fixed(0x0006_0006_5EED_0702),
+            ..ProptestConfig::default()
+        })]
+
         #[test]
         fn parse_never_panics(s in ".*") {
             let mut db = FileDb::new();
