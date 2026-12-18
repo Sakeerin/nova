@@ -364,10 +364,11 @@ awk -F '\t' -v own="$own" '
         if (!got) for (i = 1; i <= nfile[c]; i++) if (fkind[c, i] == "") { take(c, fhash[c, i], id); got = 1 }
         if (got) continue
         best = ""; bestn = 0; besti = 0
+        # The most shipped text, then the first crate to ship one, then the lower digest: never the order of for-in.
         for (pk in count) {
           split(pk, p, SUBSEP)
           if (p[1] != id) continue
-          if (count[pk] > bestn || (count[pk] == bestn && first[pk] < besti)) { best = p[2]; bestn = count[pk]; besti = first[pk] }
+          if (count[pk] > bestn || (count[pk] == bestn && (first[pk] < besti || (first[pk] == besti && (p[2] "") < (best ""))))) { best = p[2]; bestn = count[pk]; besti = first[pk] }
         }
         if (best == "") {
           print "inventory: " c " ships no licence file, and no crate here ships a " id " text: it needs an entry by hand, which the user approves" > "/dev/stderr"

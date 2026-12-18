@@ -787,16 +787,16 @@ line and function the pages cite. Fuzz targets run in `cargo test` on
 fixed seeds, in every CI run: the lexer and the parser in process, and
 JSON, regex, the request parser and the client's URL and response-head
 parsers through generated Nova programs, under a test-only runtime
-variable that keeps every lookup but `localhost`'s and every connect off
-loopback away, so no input reaches DNS or leaves the machine; about 15 s
-together here, debug. The dependency check is `cargo-deny` 0.22.3 (§3
-decision 12's tool, K1): licences, bans and sources on every pull
-request, and RustSec's advisories daily, on a change to the lock and
+variable that keeps each connect's lookup but `localhost`'s and every
+connect off loopback away, so no input reaches DNS or leaves the machine;
+about 15 s together here, debug. The dependency check is `cargo-deny`
+0.22.3 (§3 decision 12's tool, K1): licences, bans and sources on every
+pull request, and RustSec's advisories daily, on a change to the lock and
 before each release, which they gate; its first run found 11 advisories,
 ten closed by updates and `mach`'s, unmaintained, ignored with its
-reason. Every workflow's token reads but where a job writes, every
-action is pinned by its commit, and the release attests its files, their
-first run the next real release's. The four yanked packages moved off.
+reason. Every workflow's token reads but where a job writes, every action
+is pinned by its commit, and the release attests its files, their first
+run the next real release's. The four yanked packages moved off.
 Gate item 1's in-repository part (`:41-46`) is met; the external audit
 is not done, and none is booked. The code, tests and pages add 7,699
 lines and remove 121, `THIRD-PARTY-NOTICES` aside, against this plan's

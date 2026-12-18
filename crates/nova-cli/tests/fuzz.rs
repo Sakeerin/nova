@@ -29,11 +29,13 @@
 //!
 //! **No input leaves the machine:** every program runs under
 //! `NOVA_TEST_LOOPBACK_ONLY` (`crates/nova-runtime/src/resolve.rs`), under
-//! which a lookup of any name but `localhost`, and a connect to any address
-//! outside loopback, fail at once with no DNS and no socket. Each program
+//! which a connect's lookup of any name but `localhost`, and a connect to
+//! any address outside loopback, fail at once with no DNS and no socket
+//! (the listeners bind `127.0.0.1:0`, which needs no lookup). Each program
 //! exits 2 before any input if the variable is not set, and the two that
 //! connect first send a canary to `0.0.0.0`, which the connect rule must
-//! refuse, so a runtime without the rule stops them before any input.
+//! refuse, and one to `canary.invalid`, which the lookup rule must refuse,
+//! so a runtime without either rule stops them before any input.
 
 #[allow(dead_code)]
 #[path = "selfhost/fuzz.rs"]
@@ -355,7 +357,10 @@ fn kind_name(k: HttpErrorKind) -> String {
 
 /// What the two programs that connect share: the writes, the listener and
 /// the canary, which sends one request to `0.0.0.0` on the listener's port
-/// before any input and exits 2 unless the connect rule refuses it.
+/// and one to `canary.invalid` before any input, and exits 2 unless the
+/// connect rule refuses the first and the lookup rule the second. The name
+/// is reserved, so even a runtime without the lookup rule asks for no real
+/// one.
 const NET_PARTS: &str = r#"
 async fn written(conn: TcpStream, wire: Bytes) {
     let mut at = 0
@@ -390,6 +395,16 @@ async fn canary(port: Int) {
     }
     if got != want {
         println("canary: ${got}")
+        exit(2)
+    }
+    let name = "http://canary.invalid/"
+    let refused = "Resolve cannot look up canary.invalid: @LOOKUP@"
+    let looked = match ClientRequest::new(Get, name).timeout_ms(2000).max_redirects(0).send().await {
+        Ok(r) => "ok ${r.status} ${r.body.len()}"
+        Err(e) => "${kind_name(e.kind)} ${e.message}"
+    }
+    if looked != refused {
+        println("canary: ${looked}")
         exit(2)
     }
     println("canary ok")
@@ -1920,7 +1935,9 @@ fn the_client_reads_its_fuzz_response_heads() {
         loads = (0..cases.len())
             .map(|i| format!("fetched({i}, port).await"))
             .collect();
-        let net = NET_PARTS.replace("@WORDS@", CONNECT_WORDS);
+        let net = NET_PARTS
+            .replace("@WORDS@", CONNECT_WORDS)
+            .replace("@LOOKUP@", LOOKUP_WORDS);
         let source = program(
             &[KIND_NAMES, net.as_str(), RESPONSE_PARTS, parts.as_str()],
             &loads,
@@ -2317,7 +2334,9 @@ fn the_client_reads_its_fuzz_urls() {
             .collect();
         let start = "    let l = listener()\n    let port = port_of(l)\n    let log: Vec<Int> = Vec::new()\n    \
                      let _ = spawn(serve(l, log))\n    canary(port).await\n";
-        let net = NET_PARTS.replace("@WORDS@", CONNECT_WORDS);
+        let net = NET_PARTS
+            .replace("@WORDS@", CONNECT_WORDS)
+            .replace("@LOOKUP@", LOOKUP_WORDS);
         let source = program(
             &[KIND_NAMES, net.as_str(), URL_PARTS],
             &calls,

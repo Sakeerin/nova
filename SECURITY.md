@@ -105,9 +105,9 @@ written for an auditor who has the repository and nothing else:
   `std/regex`, `std/http`'s request parser, and its client's URL and
   response-head parsers;
 - **a dependency check,** `cargo-deny` with `deny.toml`: licences, sources
-  and duplicate versions on every pull request; RustSec's advisories
-  daily, on a change to `Cargo.lock` or `deny.toml`, and before each
-  release, which they gate;
+  and wildcard requirements on every pull request, where duplicate
+  versions are reported; RustSec's advisories daily, on a change to
+  `Cargo.lock` or `deny.toml`, and before each release, which they gate;
 - **`THIRD-PARTY-NOTICES`** in each release archive: the licences of the
   crates in `nova` and in the runtime every program carries;
 - **attestations** for each release's files (above);

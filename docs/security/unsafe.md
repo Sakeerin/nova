@@ -23,20 +23,26 @@ It reads every `.rs` file under `crates/` and `std/`, skipping any
 directory named `target` or `node_modules`, with every comment, string and
 character literal blanked first, so an `unsafe` in prose, a doc comment or
 a string is not counted. **Test code** is a file under a crate's `tests/`,
-`benches/` or `examples/`; elsewhere, the item after `#[cfg(test)]` or
-`#[test]`; and a file a `#[cfg(test)] mod x;` names. Each `unsafe` keyword
-is counted by what follows it: a **block**; an unsafe **fn**, with an ABI
-or not; an unsafe **impl**; a **fn type** (`unsafe fn(...)`, `unsafe
-extern "C" fn(...)`); an unsafe **trait**; an **extern unsafe** block
-(`unsafe extern "C" { ... }`, from Rust 1.82, so none under the MSRV,
-1.78); any other form fails the test until the scanner and this page learn
-it. Beside the keyword: **`#[no_mangle]`**, which the `unsafe_code` lint
-counts too; **`extern {}`** blocks, foreign declarations whose calls are
-`unsafe`; the word **`transmute`**; and attributes that **allow
-`unsafe_code`**. The test counts text, not what `rustc` expands: an
-`unsafe` a `macro_rules!` body writes counts where it is written (none
-does), and a derive's output is not seen (none here writes `unsafe`; for
-`logos`'s, see "Crates" below).
+`benches/` or `examples/`; a file that is `#![cfg(test)]` at its top,
+outside every `{` (one inside an inline module is not read); elsewhere,
+the item after `#[cfg(test)]` or `#[test]`, to the `}` that closes its
+first `{` or to its `;`, and, for a field or an argument, to the `}`, `)`
+or `]` that closes its list; and a file a `#[cfg(test)] mod x;` names.
+Each `unsafe` keyword is counted by what follows it: a **block**; an
+unsafe **fn**, with an ABI or not; an unsafe **impl**; a **fn type**
+(`unsafe fn(...)`, `unsafe extern "C" fn(...)`); an unsafe **trait**; an
+**extern unsafe** block (`unsafe extern "C" { ... }`, from Rust 1.82, so
+none under the MSRV, 1.78); any other form fails the test until the
+scanner and this page learn it. Beside the keyword: **`#[no_mangle]`**,
+which the `unsafe_code` lint counts too, and in its column
+`#[export_name]` and `#[link_section]`, which the lint counts as well
+(none is written today); **`extern {}`** blocks, foreign declarations
+whose calls are `unsafe`; the word **`transmute`**; and attributes that
+**allow `unsafe_code`**, under a `cfg_attr` too (none is written today).
+The test counts text, not what `rustc` expands: an `unsafe` a
+`macro_rules!` body writes counts where it is written (none does), and a
+derive's output is not seen (none here writes `unsafe`; for `logos`'s,
+see "Crates" below).
 
 ## Outside tests
 
@@ -216,7 +222,7 @@ test.
   starts, in a runtime whose soundness rests on one thread per heap. It is
   given the host as an owned `String`, touches no Nova object, and hands
   its answer back through a mutex the executor polls with `try_lock`; at
-  most eight are alive at once (`crates/nova-runtime/src/resolve.rs:121`).
+  most eight are alive at once (`crates/nova-runtime/src/resolve.rs:124`).
   ADR 0067's §5
   (`docs/adr/0067-the-http-client-and-handlers-that-await.md`).
 - **TLS** (`crates/nova-runtime/src/tls.rs`): a `rustls` session kept in
