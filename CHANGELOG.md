@@ -129,9 +129,9 @@ changes yet.
   `std/regex` and `std/http`'s request, URL and response-head parsers, in
   every CI run (6.6, ADR 0069).
 - **A dependency check,** `cargo-deny` with `deny.toml`: licences, sources
-  and duplicate versions on every pull request; RustSec's advisories
-  daily, on a change to `Cargo.lock` and before each release, which they
-  gate (6.6, ADR 0069).
+  and wildcard requirements on every pull request, where duplicate
+  versions are reported; RustSec's advisories daily, on a change to
+  `Cargo.lock` and before each release, which they gate (6.6, ADR 0069).
 - **`THIRD-PARTY-NOTICES`** in each release archive: the licences of the
   crates in `nova` and in the runtime every native program carries (6.6,
   ADR 0069).

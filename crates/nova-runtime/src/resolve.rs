@@ -68,12 +68,15 @@
 //! # `NOVA_TEST_LOOPBACK_ONLY`: lookups but `localhost`'s, and connects outside loopback, off for tests
 //!
 //! Nova's own tests set this variable on the programs they run, so that no
-//! lookup of theirs reaches DNS and no connect of theirs leaves the machine
-//! (spec `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`
-//! §3.7). It is on when set and not empty, as `tls.rs` reads
-//! `NOVA_TEST_TLS_ROOTS`; unset or empty, nothing here changes. One function
-//! reads it, [`loopback_only`], at each lookup's start and at each address a
-//! connect tries, and two rules follow from it:
+//! lookup a connect of theirs makes reaches DNS and no connect of theirs
+//! leaves the machine (spec
+//! `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`
+//! §3.7). `bind`'s own lookup, `TcpListener::bind` in `net.rs`'s
+//! `nova_rt_net_listen`, and listeners are outside both rules (spec §10);
+//! Nova's fuzz programs bind `127.0.0.1:0`. It is on when set and not
+//! empty, as `tls.rs` reads `NOVA_TEST_TLS_ROOTS`; unset or empty, nothing
+//! here changes. One function reads it, [`loopback_only`], at each lookup's
+//! start and at each address a connect tries, and two rules follow from it:
 //!
 //! - **The lookup rule,** in [`Entry::poll_lookup`], before a lookup thread
 //!   starts or is counted against the cap: a host other than `localhost`

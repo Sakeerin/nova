@@ -240,13 +240,15 @@ fn closing(b: &[char], open: usize) -> usize {
 
 /// The test code in blanked text: the spans of the items after each
 /// `#[cfg(test)]` or `#[test]`, to the `}` that closes the item's first `{`
-/// (or to its `;`); the modules a `#[cfg(test)] mod x;` names; and whether
-/// the file is `#![cfg(test)]`.
+/// (or to its `;`, or, for a field or an argument, to the `}`, `)` or `]`
+/// that closes its list); the modules a `#[cfg(test)] mod x;` names; and
+/// whether the file is `#![cfg(test)]`, at its top, outside every `{`.
 fn test_code(b: &[char]) -> (Vec<(usize, usize)>, Vec<String>, bool) {
     let (mut spans, mut mods, mut whole) = (Vec::new(), Vec::new(), false);
     for i in (0..b.len()).filter(|&i| b[i] == '#') {
         if tokens(b, i, &["#", "!", "[", "cfg", "(", "test", ")", "]"]).is_some() {
-            whole = true;
+            let depth = |c: char| b[..i].iter().filter(|&&x| x == c).count();
+            whole |= depth('{') == depth('}');
             continue;
         }
         let Some(mut j) = tokens(b, i, &["#", "[", "cfg", "(", "test", ")", "]"])
@@ -274,12 +276,13 @@ fn test_code(b: &[char]) -> (Vec<(usize, usize)>, Vec<String>, bool) {
         while k < b.len() {
             match b[k] {
                 '(' | '[' => depth += 1,
+                ')' | ']' if depth == 0 => break,
                 ')' | ']' => depth -= 1,
                 '{' if depth == 0 => {
                     k = closing(b, k);
                     break;
                 }
-                ';' if depth == 0 => break,
+                ';' | '}' if depth == 0 => break,
                 _ => {}
             }
             k += 1;
@@ -340,6 +343,24 @@ fn unsafe_code_level(b: &[char], i: usize) -> Option<(&'static str, bool)> {
     None
 }
 
+/// Whether an attribute at `i` is a `cfg_attr`, inner or outer, whose
+/// attributes allow `unsafe_code` under its condition.
+fn allows_under_a_condition(b: &[char], i: usize) -> bool {
+    let Some(j) = tokens(b, i, &["#", "!", "["]).or_else(|| tokens(b, i, &["#", "["])) else {
+        return false;
+    };
+    let Some(open) = tokens(b, j, &["cfg_attr", "("]) else {
+        return false;
+    };
+    (open..closing(b, open - 1)).any(|k| {
+        !is_ident(b[k - 1])
+            && tokens(b, k, &["allow", "("]).is_some_and(|at| {
+                let lints: String = b[at..closing(b, at - 1)].iter().collect();
+                lints.split(',').any(|lint| lint.trim() == "unsafe_code")
+            })
+    })
+}
+
 /// Whether the word that ends just before `i`, whitespace aside, is
 /// `unsafe`.
 fn after_unsafe(b: &[char], i: usize) -> bool {
@@ -368,10 +389,15 @@ fn scan(path: &str, src: &str) -> Result<Scan, String> {
     let mut i = 0;
     while i < b.len() {
         if b[i] == '#' {
-            if tokens(&b, i, &["#", "[", "no_mangle", "]"]).is_some() {
+            if tokens(&b, i, &["#", "[", "no_mangle", "]"]).is_some()
+                || tokens(&b, i, &["#", "[", "export_name", "="]).is_some()
+                || tokens(&b, i, &["#", "[", "link_section", "="]).is_some()
+            {
                 mark("#[no_mangle]", i);
             }
-            if let Some(("allow", _)) = unsafe_code_level(&b, i) {
+            if matches!(unsafe_code_level(&b, i), Some(("allow", _)))
+                || allows_under_a_condition(&b, i)
+            {
                 mark("allow(unsafe_code)", i);
             }
         }
@@ -1576,6 +1602,68 @@ unsafe fn g() {}
         scan("x.rs", "#![cfg(test)]\nunsafe fn a() {}\n")
             .unwrap()
             .test_file
+    );
+}
+
+/// A `#[cfg(test)]` on a field ends at the `}` around it, and one on an
+/// argument where its `)` takes the depth below the attribute's: neither
+/// carries the code after it into the tests' table.
+#[test]
+fn the_scanner_ends_a_test_field_or_argument_with_its_list() {
+    let src = r#"struct S {
+    #[cfg(test)]
+    a: u8,
+}
+unsafe impl Send for S {}
+fn f() {
+    g(#[cfg(test)] 1, 2);
+    unsafe { h() }
+}
+unsafe fn i() {}
+"#;
+    assert_eq!(
+        marks(src),
+        [("impl", 5, false), ("block", 8, false), ("fn", 10, false)]
+    );
+}
+
+/// `#![cfg(test)]` makes a file test code at the file's top alone: inside
+/// an inline module it would hide the file's other `unsafe`.
+#[test]
+fn a_nested_cfg_test_leaves_the_file_outside_tests() {
+    let found = scan(
+        "snippet.rs",
+        "mod m {\n    #![cfg(test)]\n    fn t() {}\n}\nunsafe fn a() {}\n",
+    )
+    .unwrap();
+    assert!(
+        !found.test_file,
+        "a `#![cfg(test)]` inside a module made the whole file test code"
+    );
+}
+
+/// `#[export_name]` and `#[link_section]`, which the `unsafe_code` lint
+/// flags as it flags `#[no_mangle]`, are counted in `#[no_mangle]`'s
+/// column, and an `allow(unsafe_code)` under a `cfg_attr` is an allow.
+#[test]
+fn the_scanner_counts_export_name_link_section_and_a_conditional_allow() {
+    let src = r#"#[export_name = "a"]
+pub extern "C" fn a() {}
+#[link_section = ".b"]
+static B: u8 = 0;
+#[cfg_attr(test, allow(unsafe_code))]
+#![cfg_attr(not(test), allow(dead_code, unsafe_code))]
+#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(test, deny(unsafe_code))]
+"#;
+    assert_eq!(
+        marks(src),
+        [
+            ("#[no_mangle]", 1, false),
+            ("#[no_mangle]", 3, false),
+            ("allow(unsafe_code)", 5, false),
+            ("allow(unsafe_code)", 6, false),
+        ]
     );
 }
 

@@ -857,9 +857,9 @@ numbers; no local path, no person's name or email, no model identifier.
   **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
   0069):** it does (`docs/security/threat-model.md`), and
   6.6 fuzzes the URL and response-head parsers through the client, under a
-  test-only variable, `NOVA_TEST_LOOPBACK_ONLY`, that keeps every lookup
-  but `localhost`'s and every connect outside loopback away, beside
-  `NOVA_TEST_TLS_ROOTS` and as unpromised.
+  test-only variable, `NOVA_TEST_LOOPBACK_ONLY`, that keeps every lookup a
+  connect makes but `localhost`'s and every connect outside loopback away,
+  beside `NOVA_TEST_TLS_ROOTS` and as unpromised.
 - **6.9 builds on the awaiting handler:** each request builds two state
   objects, about 6% fewer requests a second here; one core and
   `FD_SETSIZE` remain 6.9's (ADR 0013).

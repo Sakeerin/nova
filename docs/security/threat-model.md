@@ -336,7 +336,7 @@ URL itself.
   `tests/runtime/http_client_timeouts.nova`.
 - **The lookup thread:** a name is looked up on a thread of the
   runtime's that touches no Nova object, at most eight at once
-  (`crates/nova-runtime/src/resolve.rs:121`). **Held by**
+  (`crates/nova-runtime/src/resolve.rs:124`). **Held by**
   `crates/nova-runtime/src/net.rs::nine_lookups_that_never_end_start_eight_threads_and_the_ninth_waits_at_the_cap`;
   its soundness argument, ADR 0067's §5
   (`docs/adr/0067-the-http-client-and-handlers-that-await.md`) and
@@ -356,15 +356,18 @@ URL itself.
   It is outside the stability promise (`docs/stability.md:77-78`);
   misusing it needs code already running on the machine.
 - **`NOVA_TEST_LOOPBACK_ONLY`,** from 6.6, a test-only variable read by
-  any program `nova` builds, at each lookup and at each address a connect
-  tries. Set and not empty, every lookup but `localhost`'s fails at once,
-  with no thread and no DNS, `cannot look up <host>: NOVA_TEST_LOOPBACK_ONLY
-  is set, so only localhost is looked up`; and every connect to an address
-  outside loopback, IPv4 or IPv6, numeric or looked up, fails before its
-  socket is made, `PermissionDenied`, `NOVA_TEST_LOOPBACK_ONLY is set, so
-  only loopback addresses are connected to`
-  (`crates/nova-runtime/src/resolve.rs:174-207`, and `open_connect`,
-  `crates/nova-runtime/src/net.rs:1231-1232`). It only takes lookups and
+  any program `nova` builds, at each lookup a connect makes and at each
+  address a connect tries. Set and not empty, every lookup a connect makes
+  but `localhost`'s fails at once, with no thread and no DNS, `cannot look
+  up <host>: NOVA_TEST_LOOPBACK_ONLY is set, so only localhost is looked
+  up`; and every connect to an address outside loopback, IPv4 or IPv6,
+  numeric or looked up, fails before its socket is made, `PermissionDenied`,
+  `NOVA_TEST_LOOPBACK_ONLY is set, so only loopback addresses are connected
+  to` (`crates/nova-runtime/src/resolve.rs:177-210`, and `open_connect`,
+  `crates/nova-runtime/src/net.rs:1231-1232`). `bind`'s own lookup, in
+  `nova_rt_net_listen` (`crates/nova-runtime/src/net.rs:588`), and
+  listeners are outside both rules, as the spec has it (ADR 0069 §8);
+  Nova's fuzz programs bind `127.0.0.1:0`. It only takes lookups and
   connects away, never adds a peer, a root or an address, so whoever sets
   it can at most stop a program's lookups and connects, and setting a
   program's environment already needs code running on the machine. Nova's
@@ -379,17 +382,19 @@ URL itself.
   and
   `crates/nova-runtime/src/net.rs::a_connect_outside_loopback_is_refused_before_any_socket`;
   and in a built program by the canary of the two fuzz programs that
-  connect, which ask for `http://0.0.0.0:<port>/` before any input and
-  stop unless the connect rule refuses it.
+  connect, which ask for `http://0.0.0.0:<port>/` and then
+  `http://canary.invalid/` before any input and stop unless the connect
+  rule refuses the first and the lookup rule the second.
 
 **Left** (ADR 0068): the roots go stale in a built program, which keeps
 the roots of the `nova` that built it until it is rebuilt
 (`docs/stability.md:177-178`); no revocation check, no system store, no
 pinning (accepted, ADR 0068). A lookup rule broken in a built program
 alone, its code the same as in the unit tests' build but for their seam,
-would send the URL target's accepted names to the system's resolver; the
-unit tests hold the rule, and nothing holds it in a built program
-(unheld).
+would send the canary's one name, `canary.invalid`, reserved, to the
+system's resolver, and the fuzz programs would stop there, before any
+input; the unit tests hold the rule, and the canary holds it in a built
+program.
 
 ### 3.11 The compiler on untrusted source
 

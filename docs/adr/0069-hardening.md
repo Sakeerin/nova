@@ -191,13 +191,15 @@ held by no test.
 scans every `.rs` file under `crates/` and `std/` with comments, strings
 and character literals blanked, tells test code by its path, by
 `#[cfg(test)]` and `#[test]`, by a `#[cfg(test)] mod x;` and, beyond the
-spec, by a file's own `#![cfg(test)]`; skips `()` and `[]` to an item's
-body; and compares both ways, naming each difference and the lines. Its
-counts agreed, file by file, with the research's script, written apart:
-outside tests 22 files, 180 blocks, 99 fns, 1 impl, 2 fn types, 120
-`#[no_mangle]`, 2 `extern {}`, 3 `transmute`; in tests 15 files. It takes
-about 1 s in a debug build. `security.rs` holds the scanner and its five
-units; at the end of the prototype it is 2,496 lines, the inventories,
+spec, by a file's own `#![cfg(test)]`, at its top alone; skips `()` and
+`[]` to an item's body, and ends a field's or an argument's span with its
+list (both since the review, §21); and compares both ways, naming each
+difference and the lines. Its counts agreed, file by file, with the
+research's script, written apart: outside tests 22 files, 180 blocks, 99
+fns, 1 impl, 2 fn types, 120 `#[no_mangle]`, 2 `extern {}`, 3
+`transmute`; in tests 15 files. It takes about 1 s in a debug build.
+`security.rs` holds the scanner, its five units and the review's three;
+at the end of the prototype it is 2,496 lines, the inventories,
 the workflows' test and the citations test together, 1,025 of them the
 `unsafe` inventory's (the spec's estimate for the whole file, 700 to
 1,000).
@@ -421,15 +423,18 @@ ten programs' connects went to `127.0.0.1`, and none sent a lookup.
 
 `NOVA_TEST_LOOPBACK_ONLY`, read by `loopback_only()` in
 `crates/nova-runtime/src/resolve.rs` (set and not empty is on), at each
-lookup and at each address a connect tries. **The lookup rule,** in
-`Entry::poll_lookup` before a thread starts or is counted: a host other
-than `localhost`, the whole name with ASCII case aside, fails at once,
-`NotFound`, `cannot look up <host>: NOVA_TEST_LOOPBACK_ONLY is set, so
-only localhost is looked up`, with no thread and no DNS. **The connect
-rule,** `may_connect_to`, first in `net.rs`'s `open_connect`, before the
-tests' seam and the socket: an address `IpAddr::is_loopback` refuses
-fails, `PermissionDenied`, `NOVA_TEST_LOOPBACK_ONLY is set, so only
-loopback addresses are connected to`. It only takes lookups and connects
+lookup a connect makes and at each address it tries. **The lookup
+rule,** in `Entry::poll_lookup` before a thread starts or is counted: a
+host other than `localhost`, the whole name with ASCII case aside, fails
+at once, `NotFound`, `cannot look up <host>: NOVA_TEST_LOOPBACK_ONLY is
+set, so only localhost is looked up`, with no thread and no DNS. **The
+connect rule,** `may_connect_to`, first in `net.rs`'s `open_connect`,
+before the tests' seam and the socket: an address `IpAddr::is_loopback`
+refuses fails, `PermissionDenied`, `NOVA_TEST_LOOPBACK_ONLY is set, so
+only loopback addresses are connected to`. `bind`'s own lookup,
+`TcpListener::bind` in `nova_rt_net_listen`, and listeners are outside
+both rules, as the spec's §10 has it; the fuzz programs bind
+`127.0.0.1`, port 0. It only takes lookups and connects
 away; **it promises nothing** (`docs/stability.md:77-78`), and is
 documented in `resolve.rs`'s module doc, this record and the threat model
 alone. Held by four unit tests and a child run,
@@ -439,12 +444,14 @@ alone. Held by four unit tests and a child run,
 `the_test_variable_as_a_child_process`) and
 `a_connect_outside_loopback_is_refused_before_any_socket`, each seen red
 first; and in a built program by the canary: the two fuzz programs that
-connect ask for `http://0.0.0.0:<port>/` before any input and stop unless
-the connect rule refuses it. Every fuzz program stops before any request
-if the variable is not set. With the connect rule taken out, the canary's
-connect to `0.0.0.0` reached the program's own `127.0.0.1` listener on
-Linux, and nothing left the machine. The change is 415 lines with its
-module doc and tests (the spec's 150 to 220).
+connect ask for `http://0.0.0.0:<port>/`, and since the review
+`http://canary.invalid/`, before any input and stop unless the connect
+rule refuses the first and the lookup rule the second. Every fuzz program
+stops before any request if the variable is not set. With the connect
+rule taken out, the canary's connect to `0.0.0.0` reached the program's
+own `127.0.0.1` listener on Linux, and nothing left the machine. The
+change is 415 lines with its module doc and tests (the spec's 150 to
+220), 418 with the review's sentence on `bind` (§21).
 
 ### 9. Permissions (K8)
 
@@ -576,7 +583,10 @@ ruling:
    request. Shown these figures, the user kept one pull request (K29);
    the overrun is this departure. With K29's and K30's own text and the
    later rulings, the split measures 8,689 lines added, 990 of them this
-   record and the notes, and 11,284 with `THIRD-PARTY-NOTICES`.
+   record and the notes, and 11,284 with `THIRD-PARTY-NOTICES`. The
+   review's fixes (§21) bring it to 8,881 lines added and 121 removed, and
+   11,476 with `THIRD-PARTY-NOTICES`, by `git diff --shortstat` from the
+   spec's commit, `docs/superpowers` aside.
 2. **The plan's "fed random input":** each target's inputs are embedded
    in one generated program, compiled once (K9).
 3. **The client's URL and response-head parsers** join the plan's
@@ -616,8 +626,9 @@ All local, on one Linux machine, debug builds unless named:
 - **The suite,** in three runs (`--lib --bins`, `--doc`, and the
   integration tests by three globs, `security` its own): 2,979 passed, 1
   failed, 9 ignored in 117 binaries at the base of the prototype; 3,007,
-  1 and 9 in 119 after the pages. The one failure, on this machine alone,
-  is an IPv6 test, red at the base too, the machine having no IPv6.
+  1 and 9 in 119 after the pages, and 3,010, 1 and 9 with the review's
+  three units (§21). The one failure, on this machine alone, is an IPv6
+  test, red at the base too, the machine having no IPv6.
 - **`selfhost.rs`:** 73 passed and 3 ignored throughout; between 191.53 s
   and 220.10 s a run across the parts.
 - **The tests' own times:** the `unsafe` inventory about 1 s; the whole
@@ -639,8 +650,11 @@ Each run once in the prototype, each restored; red unless named:
   it in `nova-lsp`; `deny` removed from `nova-cli`; an `unsafe` block in a
   test file. An `unsafe` in a comment, a doc comment, a string and a raw
   string counted by none (green, as meant). The scanner's units: raw
-  strings or characters left unblanked, `#[test]` unread. `logos`'s
-  feature removed: the lint passed, and the manifest's test is red.
+  strings or characters left unblanked, `#[test]` unread; and, after the
+  review (§21), a field's span no longer ended at its `}`, and a nested
+  `#![cfg(test)]` read as its file's, each red by its new unit alone.
+  `logos`'s feature removed: the lint passed, and the manifest's test is
+  red.
 - **The dependency inventory:** a row removed, a version changed, a
   licence outside the list, a stale exception, an npm version, the
   summaries, ISC out of the allow-list (`cargo-deny` too), the
@@ -728,6 +742,62 @@ file, or named unheld, and every file, line and function they cite
 exists. The records name `main`'s commits only, by 8 characters, and
 pull request numbers; no local path, no person's name or email, no model
 identifier.
+
+### 21. The review's findings and their fixes
+
+The plan's one fresh review of the branch's whole diff found eight
+things, numbered here as it numbered them: two to fix and six small,
+none blocking. Each was fixed in the smallest way or answered, test
+first where a test could show it, in one commit after the records, and
+the mutants the fixes touch ran again on that commit, with two more.
+1. **The scanner's test spans ran past a `}`** (to fix). A
+   `#[cfg(test)]` on a field ran past the `}` around it and took the next
+   `{...}` as test code; one on an argument, whose `)` took the depth
+   below 0, ran to the file's end. An `unsafe` there would have gone to
+   the tests' table, a count by file, and not to the table an auditor
+   reads. Two spans in `crates/nova-runtime/src/gc.rs` ran so; no mark
+   was filed wrong. The span now ends at a `}` at depth 0, or where a `)`
+   or `]` would take the depth below 0; the tables did not change.
+   **Held by**
+   `crates/nova-cli/tests/security.rs::the_scanner_ends_a_test_field_or_argument_with_its_list`,
+   red before the fix, and a mutant that takes the `}` away.
+2. **"Every lookup" said more than the code** (to fix). `bind`'s own
+   lookup, `TcpListener::bind` in `nova_rt_net_listen`, and listeners
+   are outside the variable, as the spec's §10 has it. §8, the threat
+   model, `resolve.rs`'s module doc, and ADR 0067's and the Phase 6
+   plan's notes now say a lookup a connect makes. No code changed.
+3. **A nested `#![cfg(test)]` made its whole file test code.** It counts
+   at the file's top alone, outside every `{`; `docs/security/unsafe.md`
+   names the rule. **Held by**
+   `crates/nova-cli/tests/security.rs::a_nested_cfg_test_leaves_the_file_outside_tests`,
+   red before the fix, and a mutant.
+4. **`#[export_name]`, `#[link_section]` and an `allow(unsafe_code)`
+   under a `cfg_attr` went uncounted.** The lint flags the first two as
+   it flags `#[no_mangle]`, in whose column they are counted now, and
+   the third is an allow. None is written in the tree, so no table
+   changed. **Held by**
+   `crates/nova-cli/tests/security.rs::the_scanner_counts_export_name_link_section_and_a_conditional_allow`,
+   red before the fix.
+5. **The canary held the connect rule alone.** After its connect to
+   `0.0.0.0` it asks for `http://canary.invalid/`, a reserved name, and
+   stops the program unless the lookup rule refuses it. No run has shown
+   this check red: no mutant takes the lookup rule alone out of a built
+   program, and one that takes both out stops at the connect, first.
+6. **`attest` runs before the advisories gate:** as the spec's §3.11 has
+   it. An attestation of a file that is never published harms nothing,
+   and `publish` still waits for the advisories. Not changed.
+7. **"Duplicate versions on every pull request":** duplicates warn
+   (K16), and the check of bans that fails is the wildcards'. `SECURITY.md`
+   and the CHANGELOG now say so.
+8. **Three small points.** The plan's index path for pulldown-cmark, its
+   second pair of letters written ld for ll, a slip found and read right
+   when the main session took the step; the plan stays as committed.
+   `inventory.sh`'s reader of JSON strings undoes three escapes alone, and
+   no field it reads holds another; a change would show, since `--check`
+   compares bytes. The fallback text's choice, which a tie left to awk's
+   order of `for (pk in count)`, now breaks a tie by the lower digest; the
+   script then wrote `THIRD-PARTY-NOTICES` and
+   `docs/security/dependencies.md` byte for byte as before.
 
 ## Consequences
 
