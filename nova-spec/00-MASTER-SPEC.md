@@ -1038,6 +1038,17 @@ redirect from `https` to `http` is refused, and no API changes. Every
 native program is now linked without the code it never reaches, so TLS
 costs only the programs that use the client.
 
+**Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+0069):** the plan's 6.6 hardens the repository for an audit
+(`docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`): a
+threat model and the inventories of `unsafe` code and of dependencies in
+`docs/security/`, each held by a test; `#![forbid(unsafe_code)]` in every
+crate with no `unsafe`; fuzz targets on fixed seeds in `cargo test`; a
+dependency check, `cargo-deny`, in CI; `THIRD-PARTY-NOTICES` in the
+release archive; the workflows' token read-only but where a job writes,
+every action pinned by its commit, and the release's files attested. No
+external audit has been done.
+
 ---
 
 ## 4. Files in This Spec Bundle
@@ -1082,6 +1093,11 @@ This master file references these companions. Read them in order during implemen
 - Fuzz targets in `fuzz/` for parser, lexer, JSON, regex
   **Amended 2026-10-06 (branch `phase-2-closeout`):** there is no `fuzz/`
   directory; `docs/adr/0025-phase-2-boundary.md` maps fuzz targets to Phase 6.
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** the fuzz targets are tests in `cargo test`, on fixed seeds, in
+  `crates/nova-cli/tests/fuzz.rs`: the lexer and the parser in process,
+  and JSON, regex and `std/http`'s parsers through generated Nova
+  programs; still no `fuzz/`, `cargo fuzz` or nightly toolchain.
 
 ### 5.3 Errors (user-facing)
 - Style: Elm/Rust quality. Every error has:

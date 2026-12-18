@@ -845,6 +845,12 @@ first to run them.
   `Cargo.lock` at `9142d541`: the changed lock made a new key and the
   step tried a save, where on #153 it found the cache up to date.
   Recorded and not fixed in 6.1, by the user's ruling.
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** fixed in 6.6 by the user's K15: the MSRV job no
+  longer uses `Swatinem/rust-cache`, and compiles its check from nothing
+  each run. 6.6's threat model takes up the frame
+  (`docs/security/threat-model.md`), and its `unsafe` inventory reads
+  `abi.rs` (`docs/security/unsafe.md`).
 - **Linux `selfhost.rs` over its line** (R5): 83.04 s on #154 against
   80 s (macOS 72.14 against 100, Windows 79.28 against 110). 6.1 changes
   neither `selfhost/` nor the native path, and the run was cold. The

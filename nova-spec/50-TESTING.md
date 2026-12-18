@@ -86,6 +86,17 @@ exists, there is no `fuzz/` directory, and §4.2's nightly fuzz job is not in
 `.github/workflows/`. `docs/adr/0025-phase-2-boundary.md` maps fuzz targets
 to Phase 6, beside its security audit.
 
+**Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+0069):** Phase 6.6 builds them as tests, not `cargo fuzz` targets: six in
+`crates/nova-cli/tests/fuzz.rs`, on two fixed seeds each, in every CI
+run on Linux, macOS and Windows: the lexer and the parser called in
+process, and `std/json`, `std/regex`, `std/http`'s request parser and its
+client's URL and response-head parsers through generated Nova programs.
+`NOVA_FUZZ=TARGET:SEED:COUNT` runs one longer, by hand. There is no
+type-checker target: the self-hosting differential's mutators feed it on
+fixed seeds in the Selfhost job. No `fuzz/`, no `cargo fuzz` and no
+nightly toolchain.
+
 ### 1.8 Benchmarks
 Location: `benches/` per crate
 - Use `criterion`
@@ -223,6 +234,10 @@ jobs:
       - run: cargo install cargo-fuzz
       - run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=600
 ```
+
+**Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+0069):** there is no nightly fuzz job; the fuzz targets run on fixed seeds
+in the Test job of every CI run (§1.7's note), and longer runs are local.
 
 ### 4.3 Release pipeline
 On tag `v*`:

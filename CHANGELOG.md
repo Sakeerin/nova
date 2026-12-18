@@ -120,6 +120,24 @@ changes yet.
   The roots' licence, CDLA-Permissive-2.0, ships in the release archive
   as `LICENSE-CDLA-PERMISSIVE-2.0`. No API changes; native only, as
   before (6.5b, ADR 0068).
+- **A threat model and inventories** of `unsafe` code and of dependencies,
+  in `docs/security/`, written for an auditor: each defence with the test
+  or file that holds it, and each inventory held to the code and to
+  `Cargo.lock` by a test; every crate with no `unsafe` forbids it (6.6,
+  ADR 0069).
+- **Fuzz targets on fixed seeds** for the lexer, the parser, `std/json`,
+  `std/regex` and `std/http`'s request, URL and response-head parsers, in
+  every CI run (6.6, ADR 0069).
+- **A dependency check,** `cargo-deny` with `deny.toml`: licences, sources
+  and duplicate versions on every pull request; RustSec's advisories
+  daily, on a change to `Cargo.lock` and before each release, which they
+  gate (6.6, ADR 0069).
+- **`THIRD-PARTY-NOTICES`** in each release archive: the licences of the
+  crates in `nova` and in the runtime every native program carries (6.6,
+  ADR 0069).
+- **Attestations** for every file a release publishes, from the next
+  release on, and in `SECURITY.md` how to verify them with `gh
+  attestation verify` (6.6, ADR 0069).
 
 ### Changed
 
@@ -171,6 +189,12 @@ changes yet.
   close_notify` (6.5b, ADR 0068).
 - **`nova` trusts `webpki-roots` 1.0.12's 112 root certificates** for its
   own index and downloads, nine fewer than 1.0.9's (6.5b, ADR 0068).
+- **`serde` 1.0.230 and `pin-project-lite` 0.2.19,** off yanked versions;
+  and `rustls` 0.23.47, `rustls-webpki` 0.103.17, `serde_json` 1.0.157
+  and `pulldown-cmark` 0.13.6, off the RustSec advisories against the
+  versions before (6.6, ADR 0069).
+- **CI's token is read-only but where a job writes, and its actions are
+  pinned by commit** (6.6, ADR 0069).
 
 ### Fixed
 
@@ -185,6 +209,58 @@ changes yet.
   compiler error on every backend (6.3, ADR 0065).
 - **`nova run` finds libm's functions on Linux,** `sqrt`, `pow`, `fmod`
   and the rest, where each was E0902. Fixes issue #3 (6.3, ADR 0065).
+
+### Security
+
+- **RustSec's advisories against `nova` 0.5.0,** read in RustSec's
+  database at its commit `9af89d8d`, of 2026-12-11: eleven
+  vulnerabilities in versions of five crates that 0.5.0's `nova` was
+  built from, each below with the version now, two of which touch Nova,
+  and one notice. The programs 0.5.0 builds carry none of them: the
+  runtime a native program links has no TLS, JSON or Markdown crate,
+  and a WASM build carries no crate. The runtime's HTTPS, 6.5b's, not
+  released yet, takes `rustls` and its roots at the versions below
+  (6.6, ADR 0069).
+- **RUSTSEC-2026-0381, `webpki-roots` 1.0.9:** its roots include emSign
+  ECC Root CA - G3, through which a certificate from a distrusted emSign
+  intermediate, whose private key is now known, can be accepted. It
+  touches 0.5.0, whose `nova` trusts these roots for its own HTTPS, to
+  the package index and for downloads. Now 1.0.12, without that root,
+  moved in 6.5b as ADR 0068 records (6.6, ADR 0069).
+- **RUSTSEC-2026-0382, `rustls-webpki` 0.103.15:** verification may
+  accept a certificate path through those distrusted intermediates when
+  the trusted roots allow it, as 0.5.0's do. It touches the same HTTPS.
+  Now 0.103.17, which rejects such paths (6.6, ADR 0069).
+- **`rustls` 0.23.45, four, none of which touches Nova:**
+  RUSTSEC-2026-0346, `Debug` of client session values shows TLS secrets,
+  only in a session store an application writes itself that formats the
+  values with `Debug`; neither Nova nor `ureq`, through which `nova`
+  makes its own HTTPS requests, writes one, and `rustls`'s own store,
+  which both keep, leaves the sessions out of its `Debug`;
+  RUSTSEC-2026-0347, data sent to the outer server after an ECH
+  rejection, only with ECH turned on, which Nova never does;
+  RUSTSEC-2026-0348, brotli certificate decompression can allocate 1 GiB,
+  only with `rustls`'s `brotli` feature, which nothing in Nova turns on;
+  RUSTSEC-2026-0349, an unauthenticated ServerHello can move later
+  connections from a post-quantum key exchange to a classical one, where
+  the `ring` provider Nova's `rustls` runs on has no post-quantum one,
+  only X25519, P-256 and P-384. Now 0.23.47 (6.6, ADR 0069).
+- **`serde_json` 1.0.151, three, none of which touches Nova:**
+  RUSTSEC-2026-0649, a `RawValue` read from a `Map` skips validation, and
+  RUSTSEC-2026-0650, a crafted input overflows the stack when a `Value`
+  is parsed, both only with `serde_json`'s `raw_value` feature, which
+  nothing in Nova turns on; RUSTSEC-2026-0659, an error message may not
+  be UTF-8, only for a map keyed by `bool` read from JSON text, which
+  Nova has none of. Now 1.0.157 (6.6, ADR 0069).
+- **`pulldown-cmark` 0.13.4, two, neither of which touches Nova:**
+  RUSTSEC-2026-0414, events growing exponentially, and RUSTSEC-2026-0433,
+  nested image wikilinks parsed in quadratic time, both only with
+  wikilinks turned on, which `nova doc` never does: it turns on tables
+  and strikethrough alone. Now 0.13.6 (6.6, ADR 0069).
+- **RUSTSEC-2020-0168, `mach` 0.3.2,** in `nova` on macOS alone, through
+  `cranelift-jit`'s `region`, is a notice that the crate is unmaintained,
+  not a vulnerability. No version fixes it; `deny.toml` ignores it with
+  that reason, and it is still 0.3.2 (6.6, ADR 0069).
 
 ## [0.5.0] - 2026-11-24
 
