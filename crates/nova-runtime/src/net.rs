@@ -1223,8 +1223,13 @@ fn settle(fd: i64) -> Settled {
 }
 
 /// Start a connect to `addr`: [`platform_connect`], or in a test that asked
-/// for it, a socket that never becomes writable.
+/// for it, a socket that never becomes writable. First, before either, the
+/// connect rule of `NOVA_TEST_LOOPBACK_ONLY` (`resolve.rs`'s module doc):
+/// with that variable on, an address outside loopback is refused here,
+/// `PermissionDenied`, with no socket made. Every address a connect tries
+/// comes through here, numeric or looked up.
 fn open_connect(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    crate::resolve::may_connect_to(addr)?;
     #[cfg(test)]
     if CONNECT_PENDS_FOR_TEST.with(Cell::get) {
         return never_writable_for_test();
@@ -1993,7 +1998,7 @@ pub unsafe extern "C-unwind" fn nova_rt_net_accept_future(fd: i64) -> *mut u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs::{CONNECTION_REFUSED, NOT_FOUND, OTHER, TIMED_OUT};
+    use crate::fs::{CONNECTION_REFUSED, NOT_FOUND, OTHER, PERMISSION_DENIED, TIMED_OUT};
 
     /// Test-only: a `Future<unit>` that completes on its very first poll --
     /// used only to "pump" this thread's executor queue in
@@ -4456,7 +4461,13 @@ mod tests {
     /// was), read back under its own task's id.
     fn outcome_for_test(fut: *mut u8) -> (i64, String) {
         let (id, status) = spawn_and_pump_for_test(fut);
-        let message = with_test_current(id, || {
+        (status, stashed_message_for_test(id))
+    }
+
+    /// Test-only: the message task `id`'s last poll stashed, taken, or empty
+    /// when nothing was.
+    fn stashed_message_for_test(id: i64) -> String {
+        with_test_current(id, || {
             let ptr = crate::fs::take_for_test(Slot::Message) as *const NovaStr;
             if ptr.is_null() {
                 String::new()
@@ -4465,8 +4476,7 @@ mod tests {
                 // poll stashed, taken just now with nothing allocated since.
                 unsafe { crate::as_str(ptr) }.to_string()
             }
-        });
-        (status, message)
+        })
     }
 
     /// Test-only: a gate the replaced resolvers wait at, so that a lookup
@@ -4843,6 +4853,89 @@ mod tests {
             "the next connect's start closes an abandoned connect's socket"
         );
         assert_eq!(crate::resolve::entries_for_test(), 0);
+    }
+
+    /// `NOVA_TEST_LOOPBACK_ONLY`'s connect rule, where it sits (spec 6.6
+    /// §3.7, §5 item 3): first in `open_connect`, before the tests' seam and
+    /// the socket, so it covers every address a connect tries. On, through
+    /// the seam: a numeric address outside loopback, through both connect
+    /// futures, finished at the first poll; and an address a lookup gave
+    /// (the tests' resolver answering `192.0.2.1:80` for `localhost`, as this
+    /// module's other tests write the name), through the deadline's future
+    /// with 2 s; each `PERMISSION_DENIED` with the rule's words, no socket
+    /// made and no entry left. A loopback listener is still connected. The
+    /// refused ones run with `CONNECT_PENDS_FOR_TEST` on, so a check that is
+    /// missing, or placed after the seam, gives the seam's local socket and a
+    /// pending connect, never a packet; every wrong outcome is collected, so
+    /// a red names them all.
+    #[test]
+    fn a_connect_outside_loopback_is_refused_before_any_socket() {
+        const WORDS: &str =
+            "NOVA_TEST_LOOPBACK_ONLY is set, so only loopback addresses are connected to";
+        crate::resolve::set_loopback_only_for_test(Some(true));
+        CONNECT_PENDS_FOR_TEST.with(|c| c.set(true));
+        let before = sockets_for_test();
+        let mut wrong: Vec<String> = Vec::new();
+        for addr in ["192.0.2.1:80", "[2001:db8::1]:80"] {
+            for (what, fut) in [
+                ("connect", connect_future_for_test(addr)),
+                (
+                    "connect_timeout",
+                    connect_timeout_future_for_test(addr, 2_000),
+                ),
+            ] {
+                let sockets = sockets_for_test();
+                if poll_by_hand_for_test(fut) != POLL_READY {
+                    drain_stray_pending_park_for_test();
+                    wrong.push(format!(
+                        "{what} to {addr}: pending after its first poll, {} socket(s) more",
+                        sockets_for_test() - sockets
+                    ));
+                    continue;
+                }
+                let status = state_slot_of(fut, STATE_SLOT_OUTPUT);
+                let message = stashed_message_for_test(0);
+                if status != PERMISSION_DENIED || message != WORDS {
+                    wrong.push(format!("{what} to {addr}: status {status}, {message:?}"));
+                }
+                if sockets_for_test() != sockets {
+                    wrong.push(format!("{what} to {addr}: a socket was made"));
+                }
+            }
+        }
+        crate::resolve::set_resolver_for_test(Some(std::sync::Arc::new(
+            |_host: &str, _port: u16| Ok(vec![SocketAddr::from(([192, 0, 2, 1], 80))]),
+        )));
+        let fut = connect_timeout_future_for_test("localhost:80", 2_000);
+        let started = Instant::now();
+        let (status, message) = outcome_for_test(fut);
+        let elapsed = started.elapsed();
+        if status != PERMISSION_DENIED || message != WORDS || elapsed >= Duration::from_secs(1) {
+            wrong.push(format!(
+                "localhost:80, looked up as 192.0.2.1:80: status {status}, {message:?}, after {elapsed:?}"
+            ));
+        }
+        CONNECT_PENDS_FOR_TEST.with(|c| c.set(false));
+        if sockets_for_test() != before {
+            wrong.push(format!("{} socket(s) left", sockets_for_test() - before));
+        }
+        if crate::resolve::entries_for_test() != 0 {
+            wrong.push(format!(
+                "{} entry(ies) left",
+                crate::resolve::entries_for_test()
+            ));
+        }
+        crate::resolve::set_resolver_for_test(None);
+        await_no_lookup_thread_for_test();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let fd = connect_blocking_for_test(&listener.local_addr().expect("addr").to_string());
+        remove_socket(fd);
+        crate::resolve::set_loopback_only_for_test(None);
+        assert!(
+            wrong.is_empty(),
+            "under the test variable:\n{}",
+            wrong.join("\n")
+        );
     }
 
     /// This module's own panic-freedom claim, pinned the same mechanical way
