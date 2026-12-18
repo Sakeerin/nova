@@ -8,9 +8,11 @@
 //! `logos` feature. The dependency inventory:
 //! `docs/security/dependencies.md`'s tables against `Cargo.lock`,
 //! `deny.toml`'s licences and the VS Code extension's lock, and
-//! `THIRD-PARTY-NOTICES` against the crates in `nova`. The files are read
-//! when the tests run, never by `include_str!`, so packaging sees nothing
-//! new; nothing here uses the network.
+//! `THIRD-PARTY-NOTICES` against the crates in `nova`. The workflows
+//! (§3.8 to §3.12): read-only, every action pinned by its commit, and the
+//! dependency check, the advisories and the attestations wired. The files
+//! are read when the tests run, never by `include_str!`, so packaging sees
+//! nothing new; nothing here uses the network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -1615,5 +1617,590 @@ fn a_root_lint_is_read_from_its_inner_attributes() {
     assert_eq!(
         root_lint("#![forbid(missing_docs)]\n#![warn(unsafe_code)]\n"),
         "warn"
+    );
+}
+
+// The workflows (spec §3.8 to §3.12, R30): each file in
+// `.github/workflows/` read as text, by lines, as `release_manifests.rs`
+// reads `release-gate.yml`, since no YAML crate is in the lock. The rules
+// are numbered as the spec numbers them; rule 7, the files the pack step
+// copies, is `install_scripts.rs`'s `pack_copies_what_release_yml_packs`,
+// which holds that test's own `pack` to the same step.
+
+const WORKFLOWS: &str = ".github/workflows";
+
+/// The condition of `release.yml`'s jobs that run on a `v*` tag alone.
+const ON_A_TAG: &str = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')";
+
+/// The jobs that raise the token's permissions above the workflow's
+/// `contents: read`, each with exactly these entries (K6, K8, R15).
+const RAISED: [(&str, &str, &[&str]); 3] = [
+    ("release.yml", "publish", &["contents: write"]),
+    (
+        "release.yml",
+        "attest",
+        &["contents: read", "id-token: write", "attestations: write"],
+    ),
+    ("release.yml", "advisories", &["contents: read"]),
+];
+
+/// `advisories.yml`'s triggers (K14, §3.8).
+const ADVISORIES_ON: [&str; 7] = [
+    "on:",
+    "  schedule:",
+    "    - cron: \"41 5 * * *\"",
+    "  pull_request:",
+    "    paths: [Cargo.lock, deny.toml, .github/workflows/advisories.yml]",
+    "  workflow_dispatch:",
+    "  workflow_call:",
+];
+
+/// `cargo-deny`'s install, from its cache or by `cargo install --locked`
+/// at the pinned version (K2), and its place on `PATH`.
+const INSTALL: &str =
+    "cargo install --locked --root ~/.cargo-deny cargo-deny@\"$CARGO_DENY_VERSION\"";
+const ON_PATH: &str = "echo \"$HOME/.cargo-deny/bin\" >> \"$GITHUB_PATH\"";
+const CACHE_KEY: &str =
+    "key: cargo-deny-${{ env.CARGO_DENY_VERSION }}-${{ runner.os }}-${{ runner.arch }}";
+
+/// The two jobs that check, and the commands each runs, in order (K1,
+/// K14, §3.8): licences, bans and sources and the inventory's `--check`
+/// on every pull request; advisories in their own workflow.
+const CHECKS: [(&str, &str, &[&str]); 2] = [
+    (
+        "ci.yml",
+        "dependencies",
+        &[
+            INSTALL,
+            ON_PATH,
+            "cargo deny --locked check licenses bans sources",
+            "cargo fetch --locked",
+            "bash .github/scripts/inventory.sh --check",
+        ],
+    ),
+    (
+        "advisories.yml",
+        "advisories",
+        &[INSTALL, ON_PATH, "cargo deny --locked check advisories"],
+    ),
+];
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Whether a line holds YAML: neither blank nor a comment.
+fn is_yaml(line: &str) -> bool {
+    let text = line.trim();
+    !text.is_empty() && !text.starts_with('#')
+}
+
+/// A line's key and value, a list item's `- ` aside.
+fn key_value(line: &str) -> Option<(&str, &str)> {
+    let text = line.trim_start();
+    let text = text.strip_prefix("- ").unwrap_or(text);
+    text.split_once(':').map(|(k, v)| (k.trim(), v.trim()))
+}
+
+/// The YAML lines under line `at`: those after it, indented further, up
+/// to the first that is not.
+fn under(lines: &[&str], at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate().skip(at + 1) {
+        if is_yaml(line) {
+            if indent(line) <= indent(lines[at]) {
+                break;
+            }
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// The line of the key `name` directly under line `at` (or at the top,
+/// for `None`).
+fn child(lines: &[&str], at: Option<usize>, name: &str) -> Option<usize> {
+    let (depth, candidates) = match at {
+        Some(at) => (indent(lines[at]) + 2, under(lines, at)),
+        None => (0, (0..lines.len()).filter(|&i| is_yaml(lines[i])).collect()),
+    };
+    candidates
+        .into_iter()
+        .find(|&i| indent(lines[i]) == depth && key_value(lines[i]).map(|kv| kv.0) == Some(name))
+}
+
+/// A `permissions:` block's entries: its value when inline, or its lines.
+fn entries(lines: &[&str], at: usize) -> Vec<String> {
+    match key_value(lines[at]) {
+        Some((_, value)) if !value.is_empty() => vec![value.to_string()],
+        _ => under(lines, at)
+            .into_iter()
+            .map(|i| lines[i].trim().to_string())
+            .collect(),
+    }
+}
+
+/// A workflow's jobs: each one's id and line.
+fn jobs<'a>(lines: &[&'a str]) -> Vec<(&'a str, usize)> {
+    let Some(at) = child(lines, None, "jobs") else {
+        return Vec::new();
+    };
+    under(lines, at)
+        .into_iter()
+        .filter(|&i| indent(lines[i]) == 2)
+        .filter_map(|i| key_value(lines[i]).map(|(k, _)| (k, i)))
+        .collect()
+}
+
+/// The commands a job runs, in order: each `run:`'s line, or the lines of
+/// its block.
+fn commands(lines: &[&str], job: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for i in under(lines, job) {
+        if let Some(("run", value)) = key_value(lines[i]) {
+            if value == "|" {
+                out.extend(
+                    under(lines, i)
+                        .into_iter()
+                        .map(|j| lines[j].trim().to_string()),
+                );
+            } else {
+                out.push(value.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The `with:` entries of each step in the job at line `job` whose action
+/// is `action`, step by step: `["name: release", "path: release"]`.
+fn step_inputs(lines: &[&str], job: usize, action: &str) -> Vec<Vec<String>> {
+    under(lines, job)
+        .into_iter()
+        .filter(|&i| {
+            matches!(key_value(lines[i]), Some(("uses", v))
+                if v.split('@').next() == Some(action))
+        })
+        .map(|i| {
+            child(lines, Some(i), "with")
+                .map(|w| {
+                    under(lines, w)
+                        .into_iter()
+                        .map(|j| lines[j].trim().to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// The files the job at line `job` releases: the last word of its `gh
+/// release create` command, its lines joined where they end in `\`.
+fn released(lines: &[&str], job: usize) -> Option<String> {
+    let mut joined: Vec<String> = Vec::new();
+    let mut continued = false;
+    for command in commands(lines, job) {
+        let (text, more) = match command.strip_suffix('\\') {
+            Some(text) => (text.trim_end().to_string(), true),
+            None => (command, false),
+        };
+        match joined.last_mut() {
+            Some(last) if continued => {
+                last.push(' ');
+                last.push_str(&text);
+            }
+            _ => joined.push(text),
+        }
+        continued = more;
+    }
+    joined
+        .iter()
+        .find(|c| c.starts_with("gh release create "))
+        .and_then(|c| c.split_whitespace().last())
+        .map(str::to_string)
+}
+
+/// A tag comment: `v4` to `v4.2.2`, or a branch and the day its commit was
+/// read, `stable, read 2026-12-13`.
+fn is_tag_comment(tag: &str) -> bool {
+    let version = |s: &str| {
+        let parts: Vec<&str> = s.split('.').collect();
+        parts.len() <= 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    match tag.split_once(", read ") {
+        Some((branch, day)) => {
+            !branch.is_empty()
+                && branch
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.')
+                && day.len() == 10
+                && day.bytes().enumerate().all(|(i, b)| match i {
+                    4 | 7 => b == b'-',
+                    _ => b.is_ascii_digit(),
+                })
+        }
+        None => tag.strip_prefix('v').is_some_and(version),
+    }
+}
+
+/// Every rule's breaches in `workflows`, each file's name and text, each
+/// naming the file, the line and the rule.
+fn workflow_problems(root: &Path, workflows: &BTreeMap<String, String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut pins: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
+    for (file, text) in workflows {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut problem = |line: usize, rule: u8, what: String| {
+            problems.push(format!("{file}:{}: rule {rule}: {what}", line + 1));
+        };
+        // 1. The token reads, and no more, unless a job raises it.
+        match child(&lines, None, "permissions") {
+            Some(at) if entries(&lines, at) == ["contents: read"] => {}
+            Some(at) => problem(
+                at,
+                1,
+                format!(
+                    "the top-level permissions are {:?}, not `contents: read` alone",
+                    entries(&lines, at)
+                ),
+            ),
+            None => problem(
+                0,
+                1,
+                String::from("no top-level `permissions: contents: read`"),
+            ),
+        }
+        // 2. Only the jobs that write raise it, by exactly their entries.
+        for (job, at) in jobs(&lines) {
+            let want = RAISED
+                .iter()
+                .find(|(f, j, _)| f == file && *j == job)
+                .map(|(_, _, want)| want.iter().map(|e| e.to_string()).collect::<BTreeSet<_>>());
+            let have = child(&lines, Some(at), "permissions")
+                .map(|p| entries(&lines, p).into_iter().collect::<BTreeSet<_>>());
+            if have != want {
+                problem(
+                    at,
+                    2,
+                    format!(
+                        "the job `{job}` has the permissions {have:?}, and the spec allows \
+                         it {want:?}"
+                    ),
+                );
+            }
+        }
+        for (_, job, _) in RAISED.iter().filter(|(f, _, _)| f == file) {
+            if !jobs(&lines).iter().any(|(j, _)| j == job) {
+                problem(
+                    0,
+                    2,
+                    format!("no job `{job}`, which the spec gives its own permissions"),
+                );
+            }
+        }
+        // 3. Every action by its full commit, its tag in a comment;
+        // dtolnay/rust-toolchain's toolchain written out.
+        for (i, line) in lines.iter().enumerate().filter(|(_, l)| is_yaml(l)) {
+            let Some(("uses", value)) = key_value(line) else {
+                continue;
+            };
+            if let Some(local) = value.strip_prefix("./") {
+                if !(local.starts_with(".github/workflows/") && local.ends_with(".yml"))
+                    || !root.join(local).is_file()
+                {
+                    problem(
+                        i,
+                        3,
+                        format!("`{value}`: not a workflow of this repository"),
+                    );
+                }
+                continue;
+            }
+            let (reference, tag) = value.split_once(" # ").unwrap_or((value, ""));
+            let (action, commit) = reference.split_once('@').unwrap_or((reference, ""));
+            let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+            if commit.len() != 40 || !commit.bytes().all(hex) {
+                problem(
+                    i,
+                    3,
+                    format!("`{reference}`: not pinned by a full commit, 40 lowercase hex digits"),
+                );
+                continue;
+            }
+            if !is_tag_comment(tag) {
+                problem(
+                    i,
+                    3,
+                    format!(
+                        "`{reference}`: no tag in a comment (`# v4`, or `# stable, read \
+                         <day>`), found {tag:?}"
+                    ),
+                );
+                continue;
+            }
+            let here = format!("{file}:{}", i + 1);
+            let pinned = pins
+                .entry((action.to_string(), tag.to_string()))
+                .or_insert_with(|| (commit.to_string(), here));
+            if pinned.0 != commit {
+                problem(
+                    i,
+                    3,
+                    format!(
+                        "`{action}` at `{tag}` is pinned to {commit} here and to {} at {}",
+                        pinned.0, pinned.1
+                    ),
+                );
+            }
+            if action == "dtolnay/rust-toolchain" {
+                let branch = tag.split(',').next().unwrap_or("");
+                let toolchain =
+                    under(&lines, i)
+                        .into_iter()
+                        .find_map(|j| match key_value(lines[j]) {
+                            Some(("toolchain", v)) => Some(v.trim_matches('"').to_string()),
+                            _ => None,
+                        });
+                if toolchain.as_deref() != Some(branch) {
+                    problem(
+                        i,
+                        3,
+                        format!(
+                            "`{action}` pinned at `{branch}` gives the toolchain \
+                             {toolchain:?}, not `{branch}`"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    let lines_of =
+        |file: &str| -> Option<Vec<&str>> { workflows.get(file).map(|t| t.lines().collect()) };
+    let job_of = |lines: &[&str], job: &str| {
+        jobs(lines)
+            .into_iter()
+            .find(|(j, _)| *j == job)
+            .map(|(_, at)| at)
+    };
+    // 4. One version of cargo-deny, in both workflows that install it.
+    let mut versions = BTreeSet::new();
+    for file in ["ci.yml", "advisories.yml"] {
+        let found: Vec<String> = lines_of(file)
+            .unwrap_or_default()
+            .iter()
+            .filter(|l| is_yaml(l))
+            .filter_map(|l| match key_value(l) {
+                Some(("CARGO_DENY_VERSION", v)) => Some(v.trim_matches('"').to_string()),
+                _ => None,
+            })
+            .collect();
+        let is_version = |v: &String| {
+            let parts: Vec<&str> = v.split('.').collect();
+            parts.len() == 3
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        };
+        if found.len() != 1 || !found.iter().all(is_version) {
+            problems.push(format!(
+                "{file}: rule 4: CARGO_DENY_VERSION set {found:?}, not once to a version"
+            ));
+        }
+        versions.extend(found);
+    }
+    if versions.len() > 1 {
+        problems.push(format!(
+            "ci.yml, advisories.yml: rule 4: CARGO_DENY_VERSION differs: {versions:?}"
+        ));
+    }
+    // 5. Advisories on their own triggers, in their own workflow alone; and
+    // each check's commands, the inventory's among them.
+    match lines_of("advisories.yml") {
+        None => problems.push(String::from("advisories.yml: rule 5: no such workflow")),
+        Some(lines) => {
+            let on: Vec<&str> = child(&lines, None, "on")
+                .map(|at| {
+                    std::iter::once(at)
+                        .chain(under(&lines, at))
+                        .map(|i| lines[i].trim_end())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if on != ADVISORIES_ON {
+                problems.push(format!(
+                    "advisories.yml: rule 5: its triggers are {on:#?}, not {ADVISORIES_ON:#?}"
+                ));
+            }
+        }
+    }
+    for (i, line) in lines_of("ci.yml").unwrap_or_default().iter().enumerate() {
+        if is_yaml(line) && line.to_lowercase().contains("advisories") {
+            problems.push(format!(
+                "ci.yml:{}: rule 5: an advisory check in ci.yml: {}",
+                i + 1,
+                line.trim()
+            ));
+        }
+    }
+    for (file, job, want) in CHECKS {
+        let lines = lines_of(file).unwrap_or_default();
+        let Some(at) = job_of(&lines, job) else {
+            problems.push(format!("{file}: rule 5: no job `{job}`"));
+            continue;
+        };
+        let have = commands(&lines, at);
+        if have != want {
+            problems.push(format!(
+                "{file}:{}: rule 5: the job `{job}` runs {have:#?}, not {want:#?}",
+                at + 1
+            ));
+        }
+        if !under(&lines, at)
+            .iter()
+            .any(|&i| lines[i].trim() == CACHE_KEY)
+        {
+            problems.push(format!(
+                "{file}:{}: rule 5: the job `{job}` caches cargo-deny by no `{CACHE_KEY}`",
+                at + 1
+            ));
+        }
+        let runs_on = child(&lines, Some(at), "runs-on")
+            .and_then(|i| key_value(lines[i]))
+            .map(|kv| kv.1);
+        if !runs_on.is_some_and(|r| r.starts_with("ubuntu-")) {
+            problems.push(format!(
+                "{file}:{}: rule 5: the job `{job}` runs on {runs_on:?}, not Ubuntu",
+                at + 1
+            ));
+        }
+    }
+    // 6. The release calls the advisories and attests, on a tag alone, and
+    // waits for both before it publishes.
+    let release = lines_of("release.yml").unwrap_or_default();
+    let value = |job: &str, name: &str| -> Option<String> {
+        let at = job_of(&release, job)?;
+        let line = child(&release, Some(at), name)?;
+        key_value(release[line]).map(|kv| kv.1.to_string())
+    };
+    for job in ["advisories", "attest", "publish"] {
+        if value(job, "if").as_deref() != Some(ON_A_TAG) {
+            problems.push(format!(
+                "release.yml: rule 6: the job `{job}` runs on {:?}, not on a tag alone \
+                 (`{ON_A_TAG}`)",
+                value(job, "if")
+            ));
+        }
+    }
+    if value("advisories", "uses").as_deref() != Some("./.github/workflows/advisories.yml") {
+        problems.push(format!(
+            "release.yml: rule 6: the job `advisories` calls {:?}, not \
+             ./.github/workflows/advisories.yml",
+            value("advisories", "uses")
+        ));
+    }
+    let needs = |job: &str| -> BTreeSet<String> {
+        value(job, "needs")
+            .unwrap_or_default()
+            .trim_matches(|c| c == '[' || c == ']')
+            .split(',')
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect()
+    };
+    for (job, wanted) in [
+        ("attest", &["prepare"][..]),
+        ("publish", &["prepare", "advisories", "attest"][..]),
+    ] {
+        let have = needs(job);
+        if !wanted.iter().all(|w| have.contains(*w)) {
+            problems.push(format!(
+                "release.yml: rule 6: the job `{job}` needs {have:?}, not all of {wanted:?}"
+            ));
+        }
+    }
+    // And `attest` attests what `publish` releases: the artifact `publish`
+    // downloads, to the same path, and the files its `gh release create`
+    // names, read from that command rather than written here again.
+    const DOWNLOAD: &str = "actions/download-artifact";
+    const ATTEST: &str = "actions/attest-build-provenance";
+    if let (Some(attest), Some(publish)) = (job_of(&release, "attest"), job_of(&release, "publish"))
+    {
+        let fetched = step_inputs(&release, publish, DOWNLOAD);
+        let attested = step_inputs(&release, attest, DOWNLOAD);
+        if fetched.is_empty() || attested != fetched {
+            problems.push(format!(
+                "release.yml:{}: rule 6: the job `attest` downloads {attested:?}, not what \
+                 `publish` downloads, {fetched:?}",
+                attest + 1
+            ));
+        }
+        let files = released(&release, publish);
+        let subjects: Vec<String> = step_inputs(&release, attest, ATTEST)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                e.strip_prefix("subject-path:")
+                    .map(|v| v.trim().to_string())
+            })
+            .collect();
+        match files {
+            None => problems.push(format!(
+                "release.yml:{}: rule 6: the job `publish` runs no `gh release create` that \
+                 names its files",
+                publish + 1
+            )),
+            Some(files) if subjects != [files.clone()] => problems.push(format!(
+                "release.yml:{}: rule 6: the job `attest` attests {subjects:?}, not `{files}`, \
+                 the files `publish` releases",
+                attest + 1
+            )),
+            Some(_) => {}
+        }
+    }
+    // 8. The MSRV job without rust-cache (K15).
+    let ci = lines_of("ci.yml").unwrap_or_default();
+    match job_of(&ci, "msrv") {
+        None => problems.push(String::from("ci.yml: rule 8: no job `msrv`")),
+        Some(at) => {
+            for i in under(&ci, at) {
+                if matches!(key_value(ci[i]), Some(("uses", v)) if v.contains("rust-cache")) {
+                    problems.push(format!(
+                        "ci.yml:{}: rule 8: rust-cache in the MSRV job",
+                        i + 1
+                    ));
+                }
+            }
+        }
+    }
+    problems
+}
+
+/// The workflows are read-only but where a job writes, every action is
+/// pinned by its commit, and the dependency check, the advisories and the
+/// attestations are wired as the spec has them (§3.8 to §3.12, R30).
+#[test]
+fn the_workflows_are_pinned_read_only_and_wired() {
+    let root = root();
+    let dir = root.join(WORKFLOWS);
+    let mut workflows = BTreeMap::new();
+    for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.expect("a workflow's entry").path();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.ends_with(".yml") || name.ends_with(".yaml") {
+            workflows.insert(name, read(&path));
+        }
+    }
+    let problems = workflow_problems(&root, &workflows);
+    assert!(
+        problems.is_empty(),
+        "{} breach(es) of the workflows' rules (spec §3.9):\n{}",
+        problems.len(),
+        problems.join("\n")
     );
 }

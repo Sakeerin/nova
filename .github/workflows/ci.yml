@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# Only a job that writes is given more; none here does (spec
+# docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+# §3.9). Every action below is pinned by its full commit, its tag in a
+# comment (§3.10): `dtolnay/rust-toolchain`'s refs are branches, so each of
+# its steps names its toolchain rather than take the branch's default, and
+# its comment names the branch and the day its commit was read.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -35,16 +44,17 @@ jobs:
             require_clang: "1"
             clang: clang-18
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # The WASM target's tests run what they build under Node, and must not
       # pass without it (spec
       # docs/superpowers/specs/2026-10-14-phase-4-0-foundations-design.md
       # §9.1).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # The golden suite through LLVM (`release_golden_suite`, spec
@@ -181,9 +191,11 @@ jobs:
       # differential ran past the job's lines at opt-level 0 (ADR 0056 §14).
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: cargo build (a release runtime embedded in nova)
         run: cargo build --locked --workspace
       - name: cargo test --test selfhost (N on the release runtime)
@@ -285,10 +297,12 @@ jobs:
     # ("Playwright does not support chromium on ubuntu26.04-x64").
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       # `nova-runtime` too: cargo leaves `libnova_runtime.a` in
@@ -376,13 +390,14 @@ jobs:
     name: Playground
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Build the compiler for wasm32
@@ -403,7 +418,7 @@ jobs:
         run: node tests/playground/node.mjs "$RUNNER_TEMP/playground"
       - name: The page in Chromium
         run: node tests/browser/playground.mjs "$RUNNER_TEMP/playground" "$RUNNER_TEMP/pw"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() && steps.page.outcome == 'success' }}
         with:
           name: playground
@@ -414,9 +429,10 @@ jobs:
     name: Rustfmt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
         with:
+          toolchain: stable
           components: rustfmt
       - run: cargo fmt --all -- --check
 
@@ -439,11 +455,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
         with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       # `--all-targets` takes only the targets `cargo test` runs, so it
       # skips `tests/selfhost.rs`, whose target says `test = false` (the
@@ -480,12 +497,20 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.78.0"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # wasm32 too, for the playground's check below.
-      - uses: dtolnay/rust-toolchain@1.78
+      - uses: dtolnay/rust-toolchain@0e59212cf88c6551a3acd6a78030b7a19ff88cb8 # 1.78, read 2026-12-13
         with:
+          toolchain: "1.78"
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      # No Swatinem/rust-cache here (spec
+      # docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+      # §3.12; ADR 0063 §14, R6; ADR 0064): its post step runs `cargo
+      # metadata` under 1.78, which cannot parse `assert_cmd` 2.2.1's or
+      # `wit-bindgen` 0.57.1's `edition2024` manifests, so the step failed in
+      # every run and saved a cache of about 1,700 bytes, from which each run
+      # started cold anyway. The checks below compile the workspace from
+      # nothing, each run.
 
       # A job called "MSRV (1.78)" that silently runs a different compiler is
       # worse than no job at all, because it reports success. This step is what
@@ -533,6 +558,47 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
 
+  # The dependency check (spec
+  # docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+  # §3.6, §3.8; ADR 0069): cargo-deny's licences, bans and sources against
+  # deny.toml, then the dependency inventory's `--check`, which writes
+  # docs/security/dependencies.md's tables and THIRD-PARTY-NOTICES afresh
+  # and fails on any difference from the committed ones. Neither reads the
+  # RustSec database or the index's yank flags, so nothing upstream can fail
+  # this job: it changes with the lock, the manifests, deny.toml and the
+  # committed files alone. RustSec's advisories are advisories.yml's: daily,
+  # on a pull request that changes Cargo.lock or deny.toml, and before each
+  # release, which they gate (K14). cargo-deny is built by `cargo install
+  # --locked` at the version below, on the stable toolchain
+  # rust-toolchain.toml selects, so no toolchain action runs, and its binary
+  # alone is cached, keyed by that version (K2): a new version is a new key.
+  # advisories.yml installs the same version; crates/nova-cli/tests/security.rs
+  # holds the two equal. On Ubuntu: inventory.sh is bash, sed and awk.
+  dependencies:
+    name: Dependencies (licences, bans, sources)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-deny
+        with:
+          path: ~/.cargo-deny
+          key: cargo-deny-${{ env.CARGO_DENY_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        if: steps.cargo-deny.outputs.cache-hit != 'true'
+        run: cargo install --locked --root ~/.cargo-deny cargo-deny@"$CARGO_DENY_VERSION"
+      - run: echo "$HOME/.cargo-deny/bin" >> "$GITHUB_PATH"
+      - name: cargo deny check licenses bans sources
+        run: cargo deny --locked check licenses bans sources
+      # inventory.sh reads `cargo tree` and `cargo metadata`, which need every
+      # package downloaded.
+      - name: cargo fetch
+        run: cargo fetch --locked
+      - name: The dependency inventory and THIRD-PARTY-NOTICES are up to date
+        run: bash .github/scripts/inventory.sh --check
+
   # The Phase 3.0 gate (spec
   # docs/superpowers/specs/2026-10-07-phase-3-0-foundations-design.md §8):
   # `nova`, installed with nothing beside it and no NOVA_ variable set,
@@ -547,9 +613,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install nova from this checkout
         shell: bash
         run: cargo install --locked --path crates/nova-cli --root "$RUNNER_TEMP/nova"
@@ -607,9 +675,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Package the 20 crates, install nova from them, run the gate
         shell: bash
         run: bash .github/scripts/package-gate.sh "$RUNNER_TEMP/package-gate"
@@ -623,12 +693,14 @@ jobs:
     name: VS Code extension
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, read 2026-12-13
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: cargo build -p nova-cli
         run: cargo build --locked -p nova-cli
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -649,7 +721,7 @@ jobs:
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
           npx vsce package --out "nova-vscode-$version.vsix"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vsix
           path: tools/vscode-nova/*.vsix
