@@ -226,21 +226,29 @@ tree that CI had passed on the pull request, but wait for it.
 The tag starts `release.yml`, which builds the four targets (Linux on
 Ubuntu 22.04, failing if its `nova` needs a glibc newer than 2.35),
 smoke-tests three of them, installs the Windows archive with
-`install.ps1` (PATH on) and the Linux one with `install.sh`, and creates
+`install.ps1` (PATH on) and the Linux one with `install.sh`, checks the
+lock against RustSec's advisories (the job **Advisories**, which calls
+`.github/workflows/advisories.yml`), attests every file of the release
+(the job **Attest the release's assets**), and only after both creates
 the GitHub release `v0.3.0` (not a draft, and a prerelease only if the
-version has a `-`). Follow it with `gh run watch`, picking the Release
-run. Then check the release:
+version has a `-`). An advisory, or an attestation that fails, stops the
+release before anything is published. Follow it with `gh run watch`,
+picking the Release run. Then check the release:
 
 ```sh
 gh release view "v$version" --repo Sakeerin/nova --json isPrerelease,assets --jq '.isPrerelease, .assets[].name'
 mkdir "release-$version" && cd "release-$version"
 gh release download "v$version" --repo Sakeerin/nova
 sha256sum --check SHA256SUMS   # macOS: shasum -a 256 --check SHA256SUMS
+for f in *; do gh attestation verify "$f" --repo Sakeerin/nova; done
 curl -sSI https://github.com/Sakeerin/nova/releases/latest | grep -i '^location'
 ```
 
-There are eight assets and `SHA256SUMS`, and every line of the check says
-`OK`:
+There are eight assets and `SHA256SUMS`, every line of the check says
+`OK`, and `gh attestation verify` verifies each of the nine files. The
+first release made after Phase 6.6 is the attestations' first run, and
+this check their first proof (ADR 0069); a release made before then has
+none to verify. The files are:
 
 ```
 nova-0.3.0-aarch64-apple-darwin.tar.gz

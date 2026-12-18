@@ -97,6 +97,13 @@ decision, as `docs/stability.md` says.
 - Include tests for new functionality
 - Update CHANGELOG.md
 - Update the snapshots when std's API or a command's `--help` changes
+- Update `docs/security/unsafe.md` when you add or remove an `unsafe`,
+  saying what a new one is for; `crates/nova-cli/tests/security.rs` fails
+  until the page matches the code
+- Run `.github/scripts/inventory.sh` after changing `Cargo.lock`, with
+  every package downloaded (`cargo fetch --locked`), and commit what it
+  writes; a licence or a source that `deny.toml` refuses is the
+  maintainer's to allow
 
 ## Security and conduct
 

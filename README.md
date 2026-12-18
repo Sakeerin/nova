@@ -37,9 +37,11 @@ to your PATH:
 irm https://github.com/Sakeerin/nova/releases/latest/download/install.ps1 | iex
 ```
 
-Each release also attaches the archives the scripts install from. `nova
-build` and `nova test` need a C linker: `cc` on Linux and macOS, the
-Visual Studio Build Tools on Windows. `nova run` needs nothing else.
+Each release also attaches the archives the scripts install from, each
+with GitHub's attestation from the first release after Phase 6.6 on:
+[`SECURITY.md`](SECURITY.md#verifying-a-release) says how to verify one.
+`nova build` and `nova test` need a C linker: `cc` on Linux and macOS,
+the Visual Studio Build Tools on Windows. `nova run` needs nothing else.
 
 ### Editor support
 
