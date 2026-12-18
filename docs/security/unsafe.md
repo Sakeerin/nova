@@ -1,13 +1,21 @@
 # The `unsafe` inventory
 
 Every `unsafe` in the repository's Rust, file by file and kind by kind;
-its native sources; and each crate's `unsafe_code` lint, as of 2026-12-14.
-`crates/nova-cli/tests/security.rs`'s `every_unsafe_is_in_the_inventory`
-holds each table below to the code, both ways: a file with a count and no
-row, a row whose file has none, a count that differs, a native source added
-or gone, or a crate root whose lint is not its row's, fails it, naming the
-file, the kind and the lines. An `unsafe` added or removed updates this
-page in the same change, with what it is for.
+its native sources; each crate's `unsafe_code` lint; and, by area, where
+the `unsafe` is argued sound. It describes the repository as of
+2026-12-18, Phase 6.6 (ADR 0069), from `main` at `1b267032`; the test
+below holds its tables to the code whatever the date. Written for an
+auditor, with `docs/security/threat-model.md`.
+
+**Held by:**
+`crates/nova-cli/tests/security.rs::every_unsafe_is_in_the_inventory`,
+which holds each table below to the code, both ways: a file with a count
+and no row, a row whose file has none, a count that differs, a native
+source added or gone, or a crate root whose lint is not its row's, fails
+it, naming the file, the kind and the lines. An `unsafe` added or removed
+updates this page in the same change, with what it is for. The arguments
+at the end are prose: no test holds them, and no Miri or sanitizer run
+checks them (`docs/security/threat-model.md`, "What is not done").
 
 ## How the test counts
 
@@ -42,7 +50,7 @@ does), and a derive's output is not seen (none here writes `unsafe`; for
 | `crates/nova-runtime/src/crypto.rs` | 8 | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | `std/crypto`'s intrinsics, exported: inputs and outputs by raw pointer |
 | `crates/nova-runtime/src/file.rs` | 2 | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | open files' intrinsics, exported: paths and buffers by raw pointer |
 | `crates/nova-runtime/src/fs.rs` | 15 | 12 | 0 | 0 | 0 | 0 | 17 | 0 | 0 | 0 | `std/fs`'s intrinsics, exported: paths in, results out, by raw pointer |
-| `crates/nova-runtime/src/gc.rs` | 8 | 0 | 0 | 0 | 0 | 0 | 1 | 2 | 0 | 0 | the collector: allocation, the conservative scan of stacks and heap, and `gc_stack.c`'s root walk declared (ADRs 0009, 0010, 0020, 0024) |
+| `crates/nova-runtime/src/gc.rs` | 8 | 0 | 0 | 0 | 0 | 0 | 1 | 2 | 0 | 0 | the collector: allocation, the conservative scan of stacks and heap, and the root walk of `crates/nova-runtime/src/gc_stack.c` declared (ADRs 0009, 0010, 0020, 0024) |
 | `crates/nova-runtime/src/gc/pages.rs` | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | the collector's size-class pages, allocated, zeroed and freed by hand |
 | `crates/nova-runtime/src/http.rs` | 5 | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | `std/http`'s head parsers, exported: the head in, the parsed words out, by raw pointer |
 | `crates/nova-runtime/src/io.rs` | 2 | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | the standard streams' intrinsics, exported: buffers by raw pointer |
@@ -92,14 +100,14 @@ Every file under `crates/` and `std/` whose name ends `.c`, `.h`, `.cc`,
 
 <!-- inventory: native sources -->
 - `crates/nova-runtime/src/gc_stack.c`: the collector's root walk, built by
-  the runtime's `build.rs` with `cc`.
+  the runtime's build script, `crates/nova-runtime/build.rs`, with `cc`.
 <!-- end -->
 
 ## Crates
 
 Each workspace member's library and binary roots and the `unsafe_code`
 lint each sets. A root covers its crate's library or binary alone; a
-crate's `tests/`, benches and `build.rs` are roots of their own, left
+crate's `tests/`, benches and build script are roots of their own, left
 unlinted, the tables above counting any `unsafe` there. An inner `allow`
 cannot loosen `forbid`, so a crate with `unsafe` takes `deny` and allows
 it where it stands. `nova-lexer`'s `logos` dependency turns on `logos`'s
@@ -108,8 +116,9 @@ it where it stands. `nova-lexer`'s `logos` dependency turns on `logos`'s
 from its generic code into whatever uses it, out of `nova-lexer`'s code,
 so that the crate's `forbid` covers all it compiles from its grammar. The
 `Logos` derive writes no `unsafe` for this grammar with the feature or
-without it, so the lint does not need the feature to build; `security.rs`'s
-`nova_lexer_takes_logos_with_forbid_unsafe` holds the manifest's line.
+without it, so the lint does not need the feature to build;
+`crates/nova-cli/tests/security.rs::nova_lexer_takes_logos_with_forbid_unsafe`
+holds the manifest's line.
 
 <!-- inventory: crate lints -->
 | crate | root | lint | why |
@@ -131,7 +140,7 @@ without it, so the lint does not need the feature to build; `security.rs`'s
 | `nova-lsp` | `crates/nova-lsp/src/lib.rs` | forbid | no `unsafe` |
 | `nova-mir` | `crates/nova-mir/src/lib.rs` | forbid | no `unsafe` |
 | `nova-parser` | `crates/nova-parser/src/lib.rs` | forbid | no `unsafe` |
-| `nova-playground` | `crates/nova-playground/src/lib.rs` | deny | `abi.rs`, wasm32's C ABI, allowed in that module |
+| `nova-playground` | `crates/nova-playground/src/lib.rs` | deny | `crates/nova-playground/src/abi.rs`, wasm32's C ABI, allowed in that module |
 | `nova-pm` | `crates/nova-pm/src/lib.rs` | forbid | no `unsafe` |
 | `nova-resolver` | `crates/nova-resolver/src/lib.rs` | forbid | no `unsafe` |
 | `nova-runtime` | `crates/nova-runtime/src/lib.rs` | none | its `unsafe` is its purpose: the functions compiled code calls |
@@ -139,3 +148,103 @@ without it, so the lint does not need the feature to build; `security.rs`'s
 | `nova-test` | `crates/nova-test/src/lib.rs` | forbid | no `unsafe` |
 | `nova-typeck` | `crates/nova-typeck/src/lib.rs` | forbid | no `unsafe` |
 <!-- end -->
+
+## The arguments, by area
+
+Where each area's `unsafe` is argued: the SAFETY comment beside each
+block, `unsafe fn` and `unsafe impl`, and the ADR that settled the design.
+They are the reading an audit would check; they are prose, held by no
+test.
+
+- **The collector** (`crates/nova-runtime/src/gc.rs`,
+  `crates/nova-runtime/src/gc/pages.rs` and
+  `crates/nova-runtime/src/gc_stack.c`): a conservative, non-moving mark
+  and sweep. A word on the stack, in a callee-saved register that
+  `crates/nova-runtime/src/gc_stack.c` spills, in a scanned object, or
+  registered as a root keeps the allocation it points into alive; small
+  objects live in size-class pages, large ones in allocations of their
+  own; the heap is the thread's own, in a `thread_local!`. Argued in
+  `crates/nova-runtime/src/gc.rs`'s module doc and the SAFETY comments of
+  both files, and in ADRs 0009 (`docs/adr/0009-async-execution-model.md`),
+  0010 (`docs/adr/0010-conservative-scan-root-test-gating.md`), 0020
+  (`docs/adr/0020-size-class-page-heap.md`) and 0024
+  (`docs/adr/0024-gc-stack-bounds-on-unix.md`). The scan's own tests are
+  ignored by default and run in CI's advisory step, which may flake and
+  fails no job (`.github/workflows/ci.yml:129-131`, ADR 0010).
+- **The executor and its futures** (`crates/nova-runtime/src/task.rs`,
+  115 SAFETY comments): single-threaded by construction, since the
+  collector's heap is the thread's: its queue and tasks are
+  `thread_local!`, and no task moves between threads. A compiled `async
+  fn` is a poll function over its state's raw words, called through the
+  `unsafe fn` type the table counts; a parked task's state is pinned by a
+  registered root. ADR 0009, and `crates/nova-runtime/src/task.rs`'s
+  module doc.
+- **The descriptor tables and the poller**
+  (`crates/nova-runtime/src/file.rs`, `crates/nova-runtime/src/net.rs`,
+  `crates/nova-runtime/src/poll.rs`, and the result slots of
+  `crates/nova-runtime/src/fs.rs`): open files and sockets in
+  `thread_local!` tables keyed by a descriptor number, never a pointer,
+  numbers never reused, so a closed, stale or forged number from a
+  program misses the lookup and is an error, not memory (the module doc of
+  `crates/nova-runtime/src/net.rs`); the tables and slots are taken with
+  `try_borrow_mut`, so a reentrant access is an error status, not a panic
+  (held for the slots by
+  `crates/nova-runtime/src/fs.rs::no_slot_access_can_panic_on_a_borrow`);
+  the poller waits with `select` on Unix and `WSAPoll` on Windows over the
+  tables' sockets. ADR 0012 (`docs/adr/0012-file-descriptor-lifecycle.md`)
+  and ADR 0013 (`docs/adr/0013-io-poller.md`).
+- **The exported intrinsics** (every file with `#[no_mangle]` above): the
+  functions compiled code calls, their arguments by raw pointer and
+  length, each `unsafe fn`'s SAFETY comment naming what the code the two
+  compilers emit promises. A Rust panic must not cross the C ABI: a
+  source scan in each module's tests holds that none of its intrinsics
+  can panic, by
+  `crates/nova-runtime/src/bytes.rs::no_bytes_intrinsic_can_panic`,
+  `crates/nova-runtime/src/crypto.rs::no_crypto_intrinsic_can_panic`,
+  `crates/nova-runtime/src/file.rs::no_file_intrinsic_can_panic`,
+  `crates/nova-runtime/src/fs.rs::no_slot_access_can_panic_on_a_borrow`,
+  `crates/nova-runtime/src/http.rs::no_http_intrinsic_can_panic`,
+  `crates/nova-runtime/src/io.rs::no_stream_intrinsic_can_panic`,
+  `crates/nova-runtime/src/net.rs::no_net_intrinsic_can_panic`,
+  `crates/nova-runtime/src/resolve.rs::no_resolve_function_can_panic` and
+  `crates/nova-runtime/src/tls.rs::no_tls_intrinsic_can_panic`. An index
+  out of bounds and a Nova panic print their message and abort the
+  process (`crates/nova-runtime/src/lib.rs:1008-1024`), so nothing runs on
+  after them.
+- **The lookup thread** (`crates/nova-runtime/src/resolve.rs`, no `unsafe`
+  of its own): the one thread besides the program's that the runtime
+  starts, in a runtime whose soundness rests on one thread per heap. It is
+  given the host as an owned `String`, touches no Nova object, and hands
+  its answer back through a mutex the executor polls with `try_lock`; at
+  most eight are alive at once (`crates/nova-runtime/src/resolve.rs:121`).
+  ADR 0067's §5
+  (`docs/adr/0067-the-http-client-and-handlers-that-await.md`).
+- **TLS** (`crates/nova-runtime/src/tls.rs`): a `rustls` session kept in
+  `crates/nova-runtime/src/net.rs`'s socket table beside its stream, its
+  steps futures over raw pointers as the other connects are; each step
+  that calls into `rustls` runs inside `catch_unwind`, so a panic there is
+  a `Tls` failure and its entry is removed (held by
+  `crates/nova-runtime/src/tls.rs::a_step_made_to_panic_is_a_tls_failure_and_its_entry_is_gone`).
+  ADR 0068's §1 (`docs/adr/0068-https-for-the-http-client.md`).
+- **`dlsym` and `dlopen` in `crates/nova-runtime/src/jit.rs`:** `nova
+  run`'s JIT finds a C function a program declares `extern` by
+  `dlsym(RTLD_DEFAULT, name)`, then in `libm.so.6`, opened once; each
+  call's SAFETY comment says what the handle and the name are. What the
+  function does is the program's own code, trusted by design
+  (`SECURITY.md:65-68`). ADR 0065's §9
+  (`docs/adr/0065-before-the-freeze.md`).
+- **The playground's `crates/nova-playground/src/abi.rs`:** the C ABI the
+  page calls on wasm32, the source's buffer by raw pointer from
+  JavaScript, its exports by `#[no_mangle]`; a module-level `allow`
+  against the crate's `deny`. ADR 0063 (`docs/adr/0063-the-playground.md`).
+- **`unsafe impl Send for Compiled`** (`crates/nova-cli/src/cmd/run.rs`):
+  the program `nova run` compiled, moved to the thread that runs it. Its
+  comment argues that the JIT's memory is the process's, used by one
+  thread at a time, and that the runtime's state is made by the thread
+  that runs the program (`crates/nova-cli/src/cmd/run.rs:137-147`, ADR
+  0052).
+- **The JIT entry's `transmute`**
+  (`crates/nova-codegen-cranelift/src/lib.rs:62-68`): the compiled `main`'s
+  address, from a `fn main()` with no parameters and no result, made an
+  `extern "C" fn()` and called; the module that owns the code lives as
+  long as the value that calls it.

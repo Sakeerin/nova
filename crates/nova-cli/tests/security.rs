@@ -10,7 +10,8 @@
 //! `deny.toml`'s licences and the VS Code extension's lock, and
 //! `THIRD-PARTY-NOTICES` against the crates in `nova`. The workflows
 //! (§3.8 to §3.12): read-only, every action pinned by its commit, and the
-//! dependency check, the advisories and the attestations wired. The files
+//! dependency check, the advisories and the attestations wired. The pages
+//! (§3.1): every file, line and function the security pages cite. The files
 //! are read when the tests run, never by `include_str!`, so packaging sees
 //! nothing new; nothing here uses the network.
 
@@ -2200,6 +2201,295 @@ fn the_workflows_are_pinned_read_only_and_wired() {
     assert!(
         problems.is_empty(),
         "{} breach(es) of the workflows' rules (spec §3.9):\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+// The pages' citations (spec §3.1, R2): every claim in the security pages
+// ends in the test or the file that holds it, and this test holds the
+// citations themselves to the repository, so that a test renamed or a file
+// moved leaves no page citing nothing.
+
+/// The pages whose citations are held: the three in `docs/security/`, and
+/// `SECURITY.md`, which points an auditor to them.
+const PAGES: [&str; 4] = [
+    "docs/security/threat-model.md",
+    "docs/security/unsafe.md",
+    "docs/security/dependencies.md",
+    "SECURITY.md",
+];
+
+/// The extensions of the files a page names by their paths.
+const CITED: [&str; 16] = [
+    "rs", "nova", "md", "toml", "lock", "yml", "yaml", "sh", "ps1", "c", "js", "mjs", "ts", "json",
+    "html", "txt",
+];
+
+/// What a backticked span of a page cites.
+#[derive(Debug, PartialEq)]
+enum Cite {
+    /// A file or a directory, by its path from the repository's root.
+    Path(String),
+    /// Lines of a file, `path:12` or `path:12-34`, the first and the last.
+    Lines(String, usize, usize),
+    /// A function a file defines, `path::name`.
+    Fn(String, String),
+}
+
+/// Each backticked span of a page outside its fenced code blocks, with
+/// the line it starts on. A span may run over a line's end; it then holds
+/// whitespace and cites nothing.
+fn spans(page: &str) -> Vec<(usize, String)> {
+    let mut fenced = false;
+    let text: Vec<&str> = page
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                ""
+            } else if fenced {
+                ""
+            } else {
+                line
+            }
+        })
+        .collect();
+    let text = text.join("\n");
+    let mut out = Vec::new();
+    let mut line = 1;
+    for (i, part) in text.split('`').enumerate() {
+        if i % 2 == 1 {
+            out.push((line, part.to_string()));
+        }
+        line += part.matches('\n').count();
+    }
+    out
+}
+
+/// What a span cites, if it is a citation: a span made of path characters
+/// whose path either holds a `/` and starts with an entry of the
+/// repository's root, or is a bare name with a cited extension, or carries
+/// a line or a function. Anything else (a command, a Rust path, a licence
+/// such as `MIT/Apache-2.0`, a glob) is not one.
+fn citation(span: &str, root_entries: &BTreeSet<String>) -> Option<Cite> {
+    let path_char = |c: char| c.is_ascii_alphanumeric() || "._-/:".contains(c);
+    if span.is_empty() || !span.chars().all(path_char) || span.starts_with([':', '/']) {
+        return None;
+    }
+    let extension = |p: &str| {
+        p.rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .is_some_and(|(stem, ext)| !stem.is_empty() && CITED.contains(&ext))
+    };
+    let rooted = |p: &str| match p.split_once('/') {
+        Some((first, _)) => root_entries.contains(first),
+        None => extension(p),
+    };
+    if let Some((path, name)) = span.split_once("::") {
+        let ident = !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        return (extension(path) && rooted(path) && ident)
+            .then(|| Cite::Fn(path.to_string(), name.to_string()));
+    }
+    if let Some((path, lines)) = span.rsplit_once(':') {
+        let number = |s: &str| {
+            (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| s.parse::<usize>().ok())
+                .flatten()
+        };
+        let (first, last) = match lines.split_once('-') {
+            Some((a, b)) => (number(a)?, number(b)?),
+            None => (number(lines)?, number(lines)?),
+        };
+        return rooted(path).then(|| Cite::Lines(path.to_string(), first, last));
+    }
+    rooted(span).then(|| Cite::Path(span.trim_end_matches('/').to_string()))
+}
+
+/// Whether `src` defines `fn name`, read with its comments and literals
+/// blanked for Rust, as the inventory reads it, and as written for Nova.
+fn defines(path: &str, src: &str, name: &str) -> bool {
+    let text: Vec<char> = if path.ends_with(".rs") {
+        blank(src)
+    } else {
+        src.chars().collect()
+    };
+    let name: Vec<char> = name.chars().collect();
+    (0..text.len()).any(|i| {
+        let at_word = i == 0 || !is_ident(text[i - 1]);
+        if !at_word || text.get(i..i + 2) != Some(&['f', 'n'][..]) {
+            return false;
+        }
+        let mut j = i + 2;
+        if !text.get(j).is_some_and(|c| c.is_whitespace()) {
+            return false;
+        }
+        while text.get(j).is_some_and(|c| c.is_whitespace()) {
+            j += 1;
+        }
+        text.get(j..j + name.len()) == Some(&name[..])
+            && !text.get(j + name.len()).is_some_and(|&c| is_ident(c))
+    })
+}
+
+/// Every citation of `page`, at `path`, that does not hold, each naming
+/// the page's line and what it cites.
+fn citation_problems(root: &Path, path: &str, page: &str) -> Vec<String> {
+    let root_entries: BTreeSet<String> = std::fs::read_dir(root)
+        .map(|dir| {
+            dir.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut problems = Vec::new();
+    for (line, span) in spans(page) {
+        let Some(cite) = citation(&span, &root_entries) else {
+            continue;
+        };
+        let file = match &cite {
+            Cite::Path(p) | Cite::Lines(p, _, _) | Cite::Fn(p, _) => root.join(p),
+        };
+        let at = format!("{path}:{line}: `{span}`");
+        if !file.exists() {
+            problems.push(format!("{at}: no such file or directory"));
+            continue;
+        }
+        match &cite {
+            Cite::Path(_) => {}
+            Cite::Lines(_, first, last) => {
+                let count = std::fs::read_to_string(&file)
+                    .map(|t| t.lines().count())
+                    .unwrap_or(0);
+                if *first == 0 || first > last || *last > count {
+                    problems.push(format!(
+                        "{at}: lines {first} to {last}, and the file has {count}"
+                    ));
+                }
+            }
+            Cite::Fn(p, name) => {
+                if !std::fs::read_to_string(&file).is_ok_and(|t| defines(p, &t, name)) {
+                    problems.push(format!("{at}: the file defines no `fn {name}`"));
+                }
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn a_span_is_read_as_what_it_cites() {
+    let roots: BTreeSet<String> = ["crates", "docs", ".github", ".cargo", "SECURITY.md"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let path = |s: &str| Some(Cite::Path(s.to_string()));
+    assert_eq!(
+        citation("crates/a/src/lib.rs", &roots),
+        path("crates/a/src/lib.rs")
+    );
+    assert_eq!(citation("docs/security/", &roots), path("docs/security"));
+    assert_eq!(
+        citation(".github/workflows/ci.yml", &roots),
+        path(".github/workflows/ci.yml")
+    );
+    assert_eq!(citation("deny.toml", &roots), path("deny.toml"));
+    assert_eq!(
+        citation(".cargo/config.toml", &roots),
+        path(".cargo/config.toml")
+    );
+    assert_eq!(
+        citation("crates/a/src/lib.rs:12-34", &roots),
+        Some(Cite::Lines("crates/a/src/lib.rs".into(), 12, 34))
+    );
+    assert_eq!(
+        citation("SECURITY.md:65", &roots),
+        Some(Cite::Lines("SECURITY.md".into(), 65, 65))
+    );
+    assert_eq!(
+        citation("crates/a/tests/t.rs::a_test", &roots),
+        Some(Cite::Fn("crates/a/tests/t.rs".into(), "a_test".into()))
+    );
+    for not_one in [
+        "std::panic::catch_unwind",
+        "MIT/Apache-2.0",
+        "release/dist/*",
+        "refs/tags/v",
+        "contents: read",
+        "#[no_mangle]",
+        "$NOVA_HOME/std/",
+        "~/.cargo-deny",
+        ":166",
+        "nova_lexer::lex",
+        "crates/a/src/lib.rs:x",
+        "wasm32-unknown-unknown",
+        "SHA256SUMS",
+        ".vsix",
+        "./x.rs",
+        "target-dir/x.rs",
+    ] {
+        assert_eq!(citation(not_one, &roots), None, "{not_one}");
+    }
+    let src = "// fn hidden() {}\nconst S: &str = \"fn quoted()\";\npub fn found(x: u8) {}\nfn foundling() {}\n";
+    assert!(defines("x.rs", src, "found"));
+    assert!(defines("x.rs", src, "foundling"));
+    assert!(!defines("x.rs", src, "hidden"));
+    assert!(!defines("x.rs", src, "quoted"));
+    assert!(!defines("x.rs", src, "foun"));
+    let problems = citation_problems(
+        &root(),
+        "page.md",
+        "`Cargo.toml:1` `Cargo.toml:1-99999` `Cargo.toml:0` `crates/nope.rs`\n\
+         `crates/nova-cli/tests/security.rs::a_span_is_read_as_what_it_cites`\n\
+         `crates/nova-cli/tests/security.rs::a_span_is_read`\n",
+    );
+    let count = read(&root().join("Cargo.toml")).lines().count();
+    assert_eq!(
+        problems,
+        [
+            format!("page.md:1: `Cargo.toml:1-99999`: lines 1 to 99999, and the file has {count}"),
+            format!("page.md:1: `Cargo.toml:0`: lines 0 to 0, and the file has {count}"),
+            String::from("page.md:1: `crates/nope.rs`: no such file or directory"),
+            String::from(
+                "page.md:3: `crates/nova-cli/tests/security.rs::a_span_is_read`: the file \
+                 defines no `fn a_span_is_read`"
+            ),
+        ]
+    );
+    let page = "a `crates/x.rs:1` b\n```\n`fenced.rs`\n```\nc `d\ne` `deny.toml`\n";
+    assert_eq!(
+        spans(page),
+        vec![
+            (1, "crates/x.rs:1".to_string()),
+            (5, "d\ne".to_string()),
+            (6, "deny.toml".to_string())
+        ]
+    );
+}
+
+/// Every file, line and function the security pages cite exists: a
+/// backticked path from the repository's root names a file or directory
+/// that is there, `path:12-34` lines within it, and `path::name` a file
+/// that defines `fn name` outside its comments and strings (spec §3.1, R2).
+#[test]
+fn the_security_pages_cite_what_exists() {
+    let root = root();
+    let mut problems = Vec::new();
+    for page in PAGES {
+        match std::fs::read_to_string(root.join(page)) {
+            Ok(text) => {
+                problems.extend(citation_problems(&root, page, &text.replace("\r\n", "\n")))
+            }
+            Err(e) => problems.push(format!("{page}: {e}")),
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} citation(s) in the security pages cite nothing (spec §3.1): cite a file by its \
+         path from the repository's root, and keep each line and function cited there:\n{}",
         problems.len(),
         problems.join("\n")
     );

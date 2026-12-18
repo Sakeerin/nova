@@ -57,20 +57,62 @@ server, the package client, the documentation generator and the dev
 server); std and the runtime, which every program carries (a flaw in
 std's HTTP request parser or JSON reader, for example); the install
 scripts and the release archives (the scripts check an archive against
-the release's `SHA256SUMS`, which shows it is intact, not who made it);
-the VS Code extension; and the playground's sandbox. The Rust crates'
-API is outside the stability promise, but a vulnerability in them is in
-scope.
+the release's `SHA256SUMS`, which shows it is intact, not who made it;
+its attestation shows who did, as "Verifying a release" says); the VS
+Code extension; and the playground's sandbox. The Rust crates' API is
+outside the stability promise, but a vulnerability in them is in scope.
 
 Out of scope: bugs in programs written in Nova; packages in the package
 index, which their authors maintain; N in `selfhost/`, which is not
 shipped; and running a program or its tests, which runs that program's
 code by design.
 
+## Verifying a release
+
+Each file a release publishes, from the first release made after Phase
+6.6 on, has a GitHub artifact attestation: a build-provenance statement
+that this repository's release workflow
+(`.github/workflows/release.yml`), run for the release's tag, made the
+file, signed for that run with no key to keep. It covers the four
+archives, the VS Code extension, std's documentation, the two install
+scripts and `SHA256SUMS`. With the GitHub CLI, for each file:
+
+```sh
+gh attestation verify <file> --repo Sakeerin/nova
+```
+
+An attestation shows where a file was built, not that its code is sound;
+and it covers the release's files, not a `nova` built from crates.io by
+`cargo install`. Since `SHA256SUMS` is attested, and the install scripts
+check the archive they install against it, an attested `SHA256SUMS`
+vouches for the archive the scripts installed. Releases made before
+then have no attestation, only `SHA256SUMS`.
+
 ## Audits
 
-No external security audit has been done. Before `1.0.0` the repository
-adds its own hardening: a threat model, inventories of `unsafe` code and
-of dependencies, fuzzing, and a dependency check in CI. This page will
-say when each is in place, and where an audit's report is, if one is
-done.
+No external security audit has been done, and none is booked. Before
+`1.0.0` the repository has its own hardening, from Phase 6.6 (ADR 0069),
+written for an auditor who has the repository and nothing else:
+- **a threat model,** `docs/security/threat-model.md`: each surface, what
+  defends it and the test or file that holds each defence, and what is
+  left;
+- **the inventories** of `unsafe` code, `docs/security/unsafe.md`, and of
+  dependencies, `docs/security/dependencies.md`, each held to the code
+  and to `Cargo.lock` by a test, and `#![forbid(unsafe_code)]` in every
+  crate with no `unsafe`;
+- **fuzz targets on fixed seeds** in every CI run
+  (`crates/nova-cli/tests/fuzz.rs`): the lexer, the parser, `std/json`,
+  `std/regex`, `std/http`'s request parser, and its client's URL and
+  response-head parsers;
+- **a dependency check,** `cargo-deny` with `deny.toml`: licences, sources
+  and duplicate versions on every pull request; RustSec's advisories
+  daily, on a change to `Cargo.lock` or `deny.toml`, and before each
+  release, which they gate;
+- **`THIRD-PARTY-NOTICES`** in each release archive: the licences of the
+  crates in `nova` and in the runtime every program carries;
+- **attestations** for each release's files (above);
+- **CI's actions pinned** by their commits, and its token read-only but in
+  the jobs that write.
+
+These pages are written for an auditor; if an audit is done, this page
+will link its report and say what was done about each finding.
