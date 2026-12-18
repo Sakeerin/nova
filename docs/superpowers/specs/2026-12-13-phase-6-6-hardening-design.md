@@ -2498,3 +2498,497 @@ proven at the next real release; K23, one pull request; K24, the
 connects outside loopback refused too, the variable renamed
 `NOVA_TEST_LOOPBACK_ONLY`; and the spec approved with R1 to R30, R11 as
 K20 and K24 change it, R21 as K21 changes it (§11).
+
+## Amendment (2026-12-18)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-14-phase-6-6-hardening.md`, after the
+prototype's two lock commits of 2026-12-13 and its six parts of 2026-12-14;
+the user's K25 to K28 on its first advisories run, of 2026-12-13, and K29
+and K30 on its size and the CHANGELOG, of 2026-12-14; the main session's
+check of each part and its rulings (a) to (x), of 2026-12-14, (y) to (ag),
+of 2026-12-16, and (ah), of 2026-12-17, which the plan carries out; and the
+plan's split, of 2026-12-14 and 2026-12-16, its replays, of 2026-12-16, and
+the two mutants it added, of 2026-12-17. Where this section and the text
+above differ, this section holds; ADR 0069 records each point. It names
+`main`'s commits only, other repositories' where they are the subject, and
+the plan's tasks where it names where a change lands. Line numbers are this
+spec's own, as approved.
+
+### The user's decisions after this spec
+
+1. **The advisories the first run found, and K25 to K28** (§2.3, :392-393,
+   "Advisories: unknown here"; §9 risk 2, :2058-2063). The main session's
+   run of 2026-12-13, `cargo-deny` 0.22.3 offline against RustSec's
+   database at `9af89d8d` (2026-12-11), §3.6's file, found eleven: `mach`
+   0.3.2's `RUSTSEC-2020-0168`, unmaintained, with no safe upgrade, reached
+   on macOS alone through `cranelift-jit`'s `region`; `rustls` 0.23.45's
+   `RUSTSEC-2026-0346` to `0349`, patched from 0.23.46; `rustls-webpki`
+   0.103.15's `0382`, from 0.103.16; `pulldown-cmark` 0.13.4's `0414` (from
+   0.13.5) and `0433` (from 0.13.6), both in wikilinks, which `nova-doc`
+   leaves off; and `serde_json` 1.0.151's `0649` and `0650` (from 1.0.157)
+   and `0659` (from 1.0.156). The user decided each the same day (K13):
+   `rustls` `=0.23.47` in `nova-runtime`'s pin and `nova-cli`'s
+   dev-dependency (K25), the newest 0.23 whose `ring::default_provider`
+   carries no deprecation, which 0.23.48 adds and `-D warnings` would
+   refuse, H16's reason; `rustls-webpki` 0.103.17 (K26) and `serde_json`
+   1.0.157 (K27), the lock alone; `pulldown-cmark`'s workspace pin
+   `=0.13.6`, and `mach`'s notice in `deny.toml`'s `ignore` with its reason
+   (K28). Each new version declares Rust 1.71 (`pulldown-cmark` 1.71.1),
+   and 1.78's check stayed clean; the HTTPS goldens' and the TLS unit
+   tests' `rustls` texts did not change. The plan's Task 1 and Task 3.
+2. **The lock** (§1, :97-99, "The lock changes by eight lines"; §3.12,
+   :1452-1496; §7 item 3, :1943-1945; §12, the lock's eight lines). Sixteen
+   lines: §3.12's eight (K4), exactly as its table gives them, and eight
+   for K25 to K28: `pulldown-cmark` 0.13.4 to 0.13.6, `rustls` 0.23.45 to
+   0.23.47, `rustls-webpki` 0.103.15 to 0.103.17 and `serde_json` 1.0.151
+   to 1.0.157, each with its checksum. 255 packages still; `zeroize` 1.8.2
+   kept; the sha256 `aa688d5a...` to `b21f30d1...`. Three manifest pins
+   move with them (§2.3's pins, :372-375: `pulldown-cmark` `=0.13.6`,
+   `rustls` `=0.23.47`), beside `nova-lexer`'s feature (§3.3). Spec §7's
+   item 3 becomes `deps: serde 1.0.230 and pin-project-lite 0.2.19, off
+   yanked versions, and rustls 0.23.47, rustls-webpki 0.103.17, serde_json
+   1.0.157 and pulldown-cmark 0.13.6, off their advisories`, the plan's
+   Task 1.
+3. **`deny.toml`'s `ignore`** (§3.6, :865, `ignore = []`): one entry,
+   `RUSTSEC-2020-0168`, with the reason K28 gives (unmaintained, a notice
+   with no vulnerability, on macOS alone through `cranelift-jit`'s
+   `region`, no safe upgrade). `dependencies.md`'s table of advisories met
+   names each of the eleven, whether it reaches Nova, the decision and its
+   day (§3.1).
+4. **K29, the size** (§3.15 item 1, :1557-1564; §7, :1970-1979; K23): the
+   prototype measured 8,570 lines added without `THIRD-PARTY-NOTICES` and
+   11,165 with it, against K23's 3,500 to 5,000; the user kept one pull
+   request (K29, 2026-12-14), each task its own commits, tests and code,
+   and ADR 0069 records the overrun. The final figures are item 37's.
+5. **K30, a Security heading in the CHANGELOG** (§8, :2017-2019, "No
+   "Security" section: `SECURITY.md:45-46` keeps that heading for fixed
+   vulnerabilities"; R23, :2423-2424). The advisories of item 1 reached a
+   released `nova`: 0.5.0's lock holds `rustls` 0.23.45, `rustls-webpki`
+   0.103.15, `serde_json` 1.0.151, `pulldown-cmark` 0.13.4 and `mach`
+   0.3.2, and, read against the same database with nothing ignored, a
+   twelfth, `RUSTSEC-2026-0381` (`webpki-roots` 1.0.9's emSign ECC Root
+   CA - G3; closed by 6.5b's 1.0.12). So `CHANGELOG.md`'s `[Unreleased]`
+   gains a Security heading after Fixed (K30, 2026-12-14), seven bullets
+   each ending "(6.6, ADR 0069)": the two that reached 0.5.0's `nova`,
+   `0381` and `0382`, through `ureq`'s HTTPS to the index and downloads;
+   those that touch no Nova, each with its reason, `0346` (a session
+   store of an application's own that formats the values with `Debug`;
+   neither Nova nor `ureq` writes one, and `rustls`'s own store, which
+   both keep, leaves the sessions out of its `Debug`), `0347` (ECH, never
+   on), `0348` (brotli, not in the lock), `0349` (a post-quantum key
+   share downgraded, where 0.23.45's `ring` provider offers X25519, P-256
+   and P-384 alone), `0649` and `0650` (`serde_json`'s `raw_value` paths,
+   a feature off here), `0659` (a map keyed by `bool`, none in the
+   crates), `0414` and `0433` (wikilinks, off); `mach`'s notice; and the
+   versions now. 0.5.0's built programs carry none of these crates.
+   `dependencies.md`'s "reaches" cells say the same (the main session's
+   ruling (x)); R23 is amended.
+
+### Where the spec is wrong
+
+6. **`forbid` and `logos`'s feature** (§2.2, :314-316; §3.3, :716-735 and
+   :745-747; §5's mutant "`logos`'s feature removed (the build fails under
+   `forbid`, unverified here)"; §9 risk 4). The derive writes no
+   `read_byte_unchecked` for Nova's grammar, so `#![forbid(unsafe_code)]`
+   builds in `nova-lexer` without the feature, with no warning. What the
+   feature buys is the rest: without it, `nova-lexer`'s object code holds
+   `logos`'s own generic unchecked code (`<str as
+   Source>::slice_unchecked`, a `ManuallyDrop` take), and with it the
+   checked `Source::slice` alone. So §5's mutant survived, and the main
+   session's ruling (a) added `nova_lexer_takes_logos_with_forbid_unsafe`
+   to `security.rs`, which reads `nova-lexer`'s manifest and fails without
+   the feature; the manifest's comment, `unsafe.md` and ADR 0069 say what
+   the feature buys and claim no lint error. The lock does not change (§3.3
+   holds). Its cost, by §3.3's measures: the lexer's bench +3.56% (the
+   median of seven interleaved medians, 366.19 to 379.22 µs; +3.28% a byte,
+   the input 81 bytes longer), `nova parse --dump-tokens` over std's 26
+   sources +6.8% with identical dumps, and `selfhost.rs` +0.9% (four
+   interleaved runs each, medians 209.47 and 211.34 s): under R5's 10%, so
+   not the user's question.
+7. **The JSON round trip** (§3.7 target 2, :992-996, "the round trip gives
+   `t` back"; R12). `std/json` documents an object's member order as
+   unspecified, which a per-process hash seed and the insertion order make
+   it, so `stringify(parse(t))` gives `t`'s members in another order now
+   and then: the target failed in about 30% of runs, 13 inputs over both
+   seeds, each the same value reordered (the prototype's finding F-1, not
+   Nova's). The main session's ruling (m): the round trip compares values,
+   member order free, by a comparator in `fuzz.rs` that reads `t` and `u`,
+   both `stringify`'s output, into trees with numbers and strings kept as
+   their texts and an object's members compared as a sorted list; a
+   duplicate key in `stringify`'s output fails, and so does a `differs`
+   with the same text twice; no `serde_json`, for R12's reasons. 30 runs of
+   the target then passed, 8 of them reading some input back in another
+   order; the 13 inputs replayed 200 times each, 67 reordered, none
+   failing.
+8. **Four duplicates, not five** (§2.3, :365-369; §3.6, :909-910; §4, "five
+   duplicates warned"). `cargo-deny` 0.22.3 warns of `bitflags`,
+   `hashbrown`, `syn` and `windows-sys`: `getrandom` 0.3.4 is a
+   dev-dependency's, and `multiple-versions-include-dev` is off by default
+   (the main session's ruling (j)).
+9. **`serde_derive` is build-time only** (§2.3, :382, "All four are in
+   `nova`, the runtime and the playground"): `serde`, `serde_core` and
+   `pin-project-lite` are; `serde_derive`, a proc macro, is not (ruling
+   (w)). §2.3's counts are right: the dependency table's 231 rows give each
+   of them.
+10. **The fallback licence text** (§3.5, :823-826, "the Apache-2.0 text as
+    cranelift-codegen 0.105.4 ships it"): `cranelift-codegen`'s text
+    carries the LLVM exception. Each crate without a file takes the
+    commonest text its licence ships with in the set, named:
+    `codespan-reporting` gets `ahash`'s Apache-2.0 (ruling (i)). The three
+    crates are §2.3's.
+11. **§3.10's tag comments and how the commits were read** (§3.10, :1349,
+    `# v4.x.y`, and :1380-1393; §4 item 4; §6 item 8; K21's fourth step).
+    `gh api` was refused for every action's repository (HTTP 403, "GitHub
+    access to this repository is not enabled for this session"), and not
+    worked around; the commits were read by anonymous `git ls-remote` of
+    each public repository, the six of §2.5 the same commits CI resolved.
+    No release tag was read for the six old actions, so their comments name
+    the major tags read, `# v4` and `# v2`; `Swatinem/rust-cache`'s `v2` is
+    an annotated tag, pinned at the commit it names, `d1527c8f...`;
+    `actions/download-artifact`'s, which the research did not read (§2.5,
+    :465-466), is `d3f86a106a0bac45b974a628896c90dbdf5c8093`;
+    `dtolnay/rust-toolchain`'s comments read `# stable, read 2026-12-13`
+    and `# 1.78, read 2026-12-13`. For the two new actions (:1386-1387,
+    "the latest release of the current major"), `actions/cache` takes
+    v6.1.0 (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`), the newest release
+    of its newest major, and `actions/attest-build-provenance` v4.2.2
+    (`4d101475d8b20a2381f78447822ac1eab6504dd8`) (ruling (s)). 62 pins and
+    one local call, as §3.10 counts them: `actions/checkout` 20,
+    `setup-node` 5, `upload-artifact` 6, `download-artifact` 3,
+    `dtolnay/rust-toolchain` 13 and 1, `rust-cache` 11, `actions/cache` 2,
+    `attest-build-provenance` 1. The nine refs were read again the same way
+    on 2026-12-16, as the plan was written, each the same commit (the main
+    session's ruling (ad)).
+12. **`cargo-deny` and a local database** (§4 item 2, :1668-1669, "the
+    flags that point it at a local copy per the pinned version, unverified
+    here"; §6 item 6). 0.22.3 has no such flag: its advisories read the
+    database named by a `db-path` in the configuration, so the prototype
+    ran them with a copy of `deny.toml` holding one, outside the committed
+    file, which has none. The rest of §3.6's keys hold for 0.22.3 as
+    written (licences, bans and sources pass; the old `/` form and `OR`
+    expressions pass as §3.6 says; `wildcards = "deny"` with
+    `allow-wildcard-paths` raises nothing, so §3.6's fallback to `warn`,
+    :912, is not needed). 0.22.3 declares Rust 1.95.0, which CI's stable
+    builds (§3.8, :1254-1257).
+13. **The network steps** (§4, :1652-1657, "No other step of the prototype,
+    the plan or its tasks uses the network"). The main session's steps for
+    K25 to K28 on 2026-12-13 were outside §4's four steps too, each on the
+    user's word and logged: the four updates against crates.io, their
+    `cargo fetch --locked`, the new packages' index entries and Rust 1.78's
+    online check. One more use, unlogged, was found when the plan was
+    written: prototype part 1's Rust 1.78 check named the toolchain
+    `1.78.0`, and rustup installed that toolchain from the network on
+    2026-12-14 (its log: "syncing channel updates for 1.78.0", "downloading
+    3 components"), outside K21's four steps and unlogged at the time. It
+    fetched a toolchain, no crate, database or repository content. The main
+    session removed it again on 2026-12-16 and turned rustup's auto-install
+    off in its shells; the plan's env file exports `RUSTUP_AUTO_INSTALL=0`,
+    so that a command naming a toolchain that is not there fails instead of
+    downloading it, and its commands name the existing `1.78` alone (the
+    main session's ruling (ab); the plan's decision 75). ADR 0069 §14
+    states it.
+
+### Where the spec is silent, and what the prototype chose
+
+14. **The `unsafe` tables** (§3.2, :643-699; §3.3, :741): the crates' lints
+    are a table of their own under `<!-- inventory: crate lints -->`, its
+    columns crate, root, lint and why, 24 rows (ruling (c)); the tests
+    table has no `#[no_mangle]` or `allow(unsafe_code)` column, test code
+    having none (ruling (d)); the scanner reads a file under
+    `#![cfg(test)]` as test code and skips `()` and `[]` to an item's body
+    (ruling (f)); its counts equal §2.2's on every file (outside tests 22
+    files, 180 blocks, 99 `unsafe fn`s, 1 `unsafe impl`, 2 `unsafe fn`
+    types, 120 `#[no_mangle]`, 2 `extern` blocks, 3 `transmute`s; in tests
+    15 files and 494, 466 blocks and 28 functions), the research's script
+    and the Rust scanner agreeing. The inventory test takes 0.85 to 1.07 s
+    in a debug build, "well under a second" (:697-699) by a little more
+    (ruling (e)).
+15. **The citations test** (§3.1, :548-550): beyond a backticked
+    `path::name` and a path with a known extension, it reads line numbers
+    and ranges (`:N`, `:N-M`, each within its file), directories, and bare
+    names with a cited extension; it reads `SECURITY.md` too, which cites
+    the pages; a `fn name` must be defined outside comments and strings.
+    0.47 to 0.50 s.
+16. **The workflows' test** (§3.9, :1329-1345; R30, its eight rules): rule
+    7 stays in `install_scripts.rs`'s `pack_copies_what_release_yml_packs`,
+    the pack check not repeated (rulings (l), (s)); beyond the eight,
+    `dtolnay/rust-toolchain`'s `toolchain:` input equal to its branch, one
+    commit for each action and tag, local calls to workflows that exist,
+    the tag comment's form, the two checking jobs' commands exactly (the
+    inventory's `--check` among them), their cache key by the version, both
+    on Ubuntu, `publish`'s own `if`, and the three raised jobs' blocks
+    present; and, by the main session's ruling (q), `attest` downloading
+    exactly what `publish` downloads, to the same path, and attesting the
+    glob `publish` releases, read from `publish`'s `gh release create`.
+    What it cannot see: every use of an action moved together to another
+    well-formed commit, which GitHub's set-up checks (ruling (r)).
+17. **The fuzz targets' counts and seeds** (§3.7, :966-969, "the figures
+    below are the starting points"): front end 2 × 4,000 soups with 666
+    mutations of std's sources and the deep and hostile sets, 4,920 inputs
+    a seed; JSON 2 × 2,000; regex 2 × 1,000; request heads 2 × 2,000;
+    response heads 2 × 300; URLs 2 × 1,000, the programs at twice the
+    starting counts, the front end at its bound. The proptests' seeds
+    (:1222) are `0x0006_0006_5EED_0701` (the lexer's) and `_0702` (the
+    parser's); std's 26 sources (:973) are every `.nova` under `std/`,
+    `std/*/lib.nova` giving 21 (ruling (p)).
+18. **The front end's depth oracle** (§3.7 target 1, :981-983): the limit
+    is written out, 128 (ADR 0052), not read from `nova_parser::MAX_DEPTH`,
+    which a mutant raising it would move along (found by that mutant, in
+    the prototype).
+19. **Two mutants the targets cannot see** (§5, :1828-1831): the runtime's
+    `MAX_HEADER_COUNT` raised to 1,000 alone fails the response-head target
+    but not the request-head target, std's `parse_request_head` holding the
+    limit itself; `RESPONSE_MAX_HEAD_BYTES` raised alone fails neither,
+    std's `CLIENT_HEAD_BYTES` still capping the head; each is caught with
+    std's check raised too. Accepted as defence in depth, named in ADR 0069
+    (ruling (n)). And the JSON target's call site taking any difference,
+    which a correct std never shows (ruling (r)).
+20. **The canary on Linux** (§3.7, :1202-1205; §6 item 5): with the connect
+    rule taken out, the canary's one connect went to `0.0.0.0:<port>`,
+    accepted by the program's own `127.0.0.1` listener, the program
+    stopping before its first input; under `strace`, every connect of the
+    ten programs went to `127.0.0.1`, with no DNS. macOS and Windows are
+    the pull request's CI's.
+21. **`crossbeam-channel`'s `LICENSE-THIRD-PARTY`** (§3.5's `NOTICE` files
+    and R7): left out of the notices, its four texts covering
+    `examples/matching.rs`, `tests/golang.rs` and `tests/mpsc.rs`, none
+    compiled into Nova (ruling (h)); `dependencies.md` says so.
+22. **The user's words in ADR 0069** (§8, :1983-1985, "K1 to K24 quoted"):
+    K1 to K30, in Thai as given, byte for byte, as ADRs 0063 to 0068 quote
+    theirs (ruling (t)).
+23. **The pages' days** (§3.1, :541, "each opening with the commit and date
+    it describes"): a page cannot name its own commit, so each names
+    `main`'s `1b267032` and its own day, which the plan's `redate.sh`
+    writes at the plan's Task 7 as §8's notes take theirs (:2048-2049;
+    ruling (u)). The records name other repositories' commits where those
+    are the subject, the advisory database's `9af89d8d` and the actions'
+    pins (the spec's header, :13-16; ruling (v)).
+24. **`RUSTSEC-2026-0346`'s cell** (§3.1's advisories table): written from
+    `rustls` 0.23.45's source, its in-memory store's `Debug`
+    (`handy.rs:183-189`) and its default (`client_conn.rs:530-542`), and
+    from `ureq` 3.2.1's and Nova's sources, which write no store of their
+    own (ruling (x)).
+
+### The plan's cut, and its departures
+
+25. **The cut in blocks** (§7, :1936-1979): the plan's Tasks 1 to 8 are
+    §7's items 3 to 10, one commit a task, the review's fixes Task 9; Tasks
+    2, 3, 4 and 6 a tests block and a code block, Task 7 a tests block and
+    a docs block, Tasks 1, 5 and 8 one block each: thirteen blocks. Item
+    7's files are all tests (`fuzz.rs` and the two proptest files), so it
+    is one block, `t5-tests`, with no code block (the main session's ruling
+    (y)). Each ruling's forward commit in the prototype ((a), (m), (q), and
+    (u) with (x)) is folded into the task whose files it changes.
+26. **`THIRD-PARTY-NOTICES` is generated, not carried** (§3.5; §7 item 5):
+    the plan's Task 3 writes it with `bash .github/scripts/inventory.sh`
+    after its code block, offline, and the task's commit holds it: 2,595
+    lines, 129,728 bytes, 64 texts, sha256
+    `b0143910a018cea790211d33cdd21f99fe5a3415178da2cf84dc0b98225ca487`, the
+    prototype's byte for byte.
+27. **The lock's step at its commit, and K25 to K28's lines** (§3.12,
+    :1486-1496; §4 item 3, :1671-1674; §7 item 3; K21): as §3.12 says, the
+    main session runs its step again on the day the plan's Task 1 commit is
+    made, before the block: it reads the index entries of the eight
+    packages the block moves (`yanked`, `rust_version`, and the checksum
+    against the block's lock line: §3.12's four and K25 to K28's `rustls`,
+    `rustls-webpki`, `serde_json` and `pulldown-cmark`), runs §3.12's two
+    commands on this spec's lock, which must then be the prototype's first
+    lock commit's, §3.12's eight lines, and restores the lock; a target
+    yanked that day goes to the user. K25 to K28's updates are not run
+    again: the block carries their lines, each read against its index
+    entry, so the executor runs no `cargo update` and reaches no registry;
+    `--locked` refuses any other lock, and each task checks the sha256. The
+    yank flags and advisories of the pull request's day are also its
+    Advisories run's (`yanked = "deny"`), and a finding there goes to the
+    user (K13). The main session's ruling (ae).
+28. **The reds** (§5, :1703-1706: each test seen to fail before its code, a
+    mutant showing its red, or the plan saying that none does). Item 3 (the
+    lock) has no test: its red is `cargo-deny`'s advisories with Task 3's
+    `deny.toml`, run outside the tree, failing at this spec's commit (ten
+    vulnerabilities and four yanked versions) and passing after the block.
+    Item 4's tests fail on the missing page and the missing feature; the
+    scanner's six units and the lint reader's pass before the code, being
+    `security.rs`' own. The prototype's run with the scanner stubbed failed
+    four of the units and the lint reader's (§5's "red before the scanner"
+    holds there for those five) and passed two: the unit on comments and
+    literals, which asks for no marks, and the unit on test paths, whose
+    rules the stub left. A mutant shows each of the two red at the plan's
+    last commit, raw strings not blanked and `benches/` not read as test
+    code, the second the plan's own. Item 5's fail on the missing release
+    file and page, eight of `install_scripts`' ten and two of `security`'s
+    twelve; its licence reader's unit, a parser over fixed strings, passes
+    before the code, and a mutant the plan added shows its red (the old `/`
+    read as `AND`). Item 6's do not compile before the code
+    (`may_connect_to` and the `#[cfg(test)]` switch they call are the
+    code's), so each test's own red is the prototype's run against stubs
+    and its ten mutants. Item 7's pass at once, their subjects there (§5
+    item 2 says so), and the mutants are their red. Item 8's test fails on
+    the old workflows with 72 breaches of its rules, as the prototype saw
+    it, and none of item 8's tests passes before the code; item 9's
+    citations test fails on the missing threat model and `unsafe.md`'s five
+    bare names, and its span reader passes before the pages, being the test
+    file's own, its red the prototype's code mutants.
+29. **Two days the cut keeps** (§3.1, :541; §8, :2048-2049): `unsafe.md`'s
+    first form, in item 4, opens "as of 2026-12-14", and
+    `dependencies.md`'s, in item 5, the same, the prototype's days for
+    those tables; item 9 (the plan's Task 7) rewrites both openings with
+    the placeholder its `redate.sh` dates. The records' own days, and the
+    three pages', are the day of the commit that writes them; 21 places,
+    history kept.
+30. **No browser test on the plan's machine** (§4's Playground and Browser
+    jobs, :1631-1634): 6.6 changes nothing those tests read but
+    `nova-lexer`'s checked reads, whose effect on the playground the
+    prototype measured by its wasm's size (item 35); CI's Playground and
+    Browser jobs run them.
+
+### The main session's rulings
+
+31. **Rulings (a) to (x)** stand in the items above where each changes what
+    this spec says (items 5 to 24 and 29), and the plan's decisions 32 to
+    55 give each with its day; rulings (ab), (ac), (ad) and (ae), of
+    2026-12-16, stand in items 13, 29, 11 and 27, and the plan's decisions
+    59 to 62 give them, and ruling (af) keeps the plan's commit's subject
+    as §7's item 2 writes it; ruling (ag), on the replay, changes the
+    plan's own records check, which now takes the repository's own name,
+    `<owner>/nova`, out of a line as it takes a pull request's reference
+    (ADR 0069 gives `gh attestation verify` that name, as `SECURITY.md`
+    does), and nothing this spec says (the plan's decision 64); ruling
+    (ah), of 2026-12-17, keeps ADR 0069's times as the prototype's measured
+    runs, each a record and not a check, where items 35 and 36 give each
+    source's range, and changes nothing this spec says (the plan's decision
+    65); ruling (g), `unsafe.md`'s arguments by area in item 9, is §3.1 as
+    written. **Ruling (k):** `inventory.sh` is bash, `sed` and `awk`, and
+    only `mawk` ran it on the plan's machine; CI's Dependencies job on
+    Ubuntu is its first run under `gawk`, and a failure there is the
+    review's fixes'. **Ruling (o):** the sizes went to the user with the
+    prototype's figure (K29, item 4).
+32. **Ruling (z), the local suite's globs:** the plan runs `cargo test` as
+    CI's Test job counts it, in three runs, the third `--test '[!s]*'
+    --test 's[!e]*' --test 'se[!l]*'` (`'s[!e]*'` leaves `security` out:
+    ruling (b)); before `security.rs` exists the third glob matches no
+    target and cargo stops at once, so the base's and the lock's runs take
+    two.
+33. **Ruling (aa), a load flake of a 6.5b test:**
+    `tls::tests::tickets_without_end_leave_a_read_its_deadline` failed once
+    in the split's run of the whole library suite at item 6's code
+    ("tickets read: Some(0)"; it needs 100 tickets within a 50 ms read
+    deadline) and passed in eight runs alone and in the run again. 6.6
+    changes no code for it; the plan reruns a failure outside a block once,
+    then the test alone five times, and stops if it fails again; CI may
+    meet it too (§9's risks).
+
+### Figures against the spec's expectations
+
+34. **The counts** (§2.2, §2.3): every `unsafe` count of §2.2, file by file
+    and kind by kind, and every count of §2.3, in the 231-row table (125 in
+    `nova`, 27 of them in the runtime, 21 in the playground, 18 build-time,
+    74 dev, 11 other, 3 none; the eight licences), as the spec gives them:
+    item 8 is about what `cargo-deny` warns of, and item 9 about one
+    sentence, not a count.
+35. **The lexer, `selfhost.rs` and the playground** (§3.3, :721-735; §4,
+    :1617-1633; §6 item 1): item 6's figures; the playground's
+    `nova_playground.wasm` 2,371,027 to 2,370,100 bytes, 927 smaller (no
+    `wasm-opt`); `selfhost.rs` 73 passed throughout, the prototype's runs
+    191.53 to 220.10 s and the split's 214.07 to 261.60 s, sessions apart.
+36. **The fuzz binary** (§3.7, :966-969, "toward about 15 s"; §6 item 5):
+    about 10 to 16 s here: the prototype's thirteen measured and suite runs
+    12.51 to 15.01 s, part 3's three measured ones 13.75 to 15.01 s (front
+    end 11.17, JSON 1.66, regex 4.66, request 2.45, response 2.61 and URL
+    3.10 s alone), the plan's split's seven 11.15 to 16.18 s and its
+    replays' six 9.60 to 11.29 s; about 9% of the JSON inputs parsed, half
+    the patterns compiled, 20% of the request heads and 14% of the
+    responses accepted; of the URLs 71% refused, 15 to 16% names, 2.5 to
+    3.1% outside loopback, 8 to 8.6% to the listener and 2 to 2.7% dropped
+    by the generator, each name and outside address refused at once (14 ms
+    the slowest), none waiting out its 2 s.
+37. **The size** (§7, :1970-1979, "About 3,500 to 5,000 lines"; §3.15 item
+    1). Against this spec's commit, the prototype's last tree adds 11,284
+    lines and removes 121 in 66 files, 8,689 and 121 without
+    `THIRD-PARTY-NOTICES` (11,268 and 8,673 before the main session's last
+    two forward commits of records, 16 lines), 7,699 and 121 of them items
+    3 to 9's; by file, against §7's estimates: `security.rs` 2,496 lines
+    (700 to 1,000), `fuzz.rs` 2,385 (900 to 1,300), the runtime's variable
+    415 added and 5 removed (150 to 220: `resolve.rs` 317, its tests among
+    them, and `net.rs` 98 and 5), `inventory.sh` 459 (150 to 250),
+    `deny.toml` 58 (about 60), the workflows 244 and 61 (150 to 200; item
+    8's 237 and 59, and item 5's pack step in `release.yml` 7 and 2), the
+    three pages 1,380 (900 to 1,300: `threat-model.md` 619, `unsafe.md`
+    250, `dependencies.md` 511), ADR 0069 778 (600 to 900), and
+    `THIRD-PARTY-NOTICES`, apart, 2,595 lines and 129,728 bytes (§2.3's
+    estimate, :363, about 95 KB). The plan's thirteen blocks: `t1-deps` 27
+    added and 25 removed; `t2-tests` 1,051; `t2-code` 219 and 1; `t3-tests`
+    654 and 35; `t3-code` 872 and 2; `t4-tests` 318 and 4; `t4-code` 97 and
+    1; `t5-tests` 2,403; `t6-tests` 590 and 3; `t6-code` 237 and 59;
+    `t7-tests` 291 and 1; `t7-docs` 992 and 42; `t8-records` 990: 8,741
+    added and 173 removed as commits, 52 of each rewritten by a later
+    block, and 10,186 lines of patch. K29 kept one pull request at this
+    size.
+38. **The tests** (§5; §4's Test job): 28 new tests in the workspace, two
+    new test binaries: nine in item 4, four in item 5
+    (`install_scripts.rs`' `pack_copies_what_release_yml_packs` among
+    them), five in item 6 (§5's four and the child test, a test of its
+    own that does nothing unless the variable is set), seven in item 7
+    (six targets and the comparator's unit test), one in item 8 and two
+    in item 9. `cargo test --workspace` on the plan's machine from 2,979
+    passed to 3,007, 117 result lines to 119, the IPv6 test the one
+    failure; none is limited to a system, so CI's Test job counts 28 more
+    on each.
+39. **Times of the checks** (§3.2, :697-699; §3.8, :1257-1258, "minutes
+    (unverified here)"; §6 items 2, 4 and 6): `cargo-deny` 0.22.3 built in
+    1 min 41 s on four cores; `inventory.sh` 6.3 to 6.7 s, its `--check`
+    about 7 s; the `unsafe` inventory's test 0.85 to 1.07 s and the
+    citations test 0.47 to 0.50 s in a debug build; Rust 1.78's check
+    clean, 21.75 s online on the final lock, and offline 33.89 s by cargo
+    in the prototype (its 42 s of wall time held rustup's download of the
+    toolchain `1.78.0`, item 13) and 38.89 s in the plan's replay.
+
+### The plan's split, its reds and its replays
+
+40. **The split** (§7): a local branch from this spec's commit, one commit
+    a block, each block applying with plain `git apply` in order and
+    printing nothing; each task's tree the prototype's, Task 3's once its
+    notices are written; no added line holds a CR, a NUL, trailing
+    whitespace, a backslash-u escape, a local path, a prototype's commit,
+    an email, a model identifier or a CI run.
+41. **The suite at each commit of the split:** `2979 1 9` at item 3 (the
+    lock), `2988 1 9` at item 4, `2992 1 9` at item 5 and `2997 1 9` at
+    item 6, 117 and then 118 result lines; `3004 1 9` at item 7, `3005 1 9`
+    at item 8 and `3007 1 9` at items 9 and 10, 119 result lines; the IPv6
+    test the one failure; `selfhost.rs` 73 passed and 3 ignored at items 3,
+    4, 6, 7 and 10; item 10's commit, cut again after the main session's
+    last forward commit, changes ADR 0069's text alone, and `security.rs`'
+    15 tests passed on it; CI's `clang-18` command 3 passed at
+    items 4 and 6, S1 == S2 == S3 12,828,752 and 12,856,536 bytes with the
+    debug runtime, N's `.ll` 13,046,383 bytes; the release walk "164
+    passed, 11 excluded" at item 6; `inventory.sh --check` passing from
+    item 5 on.
+42. **The replays:** the plan, its patches inlined, followed step by step
+    on a local branch from this spec's commit, every step and commit on
+    2026-12-16: from the plan's commit to item 10, then the plan's checks
+    and mutants at the last commit, before its review. Each item's tree was
+    the split's but for the plan, this amendment and the dated lines, each
+    the day written; every red and green as item 28 gives them, and the
+    suite and `selfhost.rs` at each item as item 41 gives them, the IPv6
+    test the one failure; the lowest disk reading 16,399 MiB. What they
+    found was the plan's own text, eleven points: expected lines quoted
+    unlike their tools' output, its words on times and on insta, a step's
+    missing run, two points of its mutants' script, and its records check,
+    which the main session's ruling (ag) fixed (item 31); each is fixed in
+    the plan (its decision 66), and none changes what this spec says.
+43. **At the plan's last commit,** in its replay: `cargo test --workspace`
+    with `RUST_BACKTRACE=1` `3007 1 9`, 119 result lines; `selfhost.rs` 73
+    passed and 3 ignored in 185.37 s; `cargo fmt`, both Clippy commands,
+    the wasm32 Clippy and `nova fmt --check` clean; Rust 1.78's check clean
+    offline in 38.89 s; the manifests and the lock, against this spec's
+    commit, as item 2 gives them; CI's `clang-18` command 3 passed, S1 ==
+    S2 == S3 12,856,536 bytes with the debug runtime, N's `.ll` 13,046,383
+    bytes; the release walk "164 passed, 11 excluded";
+    `nova_playground.wasm` 2,370,100 bytes; `inventory.sh --check` passing;
+    `cargo-deny`'s licences, bans and sources ok with four duplicates
+    warned, and its advisories ok against the database of 2026-12-11; of
+    the 152 mutants 150 as expected, and the other two caught as well, by
+    the build and by the comparator's unit test, which the plan's script
+    then named otherwise (its decision 66), in 1,567 s in all; the fuzz
+    binary 10.66 s in the suite. The plan's two more (item 28), run once
+    each at that commit on 2026-12-17, were caught as expected: 154 in all.
