@@ -65,6 +65,42 @@
 //! deadline (`std/net`'s `connect`) an abandoned entry stays until the
 //! program exits, as that connect's socket always has.
 //!
+//! # `NOVA_TEST_LOOPBACK_ONLY`: lookups but `localhost`'s, and connects outside loopback, off for tests
+//!
+//! Nova's own tests set this variable on the programs they run, so that no
+//! lookup of theirs reaches DNS and no connect of theirs leaves the machine
+//! (spec `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`
+//! §3.7). It is on when set and not empty, as `tls.rs` reads
+//! `NOVA_TEST_TLS_ROOTS`; unset or empty, nothing here changes. One function
+//! reads it, [`loopback_only`], at each lookup's start and at each address a
+//! connect tries, and two rules follow from it:
+//!
+//! - **The lookup rule,** in [`Entry::poll_lookup`], before a lookup thread
+//!   starts or is counted against the cap: a host other than `localhost`
+//!   (the whole name, ASCII case aside) fails at once, `NotFound`, `cannot
+//!   look up <host>: NOVA_TEST_LOOPBACK_ONLY is set, so only localhost is
+//!   looked up`, with no thread, no `getaddrinfo` and no DNS. `localhost`
+//!   goes on to the system's lookup as before.
+//! - **The connect rule,** [`may_connect_to`], which `net.rs`'s
+//!   `open_connect` asks first, before its tests' seam and the socket, for
+//!   every address a connect tries, numeric or looked up: an address that
+//!   `IpAddr::is_loopback` refuses (anything but `127.0.0.0/8` and `::1`, so
+//!   `0.0.0.0`, `::` and `::ffff:127.0.0.1` too) fails, `PermissionDenied`,
+//!   `NOVA_TEST_LOOPBACK_ONLY is set, so only loopback addresses are
+//!   connected to`, with no socket, no system call and no packet. The words
+//!   name no address, as a system's connect error names none: `std/http`
+//!   puts `cannot connect to <host>:<port>: ` in front. `PermissionDenied`,
+//!   not `ConnectionRefused`, so the rule's refusal never reads as a real
+//!   one from a loopback port.
+//!
+//! In this crate's tests a seam stands in for the variable on the test's
+//! thread (`set_loopback_only_for_test`), as `tls.rs`'s does for its own,
+//! since the test threads would share the process's environment. **It is not
+//! promised**: like every `NOVA_` variable that serves Nova's own tests and
+//! tools (`docs/stability.md`), it may change or go without notice, and it is
+//! documented here, in ADR 0069 and in the threat model alone, not in the
+//! docs that serve programs.
+//!
 //! # Panic-freedom
 //!
 //! Everything here but the thread's own body runs inside a connect's poll
@@ -128,6 +164,46 @@ thread_local! {
     /// The resolver the next lookup threads call in place of `std`'s, for
     /// the tests.
     static RESOLVER_FOR_TEST: RefCell<Option<Resolver>> = const { RefCell::new(None) };
+    /// The tests' seam for `NOVA_TEST_LOOPBACK_ONLY`: `Some` stands in for
+    /// the variable on this thread, on or off; `None` reads the variable.
+    static LOOPBACK_ONLY_FOR_TEST: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// The variable both of the tests' rules read (the module doc's
+/// `NOVA_TEST_LOOPBACK_ONLY`).
+const LOOPBACK_ONLY_VAR: &str = "NOVA_TEST_LOOPBACK_ONLY";
+
+/// The lookup rule's words, after `cannot look up <host>: `.
+const LOOKUP_RULE: &str = "NOVA_TEST_LOOPBACK_ONLY is set, so only localhost is looked up";
+
+/// The connect rule's words, a constant, so the rule formats nothing.
+const CONNECT_RULE: &str =
+    "NOVA_TEST_LOOPBACK_ONLY is set, so only loopback addresses are connected to";
+
+/// Whether `NOVA_TEST_LOOPBACK_ONLY` is on: set and not empty, as `tls.rs`
+/// reads `NOVA_TEST_TLS_ROOTS`; in a test, the seam's when it is set. Read
+/// at each lookup's start and at each address a connect tries.
+fn loopback_only() -> bool {
+    #[cfg(test)]
+    if let Some(on) = LOOPBACK_ONLY_FOR_TEST.with(Cell::get) {
+        return on;
+    }
+    matches!(std::env::var_os(LOOPBACK_ONLY_VAR), Some(value) if !value.is_empty())
+}
+
+/// The connect rule: with `NOVA_TEST_LOOPBACK_ONLY` on, an address
+/// `IpAddr::is_loopback` refuses is `PermissionDenied` with the rule's words;
+/// any other, or any at all with the variable off, may be connected to.
+/// Asked by `net.rs`'s `open_connect` before its socket, for every address a
+/// connect tries.
+pub(crate) fn may_connect_to(addr: SocketAddr) -> io::Result<()> {
+    if loopback_only() && !addr.ip().is_loopback() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            CONNECT_RULE,
+        ));
+    }
+    Ok(())
 }
 
 /// A connect's address, as its string gives it.
@@ -245,6 +321,14 @@ impl Entry {
         let Some(lookup) = self.lookup.as_mut() else {
             return LookupStep::Found;
         };
+        // The lookup rule of `NOVA_TEST_LOOPBACK_ONLY` (the module doc), at
+        // the lookup's start: before a thread starts or is counted.
+        if lookup.slot.is_none()
+            && loopback_only()
+            && !lookup.host.eq_ignore_ascii_case("localhost")
+        {
+            return LookupStep::Failed(cannot_look_up(&lookup.host, LOOKUP_RULE));
+        }
         if lookup.slot.is_none() && alive() < MAX_LOOKUP_THREADS {
             match start(&lookup.host, lookup.port) {
                 Ok(slot) => lookup.slot = Some(slot),
@@ -443,6 +527,13 @@ pub(crate) fn set_resolver_for_test(resolver: Option<Resolver>) {
     });
 }
 
+/// Stand in for `NOVA_TEST_LOOPBACK_ONLY` on this thread, on or off, or with
+/// `None` go back to reading the variable.
+#[cfg(test)]
+pub(crate) fn set_loopback_only_for_test(on: Option<bool>) {
+    LOOPBACK_ONLY_FOR_TEST.with(|seam| seam.set(on));
+}
+
 /// How many lookup threads this thread has started.
 #[cfg(test)]
 pub(crate) fn started_for_test() -> usize {
@@ -528,6 +619,232 @@ mod tests {
                 Ok(_) => panic!("{addr} must be refused"),
             }
         }
+    }
+
+    /// `NOVA_TEST_LOOPBACK_ONLY`'s lookup rule's words, after `cannot look up
+    /// <host>: `, written out so a change to them fails here.
+    const LOOKUP_RULE_WORDS: &str =
+        "NOVA_TEST_LOOPBACK_ONLY is set, so only localhost is looked up";
+
+    /// `NOVA_TEST_LOOPBACK_ONLY`'s connect rule's words, written out.
+    const CONNECT_RULE_WORDS: &str =
+        "NOVA_TEST_LOOPBACK_ONLY is set, so only loopback addresses are connected to";
+
+    /// What a look at a lookup came to, for a failure's message.
+    fn described(step: &LookupStep) -> String {
+        match step {
+            LookupStep::Found => String::from("found"),
+            LookupStep::Failed(e) => format!("failed: {:?}: {e}", e.kind()),
+            LookupStep::Wait(_) => String::from("waiting for its thread's answer"),
+            LookupStep::TimedOut => String::from("timed out"),
+        }
+    }
+
+    /// Look at `entry`'s lookup until it is no longer waiting, at most 10 s.
+    fn looked_up_to_its_end(entry: &mut Entry) -> LookupStep {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match entry.poll_lookup(Instant::now()) {
+                LookupStep::Wait(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                step => return step,
+            }
+        }
+    }
+
+    /// Wait, at most 10 s, until no lookup thread this thread started is
+    /// alive.
+    fn no_lookup_thread_left() {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while alive() != 0 {
+            assert!(Instant::now() < deadline, "lookup threads still alive");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The tests' resolver for the variable's tests: every lookup that
+    /// reaches it is answered at once with `127.0.0.1`, so not even a broken
+    /// rule sends a name to the system.
+    fn answering_resolver() -> Resolver {
+        Arc::new(|_host: &str, port: u16| Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]))
+    }
+
+    /// The lookup rule, through the seam (spec 6.6 §3.7, §5 item 3): on,
+    /// every name but `localhost` (the whole name, ASCII case aside) fails at
+    /// its first poll, `NotFound`, with no thread started; `localhost` in any
+    /// case starts its thread; off, any name does.
+    #[test]
+    fn only_localhost_is_looked_up_under_the_test_variable() {
+        set_resolver_for_test(Some(answering_resolver()));
+        set_loopback_only_for_test(Some(true));
+        for host in [
+            "example.com",
+            "localhost.",
+            "localhost.example",
+            "xlocalhost",
+            "LOCALHOST.example",
+        ] {
+            let before = started_for_test();
+            let mut entry = Entry::named(host, 80, None);
+            let step = entry.poll_lookup(Instant::now());
+            let started = started_for_test() - before;
+            match step {
+                LookupStep::Failed(e) => {
+                    assert_eq!(e.kind(), io::ErrorKind::NotFound, "{host}");
+                    assert_eq!(
+                        e.to_string(),
+                        format!("cannot look up {host}: {LOOKUP_RULE_WORDS}")
+                    );
+                }
+                other => panic!(
+                    "{host}: on, a name but localhost fails at its first poll, but the \
+                     lookup is {} with {started} thread(s) started",
+                    described(&other)
+                ),
+            }
+            assert_eq!(started, 0, "{host}: no lookup thread");
+        }
+        for (host, on) in [
+            ("localhost", true),
+            ("LocalHost", true),
+            ("example.com", false),
+        ] {
+            set_loopback_only_for_test(Some(on));
+            let before = started_for_test();
+            let mut entry = Entry::named(host, 80, None);
+            let step = looked_up_to_its_end(&mut entry);
+            assert_eq!(
+                started_for_test() - before,
+                1,
+                "{host}, the variable {}: its thread starts",
+                if on { "on" } else { "off" }
+            );
+            assert!(
+                matches!(step, LookupStep::Found),
+                "{host}: {}",
+                described(&step)
+            );
+        }
+        set_loopback_only_for_test(None);
+        set_resolver_for_test(None);
+        no_lookup_thread_left();
+    }
+
+    /// The connect rule, through the seam, on `may_connect_to` alone, which
+    /// makes no socket (spec 6.6 §3.7, §5 item 3): on, an address
+    /// `IpAddr::is_loopback` refuses is `PermissionDenied` with the rule's
+    /// words, a loopback one allowed; off, every one allowed.
+    #[test]
+    fn only_loopback_addresses_may_be_connected_to_under_the_test_variable() {
+        let refused = [
+            "192.0.2.1:80",
+            "0.0.0.0:80",
+            "[2001:db8::1]:80",
+            "[::]:80",
+            "[::ffff:127.0.0.1]:80",
+        ];
+        let allowed = ["127.0.0.1:80", "127.1.2.3:80", "[::1]:80"];
+        let parsed = |addr: &str| addr.parse::<SocketAddr>().unwrap();
+        set_loopback_only_for_test(Some(true));
+        for addr in refused {
+            match may_connect_to(parsed(addr)) {
+                Err(e) => {
+                    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{addr}");
+                    assert_eq!(e.to_string(), CONNECT_RULE_WORDS, "{addr}");
+                }
+                Ok(()) => panic!("{addr}: on, an address outside loopback is refused"),
+            }
+        }
+        for addr in allowed {
+            assert!(
+                may_connect_to(parsed(addr)).is_ok(),
+                "{addr}: on, loopback is allowed"
+            );
+        }
+        set_loopback_only_for_test(Some(false));
+        for addr in refused.iter().chain(allowed.iter()) {
+            assert!(
+                may_connect_to(parsed(addr)).is_ok(),
+                "{addr}: off, every address is allowed"
+            );
+        }
+        set_loopback_only_for_test(None);
+    }
+
+    /// The variable itself, read from the environment by a child run of this
+    /// test binary, since the test threads share the process's environment
+    /// (spec 6.6 §3.7, §5 item 3; as `nova-driver`'s
+    /// `unpack_as_a_child_process`). The child's output is piped, so its own
+    /// `test result:` line stays out of this run's.
+    #[test]
+    fn the_test_variable_is_read_from_the_environment() {
+        let me = std::env::current_exe().unwrap();
+        let output = std::process::Command::new(me)
+            .args([
+                "--exact",
+                "resolve::tests::the_test_variable_as_a_child_process",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("NOVA_TEST_LOOPBACK_ONLY", "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "the child failed:\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stdout.contains("the child checked both rules") && stdout.contains("1 passed"),
+            "the child must run its checks:\n{stdout}\n{stderr}"
+        );
+    }
+
+    /// Does nothing unless `NOVA_TEST_LOOPBACK_ONLY` is set, which only the
+    /// test above sets, for its child. Set, with no seam: a lookup of
+    /// `example.com` fails at once with the lookup rule's error and no thread,
+    /// and `192.0.2.1:80` is refused by the connect rule. The lookup is
+    /// answered by the tests' resolver, so a read that is broken sends no name
+    /// to the system.
+    #[test]
+    fn the_test_variable_as_a_child_process() {
+        if std::env::var_os("NOVA_TEST_LOOPBACK_ONLY").is_none() {
+            return;
+        }
+        set_resolver_for_test(Some(Arc::new(|host: &str, _port: u16| {
+            Err(io::Error::other(format!(
+                "the tests' resolver was asked for {host}"
+            )))
+        })));
+        let before = started_for_test();
+        let mut entry = Entry::named("example.com", 80, None);
+        let step = looked_up_to_its_end(&mut entry);
+        let started = started_for_test() - before;
+        match step {
+            LookupStep::Failed(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::NotFound);
+                assert_eq!(
+                    e.to_string(),
+                    format!("cannot look up example.com: {LOOKUP_RULE_WORDS}")
+                );
+            }
+            other => panic!("example.com: the lookup is {}", described(&other)),
+        }
+        assert_eq!(started, 0, "no lookup thread for example.com");
+        match may_connect_to("192.0.2.1:80".parse().unwrap()) {
+            Err(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+                assert_eq!(e.to_string(), CONNECT_RULE_WORDS);
+            }
+            Ok(()) => panic!("192.0.2.1:80 must be refused with the variable set"),
+        }
+        set_resolver_for_test(None);
+        no_lookup_thread_left();
+        println!("the child checked both rules");
     }
 
     /// This module's panic-freedom claim, pinned the same mechanical way
