@@ -20,6 +20,9 @@
 //! each blocked on I/O most of the time. Nova has no HTTP client of its own --
 //! `std/http` shipped the server half only -- so this must be Rust regardless.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};

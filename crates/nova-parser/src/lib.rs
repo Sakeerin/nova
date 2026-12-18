@@ -21,6 +21,9 @@
 //! let (ast, _parse_errs) = parse(&tokens, file_id);
 //! ```
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod dump;
 mod error;
 mod grammar;

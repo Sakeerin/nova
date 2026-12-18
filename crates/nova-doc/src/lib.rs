@@ -2,6 +2,9 @@
 //! `docs/superpowers/specs/2026-10-11-phase-3-5a-the-documentation-site-design.md`;
 //! ADR 0034).
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod doctest;
 mod highlight;
 mod links;

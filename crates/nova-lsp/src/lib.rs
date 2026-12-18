@@ -6,6 +6,9 @@
 //! analyses run on the checker thread. Stdout carries only protocol
 //! messages; logs go through `tracing`, which `nova lsp` sends to stderr.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod analysis;
 mod checker;
 mod code_action;

@@ -23,6 +23,9 @@
 //! assert!(errors.is_empty());
 //! ```
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod dump;
 mod error;
 mod token;

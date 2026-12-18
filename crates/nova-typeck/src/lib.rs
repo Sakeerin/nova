@@ -13,6 +13,9 @@
 //! encountering them reports an `E0900` "not supported yet" diagnostic
 //! rather than panicking.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod check;
 pub mod dump;
 mod infer;

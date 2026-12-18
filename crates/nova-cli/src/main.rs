@@ -17,6 +17,9 @@
 //! and Phase 4.5 `nova dev` (spec
 //! `docs/superpowers/specs/2026-10-18-phase-4-5-router-and-nova-dev-design.md`).
 
+// One `unsafe` item, allowed where it stands (docs/security/unsafe.md).
+#![deny(unsafe_code)]
+
 mod bundle;
 mod cmd;
 mod dev;

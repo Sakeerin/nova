@@ -6,6 +6,9 @@
 //! `nova-diagnostics`. This is the crate behind `nova run`,
 //! `nova build`, and `nova check`.
 
+// No `unsafe` in this crate (docs/security/unsafe.md).
+#![forbid(unsafe_code)]
+
 mod analyze;
 mod link;
 mod program;
