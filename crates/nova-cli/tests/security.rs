@@ -1,15 +1,21 @@
-//! The `unsafe` inventory (spec
-//! `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md` §3.2,
-//! §3.3): every `unsafe` in the repository's Rust, found by a scanner blind
-//! to comments and literals, file by file and kind by kind, against
-//! `docs/security/unsafe.md`'s tables; every native source against its
-//! list; each crate root's `unsafe_code` lint against its table of
-//! crates; and `nova-lexer`'s `logos` feature. The files are read when the
-//! test runs, never by `include_str!`, so packaging sees nothing new;
-//! nothing here uses the network.
+//! The inventories (spec
+//! `docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`
+//! §3.2 to §3.5). The `unsafe` inventory: every `unsafe` in the
+//! repository's Rust, found by a scanner blind to comments and literals,
+//! file by file and kind by kind, against `docs/security/unsafe.md`'s
+//! tables; every native source against its list; each crate root's
+//! `unsafe_code` lint against its table of crates; and `nova-lexer`'s
+//! `logos` feature. The dependency inventory:
+//! `docs/security/dependencies.md`'s tables against `Cargo.lock`,
+//! `deny.toml`'s licences and the VS Code extension's lock, and
+//! `THIRD-PARTY-NOTICES` against the crates in `nova`. The files are read
+//! when the tests run, never by `include_str!`, so packaging sees nothing
+//! new; nothing here uses the network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+const UNSAFE_MD: &str = "docs/security/unsafe.md";
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -493,15 +499,16 @@ fn scan_repository(root: &Path) -> Result<(Counts, Counts), Vec<String>> {
     Ok((outside, tests))
 }
 
-/// The text of `page` between `marker` and the next `<!-- end -->`.
-fn section<'a>(page: &'a str, marker: &str) -> &'a str {
+/// The text of `page` (the file `path`) between `marker` and the next
+/// `<!-- end -->`.
+fn section<'a>(path: &str, page: &'a str, marker: &str) -> &'a str {
     let start = page
         .find(marker)
-        .unwrap_or_else(|| panic!("docs/security/unsafe.md has no `{marker}`"))
+        .unwrap_or_else(|| panic!("{path} has no `{marker}`"))
         + marker.len();
     let len = page[start..]
         .find("<!-- end -->")
-        .unwrap_or_else(|| panic!("docs/security/unsafe.md: no `<!-- end -->` after `{marker}`"));
+        .unwrap_or_else(|| panic!("{path}: no `<!-- end -->` after `{marker}`"));
     &page[start..start + len]
 }
 
@@ -515,18 +522,19 @@ fn cells(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// The rows of the table after `marker`, its header held to `columns`.
-fn table(page: &str, marker: &str, columns: &[&str]) -> Vec<Vec<String>> {
-    let mut rows = section(page, marker)
+/// The rows of the table after `marker` in `page` (the file `path`), its
+/// header held to `columns`.
+fn table(path: &str, page: &str, marker: &str, columns: &[&str]) -> Vec<Vec<String>> {
+    let mut rows = section(path, page, marker)
         .lines()
         .filter(|line| line.trim_start().starts_with('|'))
         .map(cells);
     let header = rows
         .next()
-        .unwrap_or_else(|| panic!("docs/security/unsafe.md: no table after `{marker}`"));
+        .unwrap_or_else(|| panic!("{path}: no table after `{marker}`"));
     assert_eq!(
         header, columns,
-        "docs/security/unsafe.md: the columns of the table after `{marker}`"
+        "{path}: the columns of the table after `{marker}`"
     );
     rows.filter(|row| {
         !row.iter()
@@ -535,7 +543,7 @@ fn table(page: &str, marker: &str, columns: &[&str]) -> Vec<Vec<String>> {
     .inspect(|row| {
         assert!(
             row.len() >= columns.len(),
-            "docs/security/unsafe.md: a row with too few cells after `{marker}`: {row:?}"
+            "{path}: a row with too few cells after `{marker}`: {row:?}"
         )
     })
     .collect()
@@ -731,7 +739,7 @@ fn root_lint(src: &str) -> String {
 #[test]
 fn every_unsafe_is_in_the_inventory() {
     let root = root();
-    let page = read(&root.join("docs/security/unsafe.md"));
+    let page = read(&root.join(UNSAFE_MD));
     let mut problems = Vec::new();
 
     let (outside, tests) = match scan_repository(&root) {
@@ -746,14 +754,24 @@ fn every_unsafe_is_in_the_inventory() {
     let mut columns = vec!["file"];
     columns.extend(KINDS);
     columns.push("for");
-    let rows = table(&page, "<!-- inventory: unsafe outside tests -->", &columns);
+    let rows = table(
+        UNSAFE_MD,
+        &page,
+        "<!-- inventory: unsafe outside tests -->",
+        &columns,
+    );
     let said = table_counts(&rows, &KINDS, "outside tests");
     compare("outside tests", &said, &outside, &mut problems);
 
     let test_kinds = ["unsafe", "extern {}", "transmute"];
     let mut columns = vec!["file"];
     columns.extend(test_kinds);
-    let rows = table(&page, "<!-- inventory: unsafe in tests -->", &columns);
+    let rows = table(
+        UNSAFE_MD,
+        &page,
+        "<!-- inventory: unsafe in tests -->",
+        &columns,
+    );
     let said = table_counts(&rows, &test_kinds, "in tests");
     let tests: Counts = tests
         .into_iter()
@@ -778,7 +796,7 @@ fn every_unsafe_is_in_the_inventory() {
         .collect();
     compare("in tests", &said, &tests, &mut problems);
 
-    let listed: BTreeSet<String> = section(&page, "<!-- inventory: native sources -->")
+    let listed: BTreeSet<String> = section(UNSAFE_MD, &page, "<!-- inventory: native sources -->")
         .lines()
         .filter_map(|line| line.trim().strip_prefix("- "))
         .map(|item| match item.split('`').nth(1) {
@@ -797,6 +815,7 @@ fn every_unsafe_is_in_the_inventory() {
     }
 
     let rows = table(
+        UNSAFE_MD,
         &page,
         "<!-- inventory: crate lints -->",
         &["crate", "root", "lint", "why"],
@@ -863,6 +882,555 @@ fn nova_lexer_takes_logos_with_forbid_unsafe() {
          code `nova-lexer` compiles from its grammar, so that the crate's \
          `#![forbid(unsafe_code)]` covers all of it; see docs/security/unsafe.md"
     );
+}
+
+// The dependency inventory (spec §3.4, §3.5):
+// `docs/security/dependencies.md`'s tables against `Cargo.lock`,
+// `deny.toml` and the VS Code extension's lock, and `THIRD-PARTY-NOTICES`
+// against the table. Where each package goes needs `cargo tree`, so every
+// package's manifest: that half is `.github/scripts/inventory.sh
+// --check`'s, in CI.
+
+const DEPENDENCIES_MD: &str = "docs/security/dependencies.md";
+const NOTICES: &str = "THIRD-PARTY-NOTICES";
+const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+const CRATE_COLUMNS: [&str; 6] = [
+    "crate",
+    "version",
+    "licence",
+    "where",
+    "runtime",
+    "playground",
+];
+/// Where a crates.io package goes, as the script sorts them: the first
+/// that reaches it.
+const WHERE: [&str; 5] = ["nova", "build", "other", "dev", "none"];
+const RUN_THE_SCRIPT: &str = "run .github/scripts/inventory.sh";
+
+/// A licence expression: SPDX's, with the old `/` read as `OR`, as
+/// cargo-deny reads it; `A WITH B` one licence.
+#[derive(Debug, PartialEq)]
+enum Licence {
+    Id(String),
+    And(Box<Licence>, Box<Licence>),
+    Or(Box<Licence>, Box<Licence>),
+}
+
+impl Licence {
+    fn read(expr: &str) -> Result<Licence, String> {
+        let spaced = expr
+            .replace('/', " OR ")
+            .replace('(', " ( ")
+            .replace(')', " ) ");
+        let words: Vec<&str> = spaced.split_whitespace().collect();
+        let mut at = 0;
+        let read = Licence::any(&words, &mut at).map_err(|e| format!("`{expr}`: {e}"))?;
+        match words.get(at) {
+            None => Ok(read),
+            Some(word) => Err(format!("`{expr}`: `{word}` after the whole expression")),
+        }
+    }
+
+    fn any(words: &[&str], at: &mut usize) -> Result<Licence, String> {
+        let mut read = Licence::all(words, at)?;
+        while words.get(*at) == Some(&"OR") {
+            *at += 1;
+            read = Licence::Or(Box::new(read), Box::new(Licence::all(words, at)?));
+        }
+        Ok(read)
+    }
+
+    fn all(words: &[&str], at: &mut usize) -> Result<Licence, String> {
+        let mut read = Licence::one(words, at)?;
+        while words.get(*at) == Some(&"AND") {
+            *at += 1;
+            read = Licence::And(Box::new(read), Box::new(Licence::one(words, at)?));
+        }
+        Ok(read)
+    }
+
+    fn one(words: &[&str], at: &mut usize) -> Result<Licence, String> {
+        match words.get(*at) {
+            Some(&"(") => {
+                *at += 1;
+                let read = Licence::any(words, at)?;
+                if words.get(*at) != Some(&")") {
+                    return Err("a `(` not closed".to_string());
+                }
+                *at += 1;
+                Ok(read)
+            }
+            Some(&id) if !matches!(id, "AND" | "OR" | "WITH" | ")") => {
+                *at += 1;
+                if words.get(*at) != Some(&"WITH") {
+                    return Ok(Licence::Id(id.to_string()));
+                }
+                let exception = words.get(*at + 1).ok_or("`WITH` and no exception")?;
+                *at += 2;
+                Ok(Licence::Id(format!("{id} WITH {exception}")))
+            }
+            Some(word) => Err(format!("`{word}` where a licence should be")),
+            None => Err("a licence missing at the end".to_string()),
+        }
+    }
+
+    fn allowed_by(&self, allowed: &BTreeSet<String>) -> bool {
+        match self {
+            Licence::Id(id) => allowed.contains(id),
+            Licence::And(a, b) => a.allowed_by(allowed) && b.allowed_by(allowed),
+            Licence::Or(a, b) => a.allowed_by(allowed) || b.allowed_by(allowed),
+        }
+    }
+}
+
+/// `deny.toml`'s `[licenses]`: the allow-list, and each exception's crate
+/// and the licences it allows that crate alone.
+fn deny_licences(root: &Path) -> (BTreeSet<String>, Vec<(String, BTreeSet<String>)>) {
+    let deny: toml_edit::DocumentMut = read(&root.join("deny.toml"))
+        .parse()
+        .unwrap_or_else(|e| panic!("deny.toml: {e}"));
+    let licenses = deny
+        .get("licenses")
+        .and_then(|item| item.as_table())
+        .expect("deny.toml has no [licenses]");
+    let strings = |value: Option<&toml_edit::Value>, what: &str| -> BTreeSet<String> {
+        value
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("deny.toml: {what} is no array"))
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .unwrap_or_else(|| panic!("deny.toml: {what} holds a value that is no string"))
+                    .to_string()
+            })
+            .collect()
+    };
+    let allow = strings(
+        licenses.get("allow").and_then(|item| item.as_value()),
+        "[licenses] allow",
+    );
+    let mut exceptions = Vec::new();
+    if let Some(item) = licenses.get("exceptions") {
+        let list = item
+            .as_array()
+            .expect("deny.toml: [licenses] exceptions is no array of inline tables");
+        for exception in list {
+            let exception = exception
+                .as_inline_table()
+                .expect("deny.toml: an exception is no inline table");
+            let krate = exception
+                .get("crate")
+                .and_then(|v| v.as_str())
+                .expect("deny.toml: an exception names no `crate`");
+            let krate = krate.split('@').next().unwrap_or(krate).to_string();
+            let allowed = strings(exception.get("allow"), "an exception's allow");
+            exceptions.push((krate, allowed));
+        }
+    }
+    (allow, exceptions)
+}
+
+/// The crates table's rows, by crate and version: licence, where, runtime,
+/// playground.
+fn inventory_rows(page: &str) -> BTreeMap<(String, String), [String; 4]> {
+    let mut rows = BTreeMap::new();
+    for row in table(
+        DEPENDENCIES_MD,
+        page,
+        "<!-- inventory: crates -->",
+        &CRATE_COLUMNS,
+    ) {
+        let again = rows.insert(
+            (row[0].clone(), row[1].clone()),
+            [
+                row[2].clone(),
+                row[3].clone(),
+                row[4].clone(),
+                row[5].clone(),
+            ],
+        );
+        assert!(
+            again.is_none(),
+            "{DEPENDENCIES_MD}: {} {} has two rows; {RUN_THE_SCRIPT}",
+            row[0],
+            row[1]
+        );
+    }
+    rows
+}
+
+/// A summary table's rows: its first cell, and its counts.
+fn summary(page: &str, marker: &str, columns: &[&str]) -> BTreeMap<String, Vec<usize>> {
+    let mut out = BTreeMap::new();
+    for row in table(DEPENDENCIES_MD, page, marker, columns) {
+        let counts = row[1..columns.len()]
+            .iter()
+            .filter(|cell| cell.chars().all(|c| c.is_ascii_digit()) && !cell.is_empty())
+            .map(|cell| cell.parse().expect("digits"))
+            .collect();
+        out.insert(row[0].clone(), counts);
+    }
+    out
+}
+
+/// A line for each row of a summary whose counts are not the table's.
+fn summary_differences(
+    what: &str,
+    said: &BTreeMap<String, Vec<usize>>,
+    counted: &BTreeMap<String, Vec<usize>>,
+    problems: &mut Vec<String>,
+) {
+    let keys: BTreeSet<&String> = said.keys().chain(counted.keys()).collect();
+    for key in keys {
+        let (says, counts) = (said.get(key), counted.get(key));
+        if says != counts {
+            let show =
+                |v: Option<&Vec<usize>>| v.map_or("nothing".to_string(), |v| format!("{v:?}"));
+            problems.push(format!(
+                "the summary by {what}: `{key}` says {}, the table counts {}",
+                show(says),
+                show(counts)
+            ));
+        }
+    }
+}
+
+#[test]
+fn the_dependency_inventory_matches_the_lock() {
+    let root = root();
+    let page = read(&root.join(DEPENDENCIES_MD));
+    let mut problems = Vec::new();
+
+    // 1. The table's packages are the lock's crates.io packages, each
+    //    once; the lock has no other source but the workspace's members.
+    let members: BTreeSet<String> = crate_roots(&root)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let lock: toml_edit::DocumentMut = read(&root.join("Cargo.lock"))
+        .parse()
+        .unwrap_or_else(|e| panic!("Cargo.lock: {e}"));
+    let mut locked = BTreeSet::new();
+    for package in lock["package"]
+        .as_array_of_tables()
+        .expect("Cargo.lock has [[package]]s")
+    {
+        let field = |key: &str| package.get(key).and_then(|v| v.as_str());
+        let (name, version) = (
+            field("name").expect("a package's name").to_string(),
+            field("version").expect("a package's version").to_string(),
+        );
+        match field("source") {
+            Some(CRATES_IO) => {
+                if !locked.insert((name.clone(), version.clone())) {
+                    problems.push(format!("Cargo.lock: {name} {version} twice"));
+                }
+            }
+            None if members.contains(&name) => {}
+            None => problems.push(format!(
+                "Cargo.lock: {name} {version} has no source and is no workspace member"
+            )),
+            Some(source) => problems.push(format!(
+                "Cargo.lock: {name} {version} is from {source}, not crates.io"
+            )),
+        }
+    }
+    let rows = inventory_rows(&page);
+    for (name, version) in locked.iter().filter(|key| !rows.contains_key(*key)) {
+        problems.push(format!("{name} {version}: in Cargo.lock, and no row"));
+    }
+    for (name, version) in rows.keys().filter(|key| !locked.contains(*key)) {
+        problems.push(format!("{name} {version}: a row, and not in Cargo.lock"));
+    }
+    for ((name, version), [_, place, runtime, playground]) in &rows {
+        if !WHERE.contains(&place.as_str()) {
+            problems.push(format!(
+                "{name} {version}: where `{place}`, not one of {WHERE:?}"
+            ));
+        }
+        for (column, cell) in [("runtime", runtime), ("playground", playground)] {
+            if cell != "yes" && cell != "no" {
+                problems.push(format!(
+                    "{name} {version}: {column} `{cell}`, not yes or no"
+                ));
+            } else if cell == "yes" && place != "nova" {
+                problems.push(format!(
+                    "{name} {version}: in the {column} and not in `nova`, where both are"
+                ));
+            }
+        }
+    }
+
+    // 2. Each row's licence is allowed by deny.toml, or by its crate's
+    //    exception; each exception serves a row that needs it.
+    let (allow, exceptions) = deny_licences(&root);
+    for ((name, version), [licence, ..]) in &rows {
+        let mut allowed = allow.clone();
+        for (krate, extra) in &exceptions {
+            if krate == name {
+                allowed.extend(extra.iter().cloned());
+            }
+        }
+        match Licence::read(licence) {
+            Ok(read) if read.allowed_by(&allowed) => {}
+            Ok(_) => problems.push(format!(
+                "{name} {version}: its licence `{licence}` is not allowed by deny.toml's \
+                 allow-list or an exception for the crate"
+            )),
+            Err(e) => problems.push(format!("{name} {version}: its licence {e}")),
+        }
+    }
+    for (krate, extra) in &exceptions {
+        let mut with = allow.clone();
+        with.extend(extra.iter().cloned());
+        let serves = rows.iter().any(|((name, _), [licence, ..])| {
+            name == krate
+                && Licence::read(licence)
+                    .map(|read| !read.allowed_by(&allow) && read.allowed_by(&with))
+                    .unwrap_or(false)
+        });
+        if !serves {
+            problems.push(format!(
+                "deny.toml: the exception for {krate} ({extra:?}) serves no row of the table"
+            ));
+        }
+    }
+
+    // 3. The npm table is what the .vsix ships: package-lock.json's
+    //    packages but the root and those marked `dev`.
+    let npm: serde_json::Value =
+        serde_json::from_str(&read(&root.join("tools/vscode-nova/package-lock.json")))
+            .expect("tools/vscode-nova/package-lock.json parses");
+    let shipped: BTreeSet<(String, String, String)> = npm["packages"]
+        .as_object()
+        .expect("package-lock.json has `packages`")
+        .iter()
+        .filter(|(path, package)| !path.is_empty() && package["dev"] != serde_json::json!(true))
+        .map(|(path, package)| {
+            let name = path.rsplit("node_modules/").next().unwrap_or(path);
+            let text = |key: &str| package[key].as_str().unwrap_or("").to_string();
+            (name.to_string(), text("version"), text("license"))
+        })
+        .collect();
+    let listed: BTreeSet<(String, String, String)> = table(
+        DEPENDENCIES_MD,
+        &page,
+        "<!-- inventory: npm -->",
+        &["package", "version", "licence"],
+    )
+    .into_iter()
+    .map(|row| (row[0].clone(), row[1].clone(), row[2].clone()))
+    .collect();
+    for (name, version, licence) in shipped.difference(&listed) {
+        problems.push(format!(
+            "npm: {name} {version} ({licence}) ships in the .vsix, and has no row"
+        ));
+    }
+    for (name, version, licence) in listed.difference(&shipped) {
+        problems.push(format!(
+            "npm: {name} {version} ({licence}): a row, and not what the .vsix ships"
+        ));
+    }
+
+    // 4. The summaries count the table.
+    let mut counts: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut count = |key: &str| counts.entry(key.to_string()).or_insert_with(|| vec![0])[0] += 1;
+    for [_, place, runtime, playground] in rows.values() {
+        count(place);
+        count("all");
+        if runtime == "yes" {
+            count("runtime");
+        }
+        if playground == "yes" {
+            count("playground");
+        }
+    }
+    for key in WHERE.iter().chain(&["runtime", "playground"]) {
+        counts.entry(key.to_string()).or_insert_with(|| vec![0]);
+    }
+    let said = summary(
+        &page,
+        "<!-- inventory: where -->",
+        &["where", "crates", "what it is"],
+    );
+    summary_differences("where", &said, &counts, &mut problems);
+    let mut counts: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for [licence, place, ..] in rows.values() {
+        for key in [licence.as_str(), "all"] {
+            let entry = counts.entry(key.to_string()).or_insert_with(|| vec![0, 0]);
+            entry[0] += 1;
+            entry[1] += usize::from(place == "nova");
+        }
+    }
+    let said = summary(
+        &page,
+        "<!-- inventory: licences -->",
+        &["licence", "crates", "in nova"],
+    );
+    summary_differences("licence", &said, &counts, &mut problems);
+
+    assert!(
+        problems.is_empty(),
+        "{DEPENDENCIES_MD} differs from Cargo.lock, deny.toml or the extension's lock:\n{}\n\
+         {RUN_THE_SCRIPT} (a licence or a source deny.toml does not allow is the user's to allow)",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn every_crate_in_nova_is_in_the_notices() {
+    let root = root();
+    let rows = inventory_rows(&read(&root.join(DEPENDENCIES_MD)));
+    let want: BTreeMap<(String, String), (String, bool)> = rows
+        .into_iter()
+        .filter(|(_, [_, place, ..])| place == "nova")
+        .map(|(key, [licence, _, runtime, _])| (key, (licence, runtime == "yes")))
+        .collect();
+    let notices = read(&root.join(NOTICES));
+    let lines: Vec<&str> = notices.lines().collect();
+    let crates_at = lines
+        .iter()
+        .position(|line| line.starts_with("Crates ("))
+        .unwrap_or_else(|| panic!("{NOTICES} has no `Crates (` line; {RUN_THE_SCRIPT}"));
+    let texts_at = lines
+        .iter()
+        .position(|line| line.starts_with("Texts ("))
+        .unwrap_or_else(|| panic!("{NOTICES} has no `Texts (` line; {RUN_THE_SCRIPT}"));
+    let count = |line: &str, head: &str| -> usize {
+        line[head.len()..]
+            .trim_end_matches(')')
+            .parse()
+            .unwrap_or_else(|_| panic!("{NOTICES}: `{line}` gives no count"))
+    };
+    let rule = "=".repeat(80);
+    let texts: BTreeSet<usize> = (texts_at + 1..lines.len())
+        .filter(|&i| lines[i - 1] == rule)
+        .filter_map(|i| lines[i].strip_prefix("Text "))
+        .filter_map(|rest| rest.split(':').next()?.parse().ok())
+        .collect();
+
+    let mut problems = Vec::new();
+    let mut listed = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    for line in &lines[crates_at + 1..texts_at] {
+        let Some(entry) = line.strip_prefix("- ") else {
+            continue;
+        };
+        let Some((head, rest)) = entry.split_once(": ") else {
+            problems.push(format!("`{line}`: no `: `"));
+            continue;
+        };
+        let (head, runtime) = match head.strip_suffix(" (runtime)") {
+            Some(head) => (head, true),
+            None => (head, false),
+        };
+        let Some((name, version)) = head.split_once(' ') else {
+            problems.push(format!("`{line}`: no crate and version"));
+            continue;
+        };
+        let parts: Vec<&str> = rest.split("; ").collect();
+        if parts.len() < 3 {
+            problems.push(format!("`{line}`: no licence, repository and texts"));
+            continue;
+        }
+        for reference in parts[2].split(", ") {
+            match reference.strip_prefix("text ").map(str::parse::<usize>) {
+                Some(Ok(n)) if texts.contains(&n) => {
+                    used.insert(n);
+                }
+                Some(_) => {
+                    problems.push(format!("{name} {version}: no `{reference}` in {NOTICES}"))
+                }
+                None if root.join(reference).is_file() => {}
+                None => problems.push(format!(
+                    "{name} {version}: its text `{reference}` is no file of the repository"
+                )),
+            }
+        }
+        listed.insert(
+            (name.to_string(), version.to_string()),
+            (parts[0].to_string(), runtime),
+        );
+    }
+    if count(lines[crates_at], "Crates (") != listed.len() {
+        problems.push(format!(
+            "`{}`, and {} listed",
+            lines[crates_at],
+            listed.len()
+        ));
+    }
+    if count(lines[texts_at], "Texts (") != texts.len() {
+        problems.push(format!("`{}`, and {} headed", lines[texts_at], texts.len()));
+    }
+    for n in texts.difference(&used) {
+        problems.push(format!("text {n}: headed, and no crate points to it"));
+    }
+    for ((name, version), (licence, runtime)) in &want {
+        match listed.get(&(name.clone(), version.clone())) {
+            None => problems.push(format!("{name} {version}: in `nova`, and not in {NOTICES}")),
+            Some((said, marked)) => {
+                if said != licence {
+                    problems.push(format!(
+                        "{name} {version}: {NOTICES} says `{said}`, the table `{licence}`"
+                    ));
+                }
+                if marked != runtime {
+                    problems.push(format!(
+                        "{name} {version}: (runtime) {}, and the table's runtime {}",
+                        if *marked { "marked" } else { "not marked" },
+                        if *runtime { "yes" } else { "no" }
+                    ));
+                }
+            }
+        }
+    }
+    for (name, version) in listed.keys().filter(|key| !want.contains_key(*key)) {
+        problems.push(format!("{name} {version}: in {NOTICES}, and not in `nova`"));
+    }
+    assert!(
+        problems.is_empty(),
+        "{NOTICES} differs from {DEPENDENCIES_MD}'s crates in `nova`:\n{}\n{RUN_THE_SCRIPT}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn a_licence_is_read_as_spdx_with_the_old_slash() {
+    let allowed: BTreeSet<String> = ["MIT", "ISC", "Apache-2.0 WITH LLVM-exception"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let allows = |expr: &str| Licence::read(expr).unwrap().allowed_by(&allowed);
+    assert!(allows("MIT"));
+    assert!(allows("Apache-2.0/MIT"));
+    assert!(allows("Unlicense OR MIT"));
+    assert!(allows("Apache-2.0 WITH LLVM-exception"));
+    assert!(allows("(MIT OR Apache-2.0) AND ISC"));
+    assert!(!allows("Apache-2.0"));
+    assert!(!allows("Apache-2.0 AND ISC"));
+    assert!(!allows("MIT AND Unicode-3.0"));
+    assert!(!allows("GPL-3.0-only"));
+    assert_eq!(
+        Licence::read("A OR B AND C"),
+        Ok(Licence::Or(
+            Box::new(Licence::Id("A".into())),
+            Box::new(Licence::And(
+                Box::new(Licence::Id("B".into())),
+                Box::new(Licence::Id("C".into()))
+            ))
+        ))
+    );
+    for bad in [
+        "",
+        "MIT OR",
+        "(MIT",
+        "MIT)",
+        "MIT WITH",
+        "AND MIT",
+        "MIT Apache-2.0",
+    ] {
+        assert!(Licence::read(bad).is_err(), "`{bad}` read");
+    }
 }
 
 /// The kinds, lines and test flags `scan` finds in `src`.

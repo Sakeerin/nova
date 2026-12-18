@@ -1,0 +1,58 @@
+# cargo-deny's checks (ADR 0069; spec
+# docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md §3.6),
+# written for the version CI pins, 0.22.3: licences, bans and sources on
+# every pull request; advisories daily, on a change to Cargo.lock or this
+# file, and before each release, which they gate (K14).
+
+[graph]
+# Every target and every feature: the lock's every package, as
+# docs/security/dependencies.md lists them, whatever builds it.
+all-features = true
+
+[advisories]
+# The RustSec database, fetched by the job that checks (K14).
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Each advisory fails until the user decides on it (K13): an update, which
+# changes Cargo.lock, or an entry below with the user's reason.
+yanked = "deny"
+unmaintained = "all"
+ignore = [
+    { id = "RUSTSEC-2020-0168", reason = "mach 0.3.2 is unmaintained: a notice, with no vulnerability; it reaches the build on macOS alone, through cranelift-jit's region, and has no safe upgrade; the user ruled to ignore it in 6.6 (K28)" },
+]
+
+[licenses]
+# Six code licences, allowed to any crate, since each linked crate's text
+# reaches THIRD-PARTY-NOTICES whatever its licence (R8). An expression with
+# OR passes when one of its licences is allowed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+]
+confidence-threshold = 0.93
+# Each for one crate, so a new crate under either fails the check:
+# webpki-roots' CDLA-Permissive-2.0 is a data agreement, whose text ships
+# beside the data as LICENSE-CDLA-PERMISSIVE-2.0 (ADR 0068); unicode-ident's
+# Unicode-3.0 covers the Unicode tables it carries, and it is a dependency
+# of the proc macros, used at build time and never shipped.
+exceptions = [
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+]
+
+[bans]
+# Two versions of one crate warn, printed on every run, failing none (K16).
+multiple-versions = "warn"
+# No wildcard requirement, but the path-only dev-dependencies, which
+# `cargo package` strips (R8).
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io alone: another registry, or a git source, fails.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

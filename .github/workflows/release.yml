@@ -104,8 +104,13 @@ jobs:
           # LICENSE-CDLA-PERMISSIVE-2.0: nova, and every program it builds
           # that reaches the HTTP client, carry Mozilla's root certificates
           # from webpki-roots, whose agreement asks that its text go with
-          # the data (ADR 0068).
-          cp README.md LICENSE-MIT LICENSE-APACHE LICENSE-CDLA-PERMISSIVE-2.0 "dist/$name/"
+          # the data (ADR 0068). THIRD-PARTY-NOTICES: the licence texts of
+          # the crates linked into nova and its runtime, which
+          # .github/scripts/inventory.sh writes (spec
+          # docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md
+          # §3.5). crates/nova-cli/tests/install_scripts.rs's `pack` copies
+          # the same files.
+          cp README.md LICENSE-MIT LICENSE-APACHE LICENSE-CDLA-PERMISSIVE-2.0 THIRD-PARTY-NOTICES "dist/$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "target/${{ matrix.target }}/release/nova.exe" "dist/$name/"
             (cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null)
