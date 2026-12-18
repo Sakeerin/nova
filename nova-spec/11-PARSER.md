@@ -633,6 +633,12 @@ and the index are evaluated once
 3. **Roundtrip tests:** `parse(format(parse(s)))` produces same AST (after Phase 3 formatter exists)
 4. **Property tests:** generate random valid AST → format → reparse → assert equal
 5. **Fuzz target:** `fuzz/fuzz_targets/parse.rs` — never panic
+   **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+   0069):** the target is a test,
+   `the_lexer_and_the_parser_survive_their_fuzz_inputs` in
+   `crates/nova-cli/tests/fuzz.rs`, on fixed seeds: never a panic, and
+   P0002 once for a nesting past 128 levels and never within it. No
+   `fuzz/`, and no `cargo fuzz`.
 
 ---
 

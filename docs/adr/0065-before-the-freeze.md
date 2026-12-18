@@ -526,6 +526,10 @@ inside std.
 - **6.5 may deprecate rather than break** the handler type, when it
   decides its handler change.
 - **6.6's `unsafe` inventory** gains `jit.rs`'s `dlopen` and `dlsym`.
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** it does: `crates/nova-runtime/src/jit.rs`'s two
+  blocks are a row of `docs/security/unsafe.md`, whose arguments point to
+  §9 here.
 - **6.7a's error index** gains E0106 and E0107.
 - **std's bodies check alike in every program,** so the shared path
   serves all of them, and the guard ran about 11 s faster without the

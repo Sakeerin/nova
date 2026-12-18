@@ -262,6 +262,10 @@ together. This confirms ADR 0062 decision 11. **R6,** the MSRV job's
 cache step under cargo 1.78 (ADR 0063 §14), is 6.6's (S10): 6.2 changes
 no workflow.
 
+**Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+0069):** 6.6 fixed it (K15): the MSRV job runs without
+`Swatinem/rust-cache`.
+
 ### 8. The RFC process (S4, S5)
 
 `docs/rfcs/README.md` and `docs/rfcs/template.md`, the template not
@@ -645,6 +649,10 @@ the TLS handshake with no request sent, and that case was then removed.
   server, with its code, and a deprecated mark in the outline.
 - **6.6** updates `SECURITY.md`'s "Audits" as each part of the hardening
   lands, and fixes R6.
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** 6.6 lands as one pull request, so "Audits" was
+  rewritten once, with all of it: no external audit, the hardening and
+  its pages in `docs/security/`; and R6 is fixed (K15).
 - **6.7a's error index** keeps retired codes, marked retired, and puts
   `std/dom` on the site and in the snapshots; **6.7b's CLI reference**
   repeats the exit codes.

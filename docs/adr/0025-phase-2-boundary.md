@@ -252,6 +252,15 @@ queries pay off (`nova-spec/40-TOOLING.md`).
 §5.2 and `nova-spec/50-TESTING.md` §1.7 list more. There is no `fuzz/`
 directory. Phase 6, beside its security audit.
 
+**Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+0069):** Phase 6.6 builds them, and the table's row
+above with them, as tests in `cargo test` on fixed seeds, not in `fuzz/`:
+`crates/nova-cli/tests/fuzz.rs`'s six targets, the lexer and the parser
+in process, and JSON, regex and `std/http`'s parsers through generated
+Nova programs, in every CI run. There is no type-checker target, the
+differential's mutators feeding it in the Selfhost job, and no `cargo
+fuzz` or nightly toolchain (K3).
+
 #### chumsky: decided, the hand-written parser stays
 
 2.5 asks for "chumsky 0.10", and the master spec's Phase 0 position 6 says to

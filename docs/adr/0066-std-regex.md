@@ -603,6 +603,12 @@ person's name or email, no model identifier.
 
 - **6.6 fuzzes regex through Nova programs** (`docs/phase-6-plan.md:671-674`),
   the oracle's generator and its P1 rule its starting point.
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** it does, the oracle's soup and the research's
+  hostile atoms through one generated program,
+  `std_regex_survives_its_fuzz_inputs` in `crates/nova-cli/tests/fuzz.rs`;
+  P1 does not arise, since only `is_match` is compared. The lines this
+  cites in the plan now read `docs/phase-6-plan.md:754-758`.
 - **Compiling an imported std module only when imported,** in both
   compilers, goes to the backlog: the check cost is every program's
   until then (§10).

@@ -1177,12 +1177,24 @@ path, no person's name or email, no model identifier.
   in built programs), the test variable (loopback peers alone,
   unpromised; misusing it needs code already running on the machine) and
   the link (what a program carries, and what it no longer does).
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** it does (`docs/security/threat-model.md`),
+  with a second test-only variable beside `NOVA_TEST_TLS_ROOTS`,
+  `NOVA_TEST_LOOPBACK_ONLY`, for lookups and connects (K20, K24). `rustls`
+  moved to 0.23.47 and `rustls-webpki` to 0.103.17, off RustSec's
+  advisories (K25, K26), 0.23.47 the newest whose `ring` provider carries
+  no deprecation, as H16's reason asks.
 - **The roots go stale in built programs:** a program keeps the roots of
   the `nova` that built it (`docs/stability.md:177-178`), and 1.0.9 to
   1.0.12 alone removed nine. There is no system store, by H17; a program
   rebuilt with a later `nova` gets that `nova`'s roots.
 - **6.6's licence check meets CDLA-Permissive-2.0,** its text already in
   the release archive (H28).
+  **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+  0069):** it does: `deny.toml` allows it to `webpki-roots`
+  alone, as a one-crate exception with its reason, and
+  `THIRD-PARTY-NOTICES` names `LICENSE-CDLA-PERMISSIVE-2.0` rather than
+  repeating it.
 - **Every native program that does not use the client is smaller,**
   hello world by about 2 MB with the release runtime; one that does
   carries about 0.55 MB of `rustls`, `rustls-webpki` and

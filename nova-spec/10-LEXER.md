@@ -177,6 +177,12 @@ In `crates/nova-lexer/tests/`:
    - Roundtrip: `tokens.iter().map(|t| t.text()).collect::<String>() == original` (when no whitespace involved)
 
 3. **Fuzz target** in `fuzz/fuzz_targets/lex.rs`: feed random bytes, must not panic.
+   **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+   0069):** the target is a test,
+   `the_lexer_and_the_parser_survive_their_fuzz_inputs` in
+   `crates/nova-cli/tests/fuzz.rs`, on fixed seeds; the lexer takes
+   `&str`, so random bytes are made text first. No `fuzz/`, and no `cargo
+   fuzz`.
 
 4. **Snapshot of error messages** for each error case.
 

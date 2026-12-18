@@ -771,6 +771,40 @@ in the prototype on Linux on 2026-12-11 and 2026-12-12. This plan's
   `cargo-fuzz` too, or not; the fuzz targets' time in CI; attestations
   for the release's assets; actions pinned by commit.
 
+**Amended 2026-12-18 (6.6, branch `claude/loving-archimedes-frtf5q-66`,
+ADR 0069; spec
+`docs/superpowers/specs/2026-12-13-phase-6-6-hardening-design.md`):**
+6.6 is done, on the user's K1 to K30. What an auditor is handed is in
+`docs/security/`: a threat model of 19 surfaces, the plan's ten first,
+each defence with the test or file that holds it or marked unheld; the
+`unsafe` inventory, held to the code file by file and kind by kind, with
+`#![forbid(unsafe_code)]` in the 20 crates that have none, `nova-lexer`
+taking `logos`'s `forbid_unsafe`; and the dependency inventory, the
+lock's 231 crates.io packages with their licences and where each goes,
+held to `Cargo.lock` by a test and by its script's `--check` in CI, with
+`THIRD-PARTY-NOTICES` in every release archive. A test holds every file,
+line and function the pages cite. Fuzz targets run in `cargo test` on
+fixed seeds, in every CI run: the lexer and the parser in process, and
+JSON, regex, the request parser and the client's URL and response-head
+parsers through generated Nova programs, under a test-only runtime
+variable that keeps every lookup but `localhost`'s and every connect off
+loopback away, so no input reaches DNS or leaves the machine; about 15 s
+together here, debug. The dependency check is `cargo-deny` 0.22.3 (§3
+decision 12's tool, K1): licences, bans and sources on every pull
+request, and RustSec's advisories daily, on a change to the lock and
+before each release, which they gate; its first run found 11 advisories,
+ten closed by updates and `mach`'s, unmaintained, ignored with its
+reason. Every workflow's token reads but where a job writes, every
+action is pinned by its commit, and the release attests its files, their
+first run the next real release's. The four yanked packages moved off.
+Gate item 1's in-repository part (`:41-46`) is met; the external audit
+is not done, and none is booked. The code, tests and pages add 7,699
+lines and remove 121, `THIRD-PARTY-NOTICES` aside, against this plan's
+1,000 to 2,000 and the spec's 3,500 to 5,000 (K23 and K29, one pull
+request); ADR 0069 records the departures and the figures, each measured
+in the prototype on Linux on 2026-12-14. This plan's `path:line`s stay
+`4fe11d55`'s.
+
 ### 6.7 — Documentation 100%
 Two pull requests, in order (§3 decision 6).
 - **6.7a, the measurable parts:** `missing_docs` on every library crate,

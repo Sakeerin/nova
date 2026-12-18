@@ -198,6 +198,14 @@ on the page.
     alone, `ureq`'s with it. No rustup target or CI tool was added to the
     repository; the user's H33 allowed `wasm32-unknown-unknown` locally,
     to measure the playground in 6.5b's prototype.
+    **Amended 2026-12-18 (branch `claude/loving-archimedes-frtf5q-66`, ADR
+    0069):** for 6.6 the user's word came as K1, K2 and K3: the
+    dependency check's tool is `cargo-deny`, 0.22.3, installed by CI with
+    `cargo install --locked` and cached by its version; two new actions,
+    both GitHub's, `actions/cache` and `actions/attest-build-provenance`;
+    no `cargo-fuzz`, crate or nightly toolchain. No package was added; the
+    lock moved four packages off yanked versions (K4) and four more off
+    RustSec's advisories (K25 to K28).
 
 ### The spike's figures
 
