@@ -495,7 +495,7 @@ what the extension's `.vsix` ships.
 | balanced-match | 4.0.4 | MIT |
 | brace-expansion | 5.0.12 | MIT |
 | minimatch | 10.2.6 | BlueOak-1.0.0 |
-| semver | 7.8.5 | ISC |
+| semver | 7.8.6 | ISC |
 | vscode-jsonrpc | 9.0.3 | MIT |
 | vscode-languageclient | 10.1.2 | MIT |
 | vscode-languageserver-protocol | 3.18.4 | MIT |
