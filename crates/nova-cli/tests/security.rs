@@ -2537,12 +2537,60 @@ fn workflow_problems(root: &Path, workflows: &BTreeMap<String, String>) -> Vec<S
             }
         }
     }
+    // 9. The Clippy job documents the workspace with rustdoc's warnings
+    // denied, in a step after its two Clippy runs (6.7a's spec
+    // `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`,
+    // §3.6).
+    const RUSTDOC: &str = "cargo doc --locked --workspace --no-deps";
+    const DENIED: &str = "RUSTDOCFLAGS: -D warnings";
+    match job_of(&ci, "clippy") {
+        None => problems.push(String::from("ci.yml: rule 9: no job `clippy`")),
+        Some(at) => {
+            let runs = |what: &dyn Fn(&str) -> bool| -> Vec<usize> {
+                under(&ci, at)
+                    .into_iter()
+                    .filter(|&i| matches!(key_value(ci[i]), Some(("run", v)) if what(v)))
+                    .collect()
+            };
+            let clippy = runs(&|v| v.starts_with("cargo clippy "));
+            match runs(&|v| v == RUSTDOC)[..] {
+                [step] => {
+                    let env: Vec<&str> = child(&ci, Some(step), "env")
+                        .map(|e| under(&ci, e).into_iter().map(|j| ci[j].trim()).collect())
+                        .unwrap_or_default();
+                    if !env.contains(&DENIED) {
+                        problems.push(format!(
+                            "ci.yml:{}: rule 9: the Clippy job's `{RUSTDOC}` has the env \
+                             {env:?}, without `{DENIED}`",
+                            step + 1
+                        ));
+                    }
+                    if clippy.len() != 2 || clippy.iter().any(|&c| c > step) {
+                        problems.push(format!(
+                            "ci.yml:{}: rule 9: the Clippy job's `{RUSTDOC}` is not after \
+                             its two Clippy runs (at lines {})",
+                            step + 1,
+                            list(&clippy.iter().map(|c| c + 1).collect::<Vec<_>>())
+                        ));
+                    }
+                }
+                ref steps => problems.push(format!(
+                    "ci.yml:{}: rule 9: the job `clippy` runs `{RUSTDOC}` {} times, not \
+                     once, with `{DENIED}` in its step's `env:`",
+                    at + 1,
+                    steps.len()
+                )),
+            }
+        }
+    }
     problems
 }
 
 /// The workflows are read-only but where a job writes, every action is
 /// pinned by its commit, and the dependency check, the advisories and the
-/// attestations are wired as the spec has them (§3.8 to §3.12, R30).
+/// attestations are wired as the spec has them (§3.8 to §3.12, R30); and
+/// the Clippy job runs rustdoc with its warnings denied (6.7a's spec,
+/// §3.6).
 #[test]
 fn the_workflows_are_pinned_read_only_and_wired() {
     let root = root();
