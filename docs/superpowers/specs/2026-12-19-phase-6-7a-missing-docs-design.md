@@ -846,3 +846,218 @@ word, CI green on it and on `main`'s merged commit, and:
 The gate's other parts are 6.7b's (std's documentation tests with
 `std/dom`, the error index and the link) and 6.7c's (the references'
 doc tests); the book's is 6.8's.
+
+## Amendment (2026-12-20)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-19-phase-6-7a-missing-docs.md`, after the
+prototype's four parts of 2026-12-19; the user's two answers on its
+findings, the same day, on `BuildCmd`'s seven rustdoc warnings and on two
+slips no check caught; the main session's check of each part and its
+rulings, of 2026-12-19; the plan's split, of 2026-12-19; and the plan's
+rehearsal and replay, of 2026-12-19 and 2026-12-20. Where this
+section and the text above differ, this section holds; ADR 0070 records
+each point but item 17, which came after it and says what of it reaches
+the ADR. It names `main`'s commits only, and the plan's tasks where it
+names where a change lands. Line numbers are this spec's own, as approved.
+
+### The user's decisions after this spec
+
+1. **`BuildCmd`'s allow** (§3.6, :393-401; §3.8, :434-437; §10, :711-712,
+   "any change of code but the attributes and the test"). Of rustdoc's 71
+   warnings at `07027df9` (item 4), seven are `invalid_html_tags` on
+   `<name>`, `<profile>` and `<path>` in `BuildCmd`'s flag docs
+   (`crates/nova-cli/src/cmd/run.rs`), which clap makes `nova build
+   --help`'s text, held by
+   `crates/nova-cli/tests/snapshots/stability__help_build.snap`; fixing
+   them in the docs would change the help and its snapshot. The user, on
+   2026-12-19: "ใช้ allow เฉพาะ BuildCmd ไม่แก้ข้อความ help" ("an allow on
+   `BuildCmd` alone; the help text unchanged"). So
+   `#[allow(rustdoc::invalid_html_tags)]` on `BuildCmd` alone, with a
+   two-line comment: one line of code beyond the 22 attributes and the
+   test, which §3.8's diff rule and §10 now allow, and the one rustdoc lint
+   allowed in the workspace. It lands with rustdoc's fixes, in §7's item 12
+   (the plan's Task 10), whose subject stays §7's.
+2. **Two slips closed, U2 and U3** (§3.5, :339-347, rule 2; §5, :548-550,
+   "A slip no check shows ... named in ADR 0070 as uncaught"). The
+   prototype's mutants found two slips that passed the compiler and the
+   test: a doc emptied to `///`, which the lint takes as a doc (U2), and
+   `#[doc(hidden)]` on an undocumented `pub fn`, which the lint does not
+   read past (U3); none is in the tree. The user, on 2026-12-19:
+   "เพิ่ม rule ให้ test จับทั้งสอง (แนะนำ)" ("add a rule so the test catches
+   both"). Rule 2 now also refuses, outside test code, an empty doc (a run of `///` lines
+   on their own, each holding only whitespace, or `#[doc = ""]`; a blank
+   `///` line inside a longer doc is not one) and `#[doc(hidden)]`, inner or
+   outer, or among a `doc(...)` list's words. Its unit is new,
+   `rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs`, seen red
+   one slip at a time before the rule. What the rule still cannot see, none
+   in the tree: `#![doc = ""]`, a `/** */` or `/*! */` doc, and a doc a
+   macro writes; and a blank `///` run separated from a real doc by an
+   attribute line is flagged, a false alarm: the plan's review weighs
+   them (its Review Focus 2).
+
+### Where the spec is wrong, incomplete, or departed from
+
+3. **U1, the spec's own rule 2** (§3.5, :343-345, "or `cfg_attr` holding
+   one"). The first reader generalised 6.6's `allows_under_a_condition`,
+   which reads a `cfg_attr`'s `allow` alone, so
+   `#![cfg_attr(test, warn(missing_docs))]` at a root passed (U1): an
+   implementation gap, not a change of rule. The reader,
+   `levels_under_a_condition`, now reports a `cfg_attr` that sets the lint
+   at any level; the `unsafe` scan keeps reading `allow` alone. Fixed with
+   U2 and U3 (item 2), test first.
+4. **Today's rustdoc warnings, counted and fixed** (§2.3, :189-195; §3.6,
+   :393-401; §9 risk 2). On `07027df9`, `cargo doc --locked --workspace
+   --no-deps` under `RUSTDOCFLAGS=-D warnings` exits 101, stopping at the
+   first crate it reaches; without it, with `--keep-going`, 71 warnings on
+   69 doc lines: `private_intra_doc_links` 41, `broken_intra_doc_links` 22,
+   `invalid_html_tags` 8; by crate, `nova-runtime` 57, `nova-cli` (the
+   binary `nova`) 8, `nova-resolver` 2, and one each in
+   `nova-codegen-wasm`, `nova-driver`, `nova-index` and `nova-typeck`;
+   `nova-bench-http` none. Under R10's line of about 100, so no question
+   went to the user. 64 are fixed in a commit of their own, each a
+   doc-comment change, 61 lines of 14 files: a link to a private or
+   unresolved item keeps its backticks and loses its brackets, a
+   placeholder or an address (`[::1]`) goes in backticks, and `nova-cli`'s
+   link to `DumpResolutionCmd::from_args` names the function that exists,
+   `DumpCmd::from_args`; the other seven are item 1's. rustdoc 1.97.0's
+   warn-by-default lints, by `rustdoc -W help`, are exactly §3.6's seven,
+   none deny-by-default (§3.6's "from memory", confirmed); `cargo doc`
+   documents the binaries' private items (§3.6's R7 paragraph, confirmed by
+   `nova-cli`'s eight).
+5. **The runtime's `//!` and `///`** (§3.6, :393-397, which names the crate
+   doc's `` [`gc`] `` and `` [`gc::alloc`] `` alone). Of the runtime's 57,
+   22 are in the docs of its modules `io`, `jit`, `process`, `resolve`,
+   `signal` and `task`: each has an outer `///` doc above its `mod` in
+   `crates/nova-runtime/src/lib.rs` and a `//!` in its own file, and rustdoc
+   joins the two and resolves the `//!` text's links in `lib.rs`'s scope,
+   where its items are not, so they break, reported at the first lines of
+   the outer `///` docs above those `mod`s (`lib.rs:57`, `:63`, `:91`,
+   `:95`, `:99`, `:103`) though the text is in the module's file. Each such
+   link is fixed in the module's file, as item 4 says.
+6. **The diff rule reads modulo layout** (§3.8, :434-438, "adds or changes
+   only comment lines (`//`, `///`, `//!`) and the 22 attributes"; R11).
+   Thirteen struct-like variants written on one line had their fields laid
+   one per line, rustfmt's form with a trailing comma, so that each field
+   carries its doc (`nova-ast` 1, `nova-parser` 4, `nova-playground` 2,
+   `nova-resolver` 6), and rustfmt re-aligned the trailing comments of
+   `nova-ast`'s `BinOp` and `UnOp` (20 lines, whitespace alone). The main
+   session's ruling: the rule reads modulo layout, whitespace and those
+   fields' layout allowed, the token stream otherwise unchanged; with item
+   1's allow, the rule is: outside `security.rs`, the `.rs` diff adds or
+   changes comment lines, the 22 attributes and `BuildCmd`'s allow, and
+   layout. The plan's script holds it: each `.rs` file's two sides, comment
+   lines and those lines dropped, every whitespace character removed and
+   `,}` read as `}`, must be equal; `git diff -w` shows the layouts alone.
+7. **The test's size** (§3.5, :360, "about 80 to 120 lines"; §7, :626-627,
+   "the test 80 to 120; the workflow step and its rule 30 to 40").
+   `security.rs` gains 365 lines and loses 44 against `07027df9`: the
+   readers taking the lint's name and each root's kind, rule 1, rule 2 with
+   items 2 and 3's forms, its unit and the lint unit's cases, and rule 9
+   (49 of the lines); the step is 8 lines of `ci.yml`. The whole, the
+   records aside, adds 1,312 lines and removes 138 (the attributes 45, the
+   docs 830 and 33, rustdoc's fixes 61 and 61, `BuildCmd`'s allow 3, the
+   test 365 and 44, the step 8), within §7's 1,100 to 1,500; with the
+   records 1,726 and 140 in 65 files, within the plan's 1,000 to 2,000. The
+   docs, 830 lines of which 767 are `///` (§3.2's estimate, :273-275, 800 to
+   850), and the attributes 45 (:274's 44 and the runtime's blank line).
+8. **The suite: two new tests, 3,012** (§4, :483-485, "the workspace's test
+   count up by one"; §5 item 2). Rule 2's unit (item 2) is a test of its
+   own, so the workspace gains two, `every_library_denies_missing_docs` and
+   `rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs`: here
+   `3010 1 9 119` at the base and `3012 1 9 119` from the plan's Task 1 on
+   (the split ran it at its Tasks 1, 9 and 12, and the plan's replay at its
+   Tasks 1, 9 and 13, `3010 1 9 119` at its Task 0), no new result line; on CI,
+   `main`'s counts at `e5901d9c` plus two on each system, `3013`, `3010`
+   and `2984`. The doc tests stay 2 (§3.4, confirmed).
+9. **The lock** (§1, :64-66, "no ... lock line"). Not a change: the lock's
+   sha256 at the base and throughout is
+   `b21f30d13219b7313eed2c08d60796d84afaffa8b292b7d70fc5ccc1813043d7`,
+   6.6's as merged, and the plan checks it at every task.
+10. **The times** (§3.6, :402-404, "Time: unmeasured"; §9 risk 7). `cargo
+    doc --locked --workspace --no-deps`, Linux, four CPUs: cold, in an
+    empty target with the dependencies' check builds, 17.3 to 18.4 s,
+    median 17.7 s (on `07027df9`, without `-D`); after a `cargo check`,
+    under `-D warnings` at the end, 3.07 to 3.17 s, median 3.12 s; with
+    nothing to do, 0.16 s; in the plan's replay, under `-D warnings`, 5.37
+    s at the task that fixes the warnings, 1.32 s at the next, 0.18 s with
+    nothing to do. Rust 1.78's `cargo check --locked --workspace` offline
+    under `-D warnings`: 28.5 s cold in the prototype, 23.20 s at the split's
+    last commit and 34.48 s cold at the replay's. CI's three legs give the
+    step's time there.
+11. **The count, as errors** (§6 item 1, :563-566, "`cargo check --locked
+    --workspace --lib` must report exactly §2.2's 755, now as errors").
+    With the 22 attributes the check stops after `nova-diagnostics`' 36
+    errors, since every library but `nova-std` depends on it, and
+    `--keep-going` cannot pass a failed dependency; the 755 were counted
+    with `RUSTFLAGS=--cap-lints=warn` in a scratch target, equal to the
+    research's list by crate, kind, file and line once the roots' shift is
+    undone. `--all-targets` gives 1,510, each twice (the library and its
+    `cfg(test)` build), nothing else; the binaries under `-W missing_docs`
+    0 (§3.7, confirmed); wasm32's nine crates 672, Linux's for them (§3.3,
+    confirmed). The runtime's first `use` is at `:15`, a blank line at
+    `:14` (§2.1, :107).
+12. **Each crate's red, alone** (§5 item 4, :516-519, "the crate's `cargo
+    check` fails with its count"; §7's groups). In a group, a crate's
+    dependents cannot build while it fails: with the parser's attribute on,
+    the resolver and the type checker are blocked (16 reported, not 70);
+    with the diagnostics', the driver and the formatter (36, not 50); with
+    the package manager's, the index (29, not 56). So each crate's red is
+    run with its attribute alone, its count §2.2's: the resolver 45, the
+    type checker 9, the driver 8, the formatter 6, the index 27; the plan
+    runs every crate so.
+13. **`NOT_YET`'s form** (§3.5, :353-358; R5). A `const NOT_YET: [&str;
+    N]` in `security.rs`, the 14 names sorted, under a doc naming this spec;
+    a name on it whose root denies the lint fails ("take it off the list"),
+    and so does a name of no library; each docs commit takes its crates off
+    (rustfmt lays four names or fewer on one line); the last removes the
+    list and its loop. Its red, before the eight attributes, names exactly
+    the eight roots at 0 (`nova-bundler`, the three codegen crates,
+    `nova-doc`, `nova-lsp`, `nova-std`, `nova-test`), as §3.5 says.
+14. **Rule 9 cut into the step's task** (§3.6, :409-412; §7, :616-617).
+    The prototype wrote rule 9 with the step; the plan's split puts it in
+    Task 11's tests block, before the step, so that its red, "ci.yml:450:
+    rule 9: the job `clippy` runs `cargo doc --locked --workspace
+    --no-deps` 0 times", shows first, as §7's item 13 asks. The rule also
+    holds the step after both Clippy runs, beyond §3.6's words. The fix for
+    U1 to U3 (items 2 and 3), a forward commit in the prototype, is folded
+    into Task 1's tests block.
+15. **What the prototype could not run** (§6 item 8; §4). Windows and
+    macOS (the 22 `deny`s and the step there, this pull request's Clippy
+    legs); the MSRV job's wasm32 check of the playground (1.78 has no wasm32
+    target on this machine, §6 item 3); the workflow itself (rule 9 and
+    PyYAML's reading of the step alone, GitHub when the pull request
+    runs).
+16. **The mutants** (§5, :521-546). 26 in all, every one as expected
+    with rule 2 extended. §5's list, 18, ran red as named: the attribute
+    off two roots, turned into `warn` and written in a comment (rule 1,
+    four); rule 2's three; the compiler's two; `NOT_YET`'s three;
+    rustdoc's four; rule 9's two. Beside it: rule 9's third, the step
+    before the Clippy runs (W3, red: the rule holds the step after both
+    runs, item 14); items 2 and 3's three slips (U1 to U3), red, and two of
+    them in a second form, a `cfg_attr` on `not(test)` in a module and
+    `#[doc = ""]`; `#[allow(warnings)]` on an undocumented `pub fn`, caught
+    by the compiler (it does not lower the root's explicit `deny`); and
+    Task 1's tree under `NOT_YET`'s 14, the 14 without their attribute
+    (N0), green by design, the list's form shown to pass. 18 + 1 + 3 + 2 +
+    1 + 1 = 26: 25 caught and N0 green. The plan runs them again at its
+    last commit, and its replay did: all 26 as expected, the tree clean
+    after each.
+17. **A gap on Windows or macOS, and the step's times** (§3.3, :288-291,
+    and §4, :489-492, what the windows and macos legs report "is fixed in
+    the review's fixes", with the count; §4, :488-489, the step's time
+    "read from each leg's log and recorded in ADR 0070"; §8, :642-643, the
+    ADR's figures with "this pull request's Clippy legs on three systems").
+    Those legs first run on this pull request's CI, after the review's
+    fixes are committed and pushed (no draft pull request, R12), and ADR
+    0070's §12 repeats the spec's words. So a gap they report is fixed in a
+    forward commit after the review's fixes, on the user's word, in doc
+    lines alone (L8), and that commit brings ADR 0070 up to date by the
+    records' rule: its §12, the count, by system, and where the fix is;
+    and its Status, which otherwise says its figures name no CI run of this
+    pull request. If they report nothing, no commit, and §12's sentence
+    stays as written: with nothing reported, its condition never comes
+    true. The step's times on the three systems go to the plan's ledger
+    and, with the gate, to the user, not into ADR 0070, whose figures are
+    local and name no CI run of this pull request; a later record may cite
+    them. The plan's decision 39.
