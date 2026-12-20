@@ -25,6 +25,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 mod dump;
 mod error;
@@ -72,6 +74,7 @@ pub fn lex_with_comments(source: &str, file: FileId) -> (Tokens, Vec<Comment>, V
 /// A comment the lexer skipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comment {
+    /// Whether it is a line or a block comment.
     pub kind: CommentKind,
     /// From `//` to the end of its line, without the line break or a `\r`
     /// before it; or from `/*` through `*/`.
@@ -114,6 +117,7 @@ pub struct Lexer<'src> {
 }
 
 impl<'src> Lexer<'src> {
+    /// A lexer at the start of `source`, the text of the file `file`.
     pub fn new(source: &'src str, file: FileId) -> Self {
         Self {
             source,
@@ -125,6 +129,8 @@ impl<'src> Lexer<'src> {
         }
     }
 
+    /// Lex the rest of the source: its tokens in order, `Token::Eof` last, and
+    /// every error met, none of which stops it.
     pub fn tokenize(&mut self) -> (Vec<Spanned<Token>>, Vec<LexError>) {
         let mut tokens = Vec::new();
         let mut errors = Vec::new();
