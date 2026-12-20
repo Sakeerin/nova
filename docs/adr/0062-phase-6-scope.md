@@ -160,6 +160,12 @@ on the page.
    library crates; an error-code index, each rendered diagnostic linking
    to its entry (the master spec's §5.3); a language reference, the CLI and
    `nova.toml` references, and a book.
+   **Amended 2026-12-20 (branch `claude/loving-archimedes-frtf5q-67a`, ADR
+   0070):** the plan's 6.7 is three pull requests, by the user's L1:
+   6.7a, `missing_docs` on the Rust library crates; 6.7b, the error index,
+   the link and `std/dom`; 6.7c, the references. The lint is denied at
+   each of the 22 libraries' roots, by L5, not through Clippy's `-D
+   warnings` alone, and rustdoc checks the docs in CI.
 7. **The audit's in-repository gate is hardening** (P7): a threat model,
    the `unsafe` and dependency inventories, fuzz targets, a dependency
    check in CI and `SECURITY.md`. The external audit is the user's,

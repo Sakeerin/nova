@@ -138,6 +138,9 @@ changes yet.
 - **Attestations** for every file a release publishes, from the next
   release on, and in `SECURITY.md` how to verify them with `gh
   attestation verify` (6.6, ADR 0069).
+- **Every public item of the Rust library crates is documented,** and the
+  build requires it: `missing_docs` is denied at each library's root, and
+  CI checks the docs with rustdoc, warnings denied (6.7a, ADR 0070).
 
 ### Changed
 

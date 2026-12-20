@@ -1049,6 +1049,16 @@ release archive; the workflows' token read-only but where a job writes,
 every action pinned by its commit, and the release's files attested. No
 external audit has been done.
 
+**Amended 2026-12-20 (branch `claude/loving-archimedes-frtf5q-67a`, ADR
+0070):** the plan's 6.7 is three pull requests
+(`docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`):
+6.7a, Rust's documentation; 6.7b, the error index, each diagnostic's
+link and `std/dom` in std's documentation; 6.7c, the references. 6.7a
+does the Rust part of the plan's documentation gate: every public item
+of the Rust library crates has a doc comment, `missing_docs` denied at
+each library's root and held by a test, and CI checks the docs with
+rustdoc, warnings denied.
+
 ---
 
 ## 4. Files in This Spec Bundle

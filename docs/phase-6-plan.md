@@ -831,6 +831,38 @@ Two pull requests, in order (§3 decision 6).
   so the dumps N is compared on stay as they are; `nova-cli` and the
   lint.
 
+**Amended 2026-12-20 (6.7a, branch `claude/loving-archimedes-frtf5q-67a`,
+ADR 0070; spec
+`docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`):**
+6.7 is three pull requests, in order, by the user's L1 of 2026-12-19,
+where this entry has two: **6.7a**, Rust's `missing_docs`, with rustdoc
+in CI; **6.7b**, the error index, the link in each rendered diagnostic
+and the language server's, and `std/dom` in std's documentation tests
+and on its site; **6.7c**, the references, this entry's 6.7b. Gate item
+3 (`:54-58`) splits with them: 6.7a holds "`missing_docs` denied on
+every library crate"; 6.7b std's documentation tests with `std/dom`, and
+every code's entry and link; 6.7c the references' doc tests; the book's
+stays 6.8's. The questions are answered: a page per code (L2); no `nova
+explain` in 1.0 (L3); the link added by the renderer from the code
+(L4); `nova-cli` untouched, a binary the lint reaches nothing in (L5).
+Decision 6's "denied through clippy's `-D warnings`" (`:333-334`) is, by
+L5, `#![deny(missing_docs)]` at each library's root, which a plain build
+and the MSRV job hold too, under CI's `-D warnings` as before.
+
+6.7a is done, on L5 to L8: the attribute at the root of all 22 library
+crates, the three unpublished ones included; the 755 gaps rustc reported
+filled, mostly one line per field and variant, with no visibility
+changed; `every_library_denies_missing_docs` holding that every library
+denies the lint and that nothing else in its sources names it, empties a
+doc or hides an item; and `cargo doc --locked --workspace --no-deps`
+under `RUSTDOCFLAGS=-D warnings` in the Clippy job on three systems, held
+by the workflows' test, its 71 warnings at `07027df9` fixed in comments
+but 7 in `nova build --help`'s text, allowed on `BuildCmd` alone. The
+code, tests and CI add 1,312 lines and remove 138, within this entry's
+1,000 to 2,000; ADR 0070 records the departures and the figures, each
+measured in the prototype on Linux on 2026-12-19. This plan's
+`path:line`s stay `4fe11d55`'s.
+
 ### 6.8 — The book, and the site on GitHub Pages
 - **Goal:** the tutorial site, hosting the docs and the playground.
 - **Deliverables:** `nova-doc` renders a book from
