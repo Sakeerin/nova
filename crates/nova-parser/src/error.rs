@@ -6,38 +6,62 @@ use thiserror::Error;
 /// A parse error with source location.
 #[derive(Debug, Clone, Error)]
 pub enum ParseError {
+    /// A token the grammar does not allow where it stands.
     #[error("expected {expected}, found {found}")]
     Expected {
+        /// What the grammar allows there.
         expected: String,
+        /// The description of the token found.
         found: String,
+        /// The span of the token found.
         span: Span,
     },
 
+    /// The file ended inside a string literal.
     #[error("unexpected end of file")]
-    UnexpectedEof { span: Span },
+    UnexpectedEof {
+        /// The span of the end of the file.
+        span: Span,
+    },
 
+    /// A comparison operator after a comparison, as in `a < b < c`.
     #[error("chained comparison operators are not allowed (use parentheses)")]
-    ChainedComparison { span: Span },
+    ChainedComparison {
+        /// The span of the second operator.
+        span: Span,
+    },
 
+    /// An error whose message is given in full.
     #[error("{message}")]
-    Custom { message: String, span: Span },
+    Custom {
+        /// The message.
+        message: String,
+        /// The span the error points at.
+        span: Span,
+    },
 
     /// More than [`MAX_DEPTH`](crate::MAX_DEPTH) levels of nesting, at the
     /// token where the limit was crossed: P0002 (spec
     /// `docs/superpowers/specs/2026-10-30-phase-5-1-the-lexer-the-parser-and-the-ast-design.md`
     /// §4.4). The parser stops there, so it is the file's last error.
     #[error("this is nested too deeply (more than {} levels)", crate::MAX_DEPTH)]
-    TooDeep { span: Span },
+    TooDeep {
+        /// The span of the token where the limit was crossed.
+        span: Span,
+    },
 
     /// `error`, with a note that says why it may have come about.
     #[error("{error}")]
     Noted {
+        /// The error the note goes with.
         error: Box<ParseError>,
+        /// Why the error may have come about.
         note: String,
     },
 }
 
 impl ParseError {
+    /// The span the error points at; a noted error's is its inner error's.
     pub fn span(&self) -> Span {
         match self {
             ParseError::Expected { span, .. } => *span,

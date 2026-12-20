@@ -15,6 +15,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 mod check;
 pub mod dump;
@@ -35,6 +37,7 @@ pub struct CheckResult {
     /// The typed module. Partially populated when errors were reported;
     /// only meaningful for codegen when `diagnostics` has no errors.
     pub module: nova_hir::Module,
+    /// The checker's diagnostics.
     pub diagnostics: Vec<nova_diagnostics::Diagnostic>,
     /// What the probe found: empty unless [`check_with`] was given one.
     pub probe: ProbeResult,
@@ -46,13 +49,16 @@ pub struct CheckResult {
 /// `docs/superpowers/specs/2026-10-08-phase-3-2-lsp-core-design.md` §4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProbePoint {
+    /// The file the offset is in.
     pub file: nova_diagnostics::FileId,
+    /// A byte offset in `file`.
     pub offset: u32,
 }
 
 /// What [`check_with`] does beyond checking.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CheckOptions<'a> {
+    /// Where the language server's probe looks; `None` for no probe.
     pub probe: Option<ProbePoint>,
     /// Record the language server's index (spec
     /// `docs/superpowers/specs/2026-10-10-phase-3-4a-navigation-design.md`
@@ -80,16 +86,21 @@ pub struct ProbeResult {
 /// A field or method completion can offer after `.`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
+    /// The field's or method's name.
     pub name: String,
+    /// Whether it is a field or a method.
     pub kind: MemberKind,
     /// Where it is declared: a field's type, or a method's name, from which
     /// the server reads the signature. `None` for a built-in method.
     pub decl: Option<nova_diagnostics::Span>,
 }
 
+/// Whether a member is a field or a method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberKind {
+    /// A field.
     Field,
+    /// A method.
     Method,
 }
 
