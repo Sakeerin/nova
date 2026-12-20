@@ -5,7 +5,8 @@
 //! file by file and kind by kind, against `docs/security/unsafe.md`'s
 //! tables; every native source against its list; each crate root's
 //! `unsafe_code` lint against its table of crates; and `nova-lexer`'s
-//! `logos` feature. The dependency inventory:
+//! `logos` feature. Every library's `missing_docs`, denied at its root
+//! alone, with no empty or hidden doc (6.7a's spec, §3.5). The dependency inventory:
 //! `docs/security/dependencies.md`'s tables against `Cargo.lock`,
 //! `deny.toml`'s licences and the VS Code extension's lock, and
 //! `THIRD-PARTY-NOTICES` against the crates in `nova`. The workflows
@@ -78,8 +79,15 @@ fn is_ident(c: char) -> bool {
 /// spaces, newlines kept: an `unsafe` in prose or in a literal is not
 /// counted, and every index keeps its line.
 fn blank(src: &str) -> Vec<char> {
+    lexed(src).0
+}
+
+/// [`blank`]'s text, and where each line comment (`//`, `///`, `//!`)
+/// starts in it.
+fn lexed(src: &str) -> (Vec<char>, Vec<usize>) {
     let s: Vec<char> = src.chars().collect();
     let mut out = s.clone();
+    let mut line_comments = Vec::new();
     let at = |i: usize, pat: &str| {
         pat.chars()
             .enumerate()
@@ -89,6 +97,7 @@ fn blank(src: &str) -> Vec<char> {
     while i < s.len() {
         let start = i;
         if at(i, "//") {
+            line_comments.push(i);
             while i < s.len() && s[i] != '\n' {
                 i += 1;
             }
@@ -123,7 +132,7 @@ fn blank(src: &str) -> Vec<char> {
             }
         }
     }
-    out
+    (out, line_comments)
 }
 
 /// Where a raw string that starts at `i` ends: `r"…"`, `br#"…"#`, `cr"…"`,
@@ -198,6 +207,11 @@ fn skip_ws(b: &[char], mut i: usize) -> usize {
         i += 1;
     }
     i
+}
+
+/// The index of the first character of the line that holds `i`.
+fn newline_before(s: &[char], i: usize) -> usize {
+    s[..i].iter().rposition(|&c| c == '\n').map_or(0, |n| n + 1)
 }
 
 /// The index after the tokens `toks`, matched from `i` with whitespace
@@ -323,9 +337,9 @@ fn unsafe_form(b: &[char], after: usize) -> Option<&'static str> {
 }
 
 /// The level (`allow`, `warn`, `deny` or `forbid`) an attribute at `i`
-/// sets for `unsafe_code`, if it names that lint, and whether the
-/// attribute is inner (`#![...]`).
-fn unsafe_code_level(b: &[char], i: usize) -> Option<(&'static str, bool)> {
+/// sets for `lint` (`unsafe_code`, `missing_docs`), if it names that lint,
+/// and whether the attribute is inner (`#![...]`).
+fn lint_level(b: &[char], i: usize, lint: &str) -> Option<(&'static str, bool)> {
     let (j, inner) = match tokens(b, i, &["#", "!", "["]) {
         Some(j) => (j, true),
         None => (tokens(b, i, &["#", "["])?, false),
@@ -336,29 +350,35 @@ fn unsafe_code_level(b: &[char], i: usize) -> Option<(&'static str, bool)> {
             let lints: String = b[open..close].iter().collect();
             return lints
                 .split(',')
-                .any(|lint| lint.trim() == "unsafe_code")
+                .any(|named| named.trim() == lint)
                 .then_some((level, inner));
         }
     }
     None
 }
 
-/// Whether an attribute at `i` is a `cfg_attr`, inner or outer, whose
-/// attributes allow `unsafe_code` under its condition.
-fn allows_under_a_condition(b: &[char], i: usize) -> bool {
+/// The levels (`allow`, `warn`, `deny`, `forbid`) an attribute at `i`
+/// sets for `lint` under a condition, in order, if it is a `cfg_attr`,
+/// inner or outer, whose attributes name that lint.
+fn levels_under_a_condition(b: &[char], i: usize, lint: &str) -> Vec<&'static str> {
     let Some(j) = tokens(b, i, &["#", "!", "["]).or_else(|| tokens(b, i, &["#", "["])) else {
-        return false;
+        return Vec::new();
     };
     let Some(open) = tokens(b, j, &["cfg_attr", "("]) else {
-        return false;
+        return Vec::new();
     };
-    (open..closing(b, open - 1)).any(|k| {
-        !is_ident(b[k - 1])
-            && tokens(b, k, &["allow", "("]).is_some_and(|at| {
+    let mut levels = Vec::new();
+    for k in (open..closing(b, open - 1)).filter(|&k| is_ident(b[k]) && !is_ident(b[k - 1])) {
+        for level in ["allow", "warn", "deny", "forbid"] {
+            if let Some(at) = tokens(b, k, &[level, "("]) {
                 let lints: String = b[at..closing(b, at - 1)].iter().collect();
-                lints.split(',').any(|lint| lint.trim() == "unsafe_code")
-            })
-    })
+                if lints.split(',').any(|named| named.trim() == lint) {
+                    levels.push(level);
+                }
+            }
+        }
+    }
+    levels
 }
 
 /// Whether the word that ends just before `i`, whitespace aside, is
@@ -395,8 +415,8 @@ fn scan(path: &str, src: &str) -> Result<Scan, String> {
             {
                 mark("#[no_mangle]", i);
             }
-            if matches!(unsafe_code_level(&b, i), Some(("allow", _)))
-                || allows_under_a_condition(&b, i)
+            if matches!(lint_level(&b, i, "unsafe_code"), Some(("allow", _)))
+                || levels_under_a_condition(&b, i, "unsafe_code").contains(&"allow")
             {
                 mark("allow(unsafe_code)", i);
             }
@@ -675,10 +695,17 @@ fn native_sources(root: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// Each workspace member's library and binary roots, with its name:
-/// `[lib]`'s `path` or `src/lib.rs`, each `[[bin]]`'s `path` or
-/// `src/main.rs`, and `src/bin/*.rs`.
-fn crate_roots(root: &Path) -> BTreeSet<(String, String)> {
+/// What a crate root builds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Library,
+    Binary,
+}
+
+/// Each workspace member's library and binary roots, with its name and
+/// kind: `[lib]`'s `path` or `src/lib.rs`, a library; each `[[bin]]`'s
+/// `path` or `src/main.rs`, and `src/bin/*.rs`, a binary.
+fn crate_roots(root: &Path) -> BTreeSet<(String, String, Kind)> {
     let workspace: toml_edit::DocumentMut = read(&root.join("Cargo.toml"))
         .parse()
         .expect("the root Cargo.toml parses");
@@ -710,28 +737,31 @@ fn crate_roots(root: &Path) -> BTreeSet<(String, String)> {
             .as_str()
             .expect("a package name")
             .to_string();
-        let mut add = |path: &str| roots.insert((name.clone(), format!("{dir}/{path}")));
+        let mut add =
+            |path: &str, kind| roots.insert((name.clone(), format!("{dir}/{path}"), kind));
         let exists = |path: &str| root.join(&dir).join(path).is_file();
         match manifest.get("lib").and_then(|lib| lib.get("path")) {
             Some(path) => {
-                add(path.as_str().expect("[lib] path"));
+                add(path.as_str().expect("[lib] path"), Kind::Library);
             }
             None if exists("src/lib.rs") => {
-                add("src/lib.rs");
+                add("src/lib.rs", Kind::Library);
             }
             None => {}
         }
         match manifest.get("bin").and_then(|bin| bin.as_array_of_tables()) {
             Some(bins) => {
                 for bin in bins {
-                    add(bin
-                        .get("path")
-                        .and_then(|p| p.as_str())
-                        .unwrap_or("src/main.rs"));
+                    add(
+                        bin.get("path")
+                            .and_then(|p| p.as_str())
+                            .unwrap_or("src/main.rs"),
+                        Kind::Binary,
+                    );
                 }
             }
             None if exists("src/main.rs") => {
-                add("src/main.rs");
+                add("src/main.rs", Kind::Binary);
             }
             None => {}
         }
@@ -740,7 +770,7 @@ fn crate_roots(root: &Path) -> BTreeSet<(String, String)> {
                 let file = entry.expect("src/bin").file_name();
                 let file = file.to_string_lossy();
                 if file.ends_with(".rs") {
-                    add(&format!("src/bin/{file}"));
+                    add(&format!("src/bin/{file}"), Kind::Binary);
                 }
             }
         }
@@ -748,13 +778,13 @@ fn crate_roots(root: &Path) -> BTreeSet<(String, String)> {
     roots
 }
 
-/// The level each inner attribute of `src` that names `unsafe_code` sets,
-/// in order, joined by `, `; or `none`.
-fn root_lint(src: &str) -> String {
+/// The level each inner attribute of `src` that names `lint` sets, in
+/// order, joined by `, `; or `none`.
+fn root_lint(src: &str, lint: &str) -> String {
     let b = blank(src);
     let levels: Vec<&str> = (0..b.len())
         .filter(|&i| b[i] == '#')
-        .filter_map(|i| unsafe_code_level(&b, i))
+        .filter_map(|i| lint_level(&b, i, lint))
         .filter(|&(_, inner)| inner)
         .map(|(level, _)| level)
         .collect();
@@ -859,9 +889,12 @@ fn every_unsafe_is_in_the_inventory() {
             row[1]
         );
     }
-    let roots = crate_roots(&root);
+    let roots: BTreeSet<(String, String)> = crate_roots(&root)
+        .into_iter()
+        .map(|(name, file, _)| (name, file))
+        .collect();
     for (name, file) in &roots {
-        let lint = root_lint(&read(&root.join(file)));
+        let lint = root_lint(&read(&root.join(file)), "unsafe_code");
         match said.get(&(name.clone(), file.clone())) {
             None => problems.push(format!(
                 "{name} ({file}): a root with no row in the crates' table, its lint {lint}"
@@ -884,6 +917,187 @@ fn every_unsafe_is_in_the_inventory() {
         problems.is_empty(),
         "the `unsafe` inventory differs from the code:\n{}\nupdate \
          docs/security/unsafe.md, with what the new `unsafe` is for",
+        problems.join("\n")
+    );
+}
+
+/// The libraries still to be documented: each denies `missing_docs` with
+/// its docs, and leaves this list in the same commit (spec
+/// `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`
+/// §3.5, §7).
+const NOT_YET: [&str; 14] = [
+    "nova-ast",
+    "nova-diagnostics",
+    "nova-driver",
+    "nova-fmt",
+    "nova-hir",
+    "nova-index",
+    "nova-lexer",
+    "nova-mir",
+    "nova-parser",
+    "nova-playground",
+    "nova-pm",
+    "nova-resolver",
+    "nova-runtime",
+    "nova-typeck",
+];
+
+/// What in the file `rel` (text `src`), outside its test code, names
+/// `missing_docs` or slips past it, each as `rel:line: what`: a level,
+/// inner or outer, or a `cfg_attr` that sets one; an empty doc, a run of
+/// `///` lines on their own that hold only whitespace, or `#[doc = ""]`;
+/// and `#[doc(hidden)]`, which the lint does not read past. The root's own
+/// inner attributes are rule 1's, and left out when `root` is set.
+fn missing_docs_attributes(rel: &str, src: &str, root: bool) -> Vec<String> {
+    let (b, line_comments) = lexed(src);
+    let s: Vec<char> = src.chars().collect();
+    let (spans, _, _) = test_code(&b);
+    let newlines: Vec<usize> = (0..b.len()).filter(|&i| b[i] == '\n').collect();
+    let line = |i: usize| newlines.partition_point(|&n| n < i) + 1;
+    let in_tests = |i: usize| spans.iter().any(|&(start, end)| start <= i && i < end);
+    let mut found = Vec::new();
+    // `///` lines on their own, outside test code, by line: whether each
+    // holds only whitespace. A run of them all blank is an empty doc.
+    let mut docs: Vec<(usize, bool)> = line_comments
+        .iter()
+        .filter(|&&i| s[i..].starts_with(&['/', '/', '/']) && s.get(i + 3) != Some(&'/'))
+        .filter(|&&i| (newline_before(&s, i)..i).all(|k| s[k].is_whitespace()) && !in_tests(i))
+        .map(|&i| {
+            let end = s[i..]
+                .iter()
+                .position(|&c| c == '\n')
+                .map_or(s.len(), |n| i + n);
+            (line(i), s[i + 3..end].iter().all(|c| c.is_whitespace()))
+        })
+        .collect();
+    docs.push((usize::MAX, false));
+    let mut run_start = 0;
+    for k in 1..docs.len() {
+        if docs[k].0 != docs[k - 1].0 + 1 {
+            if docs[run_start..k].iter().all(|&(_, empty)| empty) {
+                found.push(format!("{rel}:{}: an empty doc comment", docs[run_start].0));
+            }
+            run_start = k;
+        }
+    }
+    for i in (0..b.len()).filter(|&i| b[i] == '#') {
+        if in_tests(i) {
+            continue;
+        }
+        if let Some(j) = tokens(&b, i, &["#", "[", "doc", "="]) {
+            let at = skip_ws(&s, j);
+            if let Some(end) = string(&s, at) {
+                if s[at + 1..end - 1].iter().all(|c| c.is_whitespace()) {
+                    found.push(format!("{rel}:{}: #[doc = \"\"], an empty doc", line(i)));
+                }
+            }
+        }
+        let inner = tokens(&b, i, &["#", "!", "["]);
+        if let Some(open) = inner
+            .or_else(|| tokens(&b, i, &["#", "["]))
+            .and_then(|j| tokens(&b, j, &["doc", "("]))
+        {
+            let words: String = b[open..closing(&b, open - 1)].iter().collect();
+            if words.split(',').any(|word| word.trim() == "hidden") {
+                let bang = if inner.is_some() { "!" } else { "" };
+                found.push(format!(
+                    "{rel}:{}: #{bang}[doc(hidden)], which hides an item from missing_docs",
+                    line(i)
+                ));
+            }
+        }
+        match lint_level(&b, i, "missing_docs") {
+            Some((_, true)) if root => {}
+            Some((level, inner)) => {
+                let bang = if inner { "!" } else { "" };
+                found.push(format!("{rel}:{}: #{bang}[{level}(missing_docs)]", line(i)));
+            }
+            None => {
+                for level in levels_under_a_condition(&b, i, "missing_docs") {
+                    found.push(format!(
+                        "{rel}:{}: a cfg_attr sets missing_docs to {level}",
+                        line(i)
+                    ));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Every library denies `missing_docs` at its root, and nothing else in
+/// its sources names the lint (spec
+/// `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`
+/// §3.5). Rule 1: each library root's inner attributes naming the lint
+/// are exactly `deny`. Rule 2: no other attribute in the `.rs` files
+/// under the root's directory, test code aside as the `unsafe` scan finds
+/// it, names it: no `allow`, `warn` or `forbid` on an item or a module,
+/// and no `cfg_attr` that sets it, at any level. Nor is a doc there empty,
+/// or an item hidden by `#[doc(hidden)]`: the lint takes either as
+/// documented (ADR 0070). The binaries are not read.
+#[test]
+fn every_library_denies_missing_docs() {
+    let root = root();
+    let mut problems = Vec::new();
+    let libraries: Vec<(String, String)> = crate_roots(&root)
+        .into_iter()
+        .filter(|&(_, _, kind)| kind == Kind::Library)
+        .map(|(name, file, _)| (name, file))
+        .collect();
+    assert!(!libraries.is_empty(), "no library found in the workspace");
+    for name in NOT_YET {
+        if !libraries.iter().any(|(library, _)| library == name) {
+            problems.push(format!("{name}: on NOT_YET, and no such library"));
+        }
+    }
+    for (name, file) in &libraries {
+        let lint = root_lint(&read(&root.join(file)), "missing_docs");
+        if NOT_YET.contains(&name.as_str()) {
+            if lint != "none" {
+                problems.push(format!(
+                    "{name} ({file}): on NOT_YET, and its root has {lint}: take it off \
+                     the list"
+                ));
+            }
+        } else if lint != "deny" {
+            problems.push(format!(
+                "{name} ({file}): the root's missing_docs is {lint}; a library has \
+                 `#![deny(missing_docs)]`, and no other level"
+            ));
+        }
+
+        let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let mut all = Vec::new();
+        files(&root, dir, &mut all);
+        let sources: Vec<(String, String)> = all
+            .into_iter()
+            .filter(|rel| rel.ends_with(".rs") && !under_tests(rel))
+            .map(|rel| {
+                let src = read(&root.join(&rel));
+                (rel, src)
+            })
+            .collect();
+        let named: BTreeSet<String> = sources
+            .iter()
+            .flat_map(|(rel, src)| {
+                test_code(&blank(src))
+                    .1
+                    .into_iter()
+                    .flat_map(move |m| module_files(rel, &m))
+            })
+            .collect();
+        for (rel, src) in &sources {
+            if named.contains(rel) || test_code(&blank(src)).2 {
+                continue;
+            }
+            problems.extend(missing_docs_attributes(rel, src, rel == file));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "a library that does not deny missing_docs, an attribute that \
+         names it beside the root's, or an empty or hidden doc:\n{}\nevery \
+         public item of a library has a doc comment (ADR 0070)",
         problems.join("\n")
     );
 }
@@ -1134,7 +1348,7 @@ fn the_dependency_inventory_matches_the_lock() {
     //    once; the lock has no other source but the workspace's members.
     let members: BTreeSet<String> = crate_roots(&root)
         .into_iter()
-        .map(|(name, _)| name)
+        .map(|(name, _, _)| name)
         .collect();
     let lock: toml_edit::DocumentMut = read(&root.join("Cargo.lock"))
         .parse()
@@ -1694,18 +1908,110 @@ fn test_files_and_modules_are_found_by_their_paths() {
 
 #[test]
 fn a_root_lint_is_read_from_its_inner_attributes() {
+    let unsafe_code = |src| root_lint(src, "unsafe_code");
     assert_eq!(
-        root_lint("//! Docs.\n\n// Why.\n#![forbid(unsafe_code)]\n\nmod a;\n"),
+        unsafe_code("//! Docs.\n\n// Why.\n#![forbid(unsafe_code)]\n\nmod a;\n"),
         "forbid"
     );
     assert_eq!(
-        root_lint("#![deny(unsafe_code)]\n#[allow(unsafe_code)]\nfn f() {}\n"),
+        unsafe_code("#![deny(unsafe_code)]\n#[allow(unsafe_code)]\nfn f() {}\n"),
         "deny"
     );
-    assert_eq!(root_lint("// #![forbid(unsafe_code)]\nmod a;\n"), "none");
+    assert_eq!(unsafe_code("// #![forbid(unsafe_code)]\nmod a;\n"), "none");
     assert_eq!(
-        root_lint("#![forbid(missing_docs)]\n#![warn(unsafe_code)]\n"),
+        unsafe_code("#![forbid(missing_docs)]\n#![warn(unsafe_code)]\n"),
         "warn"
+    );
+    let missing_docs = |src| root_lint(src, "missing_docs");
+    let root = "//! Docs.\n\n// Why.\n#![forbid(unsafe_code)]\n#![deny(missing_docs)]\n\nmod a;\n";
+    assert_eq!(missing_docs(root), "deny");
+    assert_eq!(unsafe_code(root), "forbid");
+    assert_eq!(missing_docs("#![forbid(unsafe_code)]\nmod a;\n"), "none");
+    assert_eq!(
+        missing_docs("// #![deny(missing_docs)]\n#![forbid(unsafe_code)]\n"),
+        "none"
+    );
+    assert_eq!(
+        missing_docs("#![warn(missing_docs, unsafe_code)]\n#[allow(missing_docs)]\nfn f() {}\n"),
+        "warn"
+    );
+}
+
+/// Rule 2 reads, outside test code: an attribute naming `missing_docs`
+/// beside the root's, under a `cfg_attr` at any level (U1); an empty doc,
+/// a run of `///` lines that hold only whitespace, or `#[doc = ""]` (U2),
+/// and not a blank `///` line inside a longer doc; and `#[doc(hidden)]`,
+/// which hides an item from the lint (U3).
+#[test]
+fn rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs() {
+    let read = |src, root| missing_docs_attributes("x.rs", src, root);
+    let none: [&str; 0] = [];
+    assert_eq!(read("#![deny(missing_docs)]\n", true), none);
+    assert_eq!(
+        read(
+            "#![deny(missing_docs)]\n#[allow(missing_docs)]\nfn f() {}\n",
+            true
+        ),
+        ["x.rs:2: #[allow(missing_docs)]"]
+    );
+    assert_eq!(
+        read("#![warn(missing_docs)]\n", false),
+        ["x.rs:1: #![warn(missing_docs)]"]
+    );
+    assert_eq!(
+        read(
+            "#![deny(missing_docs)]\n#![cfg_attr(test, warn(missing_docs))]\n\
+             #[cfg_attr(not(test), deny(dead_code, missing_docs))]\n\
+             #[cfg_attr(test, allow(missing_docs))]\n#[cfg_attr(test, allow(dead_code))]\n",
+            true
+        ),
+        [
+            "x.rs:2: a cfg_attr sets missing_docs to warn",
+            "x.rs:3: a cfg_attr sets missing_docs to deny",
+            "x.rs:4: a cfg_attr sets missing_docs to allow",
+        ]
+    );
+    assert_eq!(
+        read(
+            "///\npub struct A {\n    ///   \n    ///\n    pub a: u8,\n}\n\
+             #[doc = \"\"]\npub fn f() {}\n#[doc = \" \"]\npub fn g() {}\n",
+            false
+        ),
+        [
+            "x.rs:1: an empty doc comment",
+            "x.rs:3: an empty doc comment",
+            "x.rs:7: #[doc = \"\"], an empty doc",
+            "x.rs:9: #[doc = \"\"], an empty doc",
+        ]
+    );
+    assert_eq!(
+        read(
+            "/// One.\n///\n/// Two.\npub fn f() {}\n/// Three.\n///\npub fn g() {}\n\
+             //// Not a doc.\n///// Nor this.\n#[doc = \"Four.\"]\npub fn h() {}\n\
+             const S: &str = \"\n///\n\";\n// ///\n",
+            false
+        ),
+        none
+    );
+    assert_eq!(
+        read(
+            "#[doc(hidden)]\npub fn f() {}\n#![doc(hidden)]\n#[doc(alias = \"g\", hidden)]\n\
+             pub fn g() {}\n#[doc(alias = \"hidden\")]\npub fn h() {}\n",
+            false
+        ),
+        [
+            "x.rs:1: #[doc(hidden)], which hides an item from missing_docs",
+            "x.rs:3: #![doc(hidden)], which hides an item from missing_docs",
+            "x.rs:4: #[doc(hidden)], which hides an item from missing_docs",
+        ]
+    );
+    assert_eq!(
+        read(
+            "#[cfg(test)]\nmod tests {\n    ///\n    #[doc(hidden)]\n    #[allow(missing_docs)]\n    \
+             pub fn t() {}\n}\n",
+            false
+        ),
+        none
     );
 }
 

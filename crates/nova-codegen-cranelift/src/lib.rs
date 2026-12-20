@@ -15,6 +15,8 @@
 
 // One `unsafe` item, allowed where it stands (docs/security/unsafe.md).
 #![deny(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 use anyhow::{anyhow, Context, Result};
 use cranelift::codegen::ir::{types, AbiParam, InstBuilder, MemFlags, Signature, Value};
