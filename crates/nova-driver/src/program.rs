@@ -50,7 +50,9 @@ pub enum RootKind {
 /// A file the loader starts from.
 #[derive(Debug, Clone)]
 pub struct Root {
+    /// The file's path.
     pub path: PathBuf,
+    /// Where the file is.
     pub kind: RootKind,
 }
 

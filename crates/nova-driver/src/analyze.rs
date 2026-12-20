@@ -63,7 +63,9 @@ pub struct Options {
 /// A place in one of the program's files.
 #[derive(Debug, Clone)]
 pub struct Probe {
+    /// The file's path.
     pub path: PathBuf,
+    /// A byte offset in the file.
     pub offset: u32,
 }
 
@@ -71,6 +73,7 @@ pub struct Probe {
 pub struct Analysis {
     /// Every file read, std included.
     pub db: FileDb,
+    /// The diagnostics found, without a registry package's warnings.
     pub diagnostics: Vec<Diagnostic>,
     /// The program's own modules, by the paths they were read from, in load
     /// order: `modules[i]` is `ModuleId(i)`.
@@ -83,6 +86,8 @@ pub struct Analysis {
     /// The root package's `nova.toml`, when the program has one
     /// ([`Program::manifest`]).
     pub manifest: Option<FileId>,
+    /// The resolver's namespaces; `None` when an error stopped the analysis
+    /// before resolution.
     pub definitions: Option<Definitions>,
     /// The merged AST the resolver built and the checker read: every
     /// module's items, std's last, which [`Definitions::module_of`] maps to
@@ -90,6 +95,7 @@ pub struct Analysis {
     pub file: Option<nova_ast::File>,
     /// The typed module, partial when errors were found.
     pub module: Option<nova_hir::Module>,
+    /// What the probe found: empty unless [`Options::probe`] was set.
     pub probe: ProbeResult,
     /// Every name the front end resolved, the resolver's imports merged
     /// in: `None` unless [`Options::index`].

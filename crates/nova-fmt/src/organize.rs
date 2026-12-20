@@ -30,13 +30,17 @@ pub struct ImportView<'a> {
 /// Which group an import goes in (spec §6.2): dependencies first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
+    /// An import of a module in another package, or of the package's own
+    /// library from `tests/`.
     Dependency,
+    /// An import of one of the project's own modules, or of a module not found.
     Module,
 }
 
 /// The caller's judgement of one import (spec §6.2, §6.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verdict {
+    /// The group it goes in.
     pub group: Group,
     /// A glob nothing in the file uses.
     pub unused_glob: bool,
@@ -47,8 +51,11 @@ pub struct Verdict {
 /// Replace bytes `start..end` of the text with `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextEdit {
+    /// The offset of the first byte replaced.
     pub start: u32,
+    /// The offset just past the last byte replaced.
     pub end: u32,
+    /// The text put in their place.
     pub text: String,
 }
 

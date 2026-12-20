@@ -40,6 +40,7 @@ impl SourceFile {
 }
 
 impl FileDb {
+    /// An empty database.
     pub fn new() -> Self {
         Self::default()
     }
@@ -54,10 +55,12 @@ impl FileDb {
         id
     }
 
+    /// The text of file `id`; `None` for an id this database did not make.
     pub fn get_source(&self, id: FileId) -> Option<&str> {
         self.files.get(id.0 as usize).map(|f| f.source.as_str())
     }
 
+    /// The name file `id` was added under; `None` for an id this database did not make.
     pub fn get_name(&self, id: FileId) -> Option<&str> {
         self.files.get(id.0 as usize).map(|f| f.name.as_str())
     }

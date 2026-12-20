@@ -6,6 +6,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 pub mod files;
 pub mod line_index;
@@ -21,12 +23,16 @@ pub use line_index::LineIndex;
 /// Uses `u32` offsets to keep `Spanned<T>` structs compact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
+    /// The offset of the span's first byte.
     pub start: u32,
+    /// The offset just past its last byte.
     pub end: u32,
+    /// The file it lies in.
     pub file: FileId,
 }
 
 impl Span {
+    /// The span from byte `start` up to byte `end`, not included, in `file`.
     pub fn new(start: u32, end: u32, file: FileId) -> Self {
         Self { start, end, file }
     }
@@ -53,6 +59,7 @@ impl Span {
         }
     }
 
+    /// The span's offsets as a range, to slice the file's text with.
     pub fn as_range(self) -> std::ops::Range<usize> {
         self.start as usize..self.end as usize
     }
@@ -61,15 +68,19 @@ impl Span {
 /// A value paired with the source span it came from.
 #[derive(Debug, Clone)]
 pub struct Spanned<T> {
+    /// The value.
     pub value: T,
+    /// The span it came from.
     pub span: Span,
 }
 
 impl<T> Spanned<T> {
+    /// Pair `value` with `span`.
     pub fn new(value: T, span: Span) -> Self {
         Self { value, span }
     }
 
+    /// Map the value with `f`, keeping its span.
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Spanned<U> {
         Spanned {
             value: f(self.value),
@@ -81,9 +92,13 @@ impl<T> Spanned<T> {
 /// Severity level of a diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
+    /// An error.
     Error,
+    /// A warning.
     Warning,
+    /// A note.
     Note,
+    /// A help message.
     Help,
 }
 
@@ -93,10 +108,15 @@ pub enum Severity {
 /// source span, and an optional suggestion.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
+    /// How severe it is.
     pub severity: Severity,
+    /// Its code, such as `E0042`.
     pub code: String,
+    /// Its title.
     pub message: String,
+    /// The source locations it labels, in the order added.
     pub labels: Vec<Label>,
+    /// Its notes, in the order added.
     pub notes: Vec<String>,
     /// Suggested changes, shown as `help:` lines and offered as quick
     /// fixes (spec 3.4b §3).
@@ -106,8 +126,11 @@ pub struct Diagnostic {
 /// A labelled source location within a diagnostic.
 #[derive(Debug, Clone)]
 pub struct Label {
+    /// The location it labels.
     pub span: Span,
+    /// The text shown at the location.
     pub message: String,
+    /// Whether it marks the diagnostic's own place (primary) or a related one.
     pub primary: bool,
 }
 /// A suggested change: a title, and the text edits that make it (spec
@@ -115,14 +138,18 @@ pub struct Label {
 /// §3.1). A span carries its file, so one fix may edit several files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fix {
+    /// What the fix does, as its `help:` line and quick fix name it.
     pub title: String,
+    /// The text edits that make it.
     pub edits: Vec<Edit>,
 }
 
 /// Replace `span`'s text with `text`. An empty span inserts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
+    /// The text replaced; an empty span inserts.
     pub span: Span,
+    /// The text put in its place.
     pub text: String,
 }
 
@@ -145,6 +172,7 @@ impl Edit {
 }
 
 impl Fix {
+    /// A fix titled `title` that makes `edits`.
     pub fn new(title: impl Into<String>, edits: Vec<Edit>) -> Fix {
         Fix {
             title: title.into(),
@@ -189,6 +217,7 @@ impl Fix {
 }
 
 impl Diagnostic {
+    /// An error with `code` and `message`, and no labels, notes or fixes yet.
     pub fn error(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Error,
@@ -200,6 +229,7 @@ impl Diagnostic {
         }
     }
 
+    /// A warning with `code` and `message`, and no labels, notes or fixes yet.
     pub fn warning(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Warning,
@@ -211,6 +241,7 @@ impl Diagnostic {
         }
     }
 
+    /// Add a label at `span`, primary or secondary as `primary` says.
     pub fn with_label(mut self, span: Span, message: impl Into<String>, primary: bool) -> Self {
         self.labels.push(Label {
             span,
@@ -220,19 +251,23 @@ impl Diagnostic {
         self
     }
 
+    /// Add a primary label at `span`.
     pub fn with_primary_label(self, span: Span, message: impl Into<String>) -> Self {
         self.with_label(span, message, true)
     }
 
+    /// Add a secondary label at `span`.
     pub fn with_secondary_label(self, span: Span, message: impl Into<String>) -> Self {
         self.with_label(span, message, false)
     }
 
+    /// Add a note.
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.notes.push(note.into());
         self
     }
 
+    /// Add a suggested fix.
     pub fn with_fix(mut self, fix: Fix) -> Self {
         self.fixes.push(fix);
         self
