@@ -921,12 +921,6 @@ fn every_unsafe_is_in_the_inventory() {
     );
 }
 
-/// The libraries still to be documented: each denies `missing_docs` with
-/// its docs, and leaves this list in the same commit (spec
-/// `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`
-/// §3.5, §7).
-const NOT_YET: [&str; 2] = ["nova-playground", "nova-runtime"];
-
 /// What in the file `rel` (text `src`), outside its test code, names
 /// `missing_docs` or slips past it, each as `rel:line: what`: a level,
 /// inner or outer, or a `cfg_attr` that sets one; an empty doc, a run of
@@ -1030,21 +1024,9 @@ fn every_library_denies_missing_docs() {
         .map(|(name, file, _)| (name, file))
         .collect();
     assert!(!libraries.is_empty(), "no library found in the workspace");
-    for name in NOT_YET {
-        if !libraries.iter().any(|(library, _)| library == name) {
-            problems.push(format!("{name}: on NOT_YET, and no such library"));
-        }
-    }
     for (name, file) in &libraries {
         let lint = root_lint(&read(&root.join(file)), "missing_docs");
-        if NOT_YET.contains(&name.as_str()) {
-            if lint != "none" {
-                problems.push(format!(
-                    "{name} ({file}): on NOT_YET, and its root has {lint}: take it off \
-                     the list"
-                ));
-            }
-        } else if lint != "deny" {
+        if lint != "deny" {
             problems.push(format!(
                 "{name} ({file}): the root's missing_docs is {lint}; a library has \
                  `#![deny(missing_docs)]`, and no other level"

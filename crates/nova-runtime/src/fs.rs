@@ -119,13 +119,21 @@ use std::cell::RefCell;
 /// measured" argument above, made for all three together, now supports
 /// `INTERRUPTED` alone.
 pub const OK: i64 = 0;
+/// `IoErrorKind::NotFound`, from `std::io::ErrorKind::NotFound`.
 pub const NOT_FOUND: i64 = 1;
+/// `IoErrorKind::PermissionDenied`, from `std::io::ErrorKind::PermissionDenied`.
 pub const PERMISSION_DENIED: i64 = 2;
+/// `IoErrorKind::AlreadyExists`, from `std::io::ErrorKind::AlreadyExists`.
 pub const ALREADY_EXISTS: i64 = 3;
+/// `IoErrorKind::InvalidData`, from `std::io::ErrorKind::InvalidData`.
 pub const INVALID_DATA: i64 = 4;
+/// `IoErrorKind::Interrupted`, from `std::io::ErrorKind::Interrupted`.
 pub const INTERRUPTED: i64 = 5;
+/// `IoErrorKind::TimedOut`, from `std::io::ErrorKind::TimedOut`.
 pub const TIMED_OUT: i64 = 6;
+/// `IoErrorKind::ConnectionRefused`, from `std::io::ErrorKind::ConnectionRefused`.
 pub const CONNECTION_REFUSED: i64 = 7;
+/// `IoErrorKind::Other`, from any other `std::io::ErrorKind`.
 pub const OTHER: i64 = 8;
 
 /// Which payload a `stash`/`take` pair is addressing.

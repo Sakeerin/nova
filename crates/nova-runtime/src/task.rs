@@ -114,7 +114,9 @@ pub const POLL_READY: i64 = 1;
 ///   or not it is live across a suspend point, so no local is ever live in a
 ///   register or on the stack across one.
 pub const STATE_SLOT_TAG: usize = 0;
+/// The output value's slot.
 pub const STATE_SLOT_OUTPUT: usize = 1;
+/// The first MIR temp's slot.
 pub const STATE_SLOT_TEMPS: usize = 2;
 
 /// The future value's own layout -- the `{ poll_code, state }` two-word fat
@@ -127,6 +129,7 @@ pub const STATE_SLOT_TEMPS: usize = 2;
 /// - [`FUTURE_SLOT_POLL`] (offset 0): the [`PollFn`]'s address.
 /// - [`FUTURE_SLOT_STATE`] (offset 8): the state object's address.
 pub const FUTURE_SLOT_POLL: usize = 0;
+/// The state object's address's slot.
 pub const FUTURE_SLOT_STATE: usize = 1;
 /// The whole future value's size in bytes, for the allocation that holds it.
 pub const FUTURE_SIZE: usize = 16;

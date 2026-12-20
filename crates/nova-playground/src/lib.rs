@@ -13,6 +13,8 @@
 //! output.
 
 #![deny(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 #[cfg(target_arch = "wasm32")]
 mod abi;
@@ -34,15 +36,27 @@ pub enum Outcome {
     /// `app.wasm`, `app.js`, whether it calls std's `extern "js"`
     /// functions (`std/dom`, `std/ui`), and its warnings, rendered.
     Compiled {
+        /// `app.wasm`'s bytes.
         wasm: Vec<u8>,
+        /// `app.js`, the module's JavaScript shim.
         js: String,
+        /// Whether it calls std's `extern "js"` functions (`std/dom`, `std/ui`).
         page: bool,
+        /// Its warnings, rendered as `nova` renders them.
         warnings: String,
     },
     /// The diagnostics as `nova` renders them (or a limit's), the errors.
-    Failed { text: String, errors: usize },
+    Failed {
+        /// The diagnostics as `nova` renders them, or a limit's error.
+        text: String,
+        /// How many errors there are.
+        errors: usize,
+    },
     /// The compiler's own error, a bug, in `nova`'s words.
-    Internal { text: String },
+    Internal {
+        /// The error, in `nova`'s words.
+        text: String,
+    },
 }
 
 /// What the playground compiles for: `nova build --target wasm`'s target.
