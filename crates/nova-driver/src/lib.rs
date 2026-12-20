@@ -8,6 +8,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 mod analyze;
 mod link;
@@ -66,6 +68,7 @@ pub fn check_file(path: &Path) -> Result<Outcome<()>> {
 /// What [`check_program_counted`] rendered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checked {
+    /// The errors shown.
     pub errors: usize,
     /// The warnings shown. A registry package's are not (spec 3.3b §5.4).
     pub warnings: usize,
