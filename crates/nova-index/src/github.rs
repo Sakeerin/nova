@@ -29,6 +29,7 @@ pub struct GitHub {
 /// What a file write did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Written {
+    /// The file was written.
     Done,
     /// The file changed since it was read.
     Conflict,
@@ -37,7 +38,9 @@ pub enum Written {
 /// A release: its id, and its assets as `(id, name)`.
 #[derive(Debug)]
 pub struct Release {
+    /// The release's id.
     pub id: u64,
+    /// Its assets, as `(id, name)`.
     pub assets: Vec<(u64, String)>,
 }
 
@@ -206,6 +209,7 @@ impl GitHub {
         }
     }
 
+    /// Delete the release asset `id`; an asset already gone is not an error.
     pub fn delete_asset(&self, id: u64) -> Result<(), String> {
         let (status, _) = self.delete(&self.url(&format!("/releases/assets/{id}")))?;
         match status {
@@ -214,6 +218,7 @@ impl GitHub {
         }
     }
 
+    /// Upload `bytes` as the asset `name` of the release `release`.
     pub fn upload_asset(&self, release: u64, name: &str, bytes: &[u8]) -> Result<(), String> {
         let url = format!(
             "{}/repos/{}/releases/{release}/assets?name={}",
@@ -355,6 +360,7 @@ pub fn publish_github(github: &GitHub, line: &Line, tarball: &[u8]) -> Result<()
 /// An index's files read through the GitHub API, which is never stale, as
 /// publishing's verification needs (spec §3.3, §6.6).
 pub struct ApiReader<'a> {
+    /// The API the files are read through.
     pub github: &'a GitHub,
 }
 

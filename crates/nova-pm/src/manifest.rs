@@ -28,23 +28,34 @@ const PACKAGE_KEYS: [&str; 9] = [
 /// A parsed `nova.toml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
+    /// Its `[package]` table.
     pub package: Package,
+    /// Its `[dependencies]`, in the file's order.
     pub dependencies: Vec<Dependency>,
+    /// Its `[dev-dependencies]`, in the file's order.
     pub dev_dependencies: Vec<Dependency>,
 }
 
 /// `[package]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Package {
+    /// The package's name.
     pub name: String,
+    /// Its version.
     pub version: semver::Version,
     /// Always `"2026"`, the only edition.
     pub edition: String,
+    /// Its description, if given.
     pub description: Option<String>,
+    /// Its license, as written, if given.
     pub license: Option<String>,
+    /// Its repository, as written, if given.
     pub repository: Option<String>,
+    /// Its authors; empty if not given.
     pub authors: Vec<String>,
+    /// Its keywords; empty if not given.
     pub keywords: Vec<String>,
+    /// Its categories; empty if not given.
     pub categories: Vec<String>,
     /// Where `[package]` is, for a diagnostic about the package as a
     /// whole (M0013, spec 3.3a §3.5).
@@ -55,8 +66,11 @@ pub struct Package {
 /// requirement or a path, never both (spec §5.1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dependency {
+    /// The dependency's name: the entry's key.
     pub name: String,
+    /// Its version requirement, if it has one.
     pub version: Option<semver::VersionReq>,
+    /// Its path, as written, if it has one.
     pub path: Option<PathBuf>,
     /// Where its `path` value is, when it has one: M0007 and M0009 point
     /// there (spec 3.3a §3.5).

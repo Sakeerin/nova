@@ -11,18 +11,24 @@ pub const LINE_VERSION: u64 = 1;
 /// the order they are written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
+    /// The package's name.
     pub name: String,
+    /// The version, as written.
     pub vers: String,
     /// Its `[dependencies]`, never its dev-dependencies.
     pub deps: Vec<LineDep>,
     /// The tarball's SHA-256, 64 lower-case hex digits.
     pub cksum: String,
+    /// The line's format; this nova reads and writes [`LINE_VERSION`].
     pub v: u64,
 }
 
+/// One dependency of a [`Line`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineDep {
+    /// The dependency's name.
     pub name: String,
+    /// Its version requirement, as written.
     pub req: String,
 }
 
@@ -114,6 +120,7 @@ pub struct Config {
     pub api: Option<String>,
 }
 
+/// Parse `text` as an index's `config.json`.
 pub fn parse_config(text: &str) -> Result<Config, String> {
     serde_json::from_str(text).map_err(|e| format!("the index's config.json does not parse: {e}"))
 }

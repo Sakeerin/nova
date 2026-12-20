@@ -17,14 +17,18 @@ pub enum Source {
 /// Where a tarball is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
+    /// At this URL.
     Url(String),
+    /// In this file on this machine.
     File(PathBuf),
 }
 
 /// An index, known by its canonical form (spec §3.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Index {
+    /// Its canonical form, which `nova.lock` records.
     pub canonical: String,
+    /// Where its files are read.
     pub source: Source,
 }
 

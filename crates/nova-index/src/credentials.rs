@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::download::write_private;
 
+/// Where the token is stored under `home`: its `credentials.toml`.
 pub fn credentials_path(home: &Path) -> PathBuf {
     home.join("credentials.toml")
 }

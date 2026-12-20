@@ -13,6 +13,7 @@ use crate::lock::{Lock, LockedPackage};
 /// One version of a package, as the index lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
+    /// The version.
     pub version: Version,
     /// Its `[dependencies]`: names and requirements.
     pub deps: Vec<(String, VersionReq)>,
@@ -30,7 +31,9 @@ pub trait IndexView {
 /// A requirement on a package, and where it came from.
 #[derive(Debug, Clone)]
 pub struct Requirement {
+    /// The package's name.
     pub name: String,
+    /// The versions it allows.
     pub req: VersionReq,
     /// The package that made it, named in M0015.
     pub by: String,
