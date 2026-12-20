@@ -226,7 +226,7 @@ pub fn check_program_shared(
 /// ids moved to where the full check numbers them (5.4, spec
 /// `docs/superpowers/specs/2026-11-14-phase-5-4-mir-design.md` §5, ADR
 /// 0057). With `S` std's definitions, `D` the program's and `P` its
-/// closures and wrappers ([`Shift`]): every id below `S` moves up by `D`,
+/// closures and wrappers (`Shift`): every id below `S` moves up by `D`,
 /// every closure's or wrapper's, `S` and up, by `D + P`, past the
 /// program's, and a lifted function's name `closure$N` or `fnval$N` takes
 /// its new id; nothing else changes. std's functions go after the

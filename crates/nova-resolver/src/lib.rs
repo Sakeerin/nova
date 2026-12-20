@@ -227,7 +227,7 @@ builtins! {
     IntToChar,
     /// `str_as_bytes(s: String) -> Bytes` — the same object, read as `Bytes`.
     /// `String` and `Bytes` share one layout on every target
-    /// ([`nova_hir::Ty::Bytes`]'s note), and both are immutable, so the view
+    /// (`nova_hir::Ty::Bytes`'s note), and both are immutable, so the view
     /// copies nothing: a register move, as [`Builtin::CharToInt`] is. Backs
     /// `std/strings`' byte access, `String.byte_len`, `byte_at` and
     /// `byte_slice`, through the `Bytes` builtins std already has, so a
@@ -2036,7 +2036,7 @@ fn push_def(defs: &mut Vec<Def>, def: Def) -> DefId {
     id
 }
 
-/// A well-formed `@test` function, collected by [`collect_item`] in the same
+/// A well-formed `@test` function, collected by `collect_item` in the same
 /// order [`resolve_program`]'s item walk visits it — source order (modules in
 /// registration order, items within a module in file order; see
 /// `collected_tests_are_in_source_order_with_should_panic_attached` in

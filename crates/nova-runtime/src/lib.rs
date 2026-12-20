@@ -8,8 +8,8 @@
 //!
 //! **Memory:** heap values (records, sums, arrays, closures, strings, and
 //! `Bytes`) are managed by a conservative mark-and-sweep garbage
-//! collector — see [`gc`] and `docs/adr/0002-phase1-leaking-allocator.md`.
-//! All heap allocation routes through [`gc::alloc`], which reclaims
+//! collector — see `gc` and `docs/adr/0002-phase1-leaking-allocator.md`.
+//! All heap allocation routes through `gc::alloc`, which reclaims
 //! unreachable objects.
 
 // Every public item has a doc comment (ADR 0070).
@@ -101,9 +101,9 @@ pub mod process;
 mod resolve;
 /// The process-wide shutdown flag `std/http`'s `Server::listen` polls (see
 /// its module doc and `docs/adr/0022-process-shutdown-signals.md`). `pub`,
-/// unlike [`time`], so `tests/signal_*.rs` can drive it.
+/// unlike `time`, so `tests/signal_*.rs` can drive it.
 pub mod signal;
-/// `pub`, not private like [`gc`]: `task`'s ABI constants (`PollFn`,
+/// `pub`, not private like `gc`: `task`'s ABI constants (`PollFn`,
 /// `POLL_READY`, `STATE_SLOT_TAG`, `STATE_SLOT_TEMPS`) are not all read by
 /// this crate's own runtime logic -- some exist purely as the documented
 /// contract codegen (Task 5's `async_lower.rs`) must reproduce. A private
@@ -129,25 +129,25 @@ mod ui;
 ///
 /// A runtime-made `String` or `Bytes` value is **one leaf GC object**: this
 /// header at offset 0, and its bytes inline at offset 16, where `ptr` points
-/// ([`alloc_str_object`]). A string literal's header from
+/// (`alloc_str_object`). A string literal's header from
 /// [`nova_rt_str_new`] is a 16-byte leaf whose `ptr` targets static data.
 ///
 /// **Invariant: `ptr` never points into another GC object.** Every header is
 /// a leaf, so the collector never traces `ptr`. A header that pointed into a
 /// different GC object would not keep it alive. A future zero-copy slice or
 /// view must not reuse this type with a leaf header. Only
-/// [`alloc_str_object`] and [`nova_rt_str_new`] write a `ptr`, and nothing
+/// `alloc_str_object` and [`nova_rt_str_new`] write a `ptr`, and nothing
 /// in this crate's production code calls `nova_rt_str_new`. The test
 /// `only_the_two_builders_write_a_novastr_ptr` checks both by scanning the
 /// source text; its doc names some of what such a scan cannot see. What the
 /// code generators pass to `nova_rt_str_new` rests on its `# Safety`
 /// contract.
 ///
-/// **A convention, not an invariant: [`gc_str_filled`]'s `fill` does not
+/// **A convention, not an invariant: `gc_str_filled`'s `fill` does not
 /// allocate GC memory.** Memory safety does not depend on it, since the new
 /// object stays reachable from `gc_str_filled`'s own frame across `fill`.
 /// It keeps `fill` cheap, and its liveness argument to the one allocation
-/// before it. Every current writer only calls [`Fill::put`].
+/// before it. Every current writer only calls `Fill::put`.
 #[repr(C)]
 pub struct NovaStr {
     /// The string's length in bytes.
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn nova_rt_eprintln(s: *const NovaStr) {
 /// Concatenate two strings into a new string value.
 ///
 /// GC safety: `a`'s and `b`'s bytes are read after the result's buffer is
-/// allocated, kept alive across it as [`gc_str_filled`] describes.
+/// allocated, kept alive across it as `gc_str_filled` describes.
 ///
 /// # Safety
 /// `a` and `b` must be valid `NovaStr` pointers.
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn nova_rt_str_concat(a: *const NovaStr, b: *const NovaStr
 ///
 /// GC safety: the parts are read after the result's buffer is allocated.
 /// `parts`, held in this frame, keeps the array and so every part alive
-/// across that allocation, as [`gc_str_filled`] describes.
+/// across that allocation, as `gc_str_filled` describes.
 ///
 /// # Safety
 /// `parts` must point to a Nova array `{ len: i64, elems… }` whose element
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn nova_rt_str_index_of(
 /// straight into its GC buffer.
 ///
 /// GC safety: `s`'s bytes are read after the result's buffer is allocated,
-/// kept alive across it as [`gc_str_filled`] describes.
+/// kept alive across it as `gc_str_filled` describes.
 ///
 /// # Safety
 /// `s` must be a valid `NovaStr` pointer.
@@ -1002,7 +1002,7 @@ pub extern "C" fn nova_rt_char_to_str(v: i64) -> *mut NovaStr {
 /// The result is GC-managed and its slots are traced for further pointers.
 ///
 /// Never returns null: a size too large to describe as a heap layout, and one
-/// the system allocator cannot satisfy, both abort (see [`gc::alloc`]).
+/// the system allocator cannot satisfy, both abort (see `gc::alloc`).
 #[no_mangle]
 pub extern "C" fn nova_rt_alloc(size: i64) -> *mut u8 {
     gc::alloc(size.max(8) as usize, true)

@@ -83,7 +83,7 @@ impl Http {
 }
 
 /// Whether nova may fetch `url` (spec §3.3): `https://`, or `http://` on
-/// 127.0.0.1 or [::1] only.
+/// `127.0.0.1` or `[::1]` only.
 pub fn check_url(url: &str) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if lower.starts_with("https://") {

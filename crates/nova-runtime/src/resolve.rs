@@ -47,7 +47,7 @@
 //! starts and lowered by the thread as it ends, unwinding included. A lookup
 //! started at the cap waits, polled the same way, for a thread to end or for
 //! its deadline. A thread that cannot be started fails its lookup,
-//! `NotFound`, "cannot look up <host>: " and the error.
+//! `NotFound`, `cannot look up <host>: ` and the error.
 //!
 //! A lookup cannot be cancelled. Past its deadline the connect returns
 //! `TimedOut` and leaves it: the thread finishes `getaddrinfo`, stores into a

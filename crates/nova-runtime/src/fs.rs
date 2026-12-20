@@ -557,7 +557,7 @@ pub unsafe extern "C" fn nova_rt_fs_write(path: *const NovaStr, content: *const 
 /// pending, which a correct wrapper never asks for.
 ///
 /// Mirrors [`nova_rt_fs_take_string`], reading the same
-/// [`Slot::Buffer`] -- the payload left there by a successful
+/// `Slot::Buffer` -- the payload left there by a successful
 /// [`nova_rt_fs_read`], never interpreted as UTF-8.
 ///
 /// **The `fs_` prefix is now historical.** Since increment 3a this reads a
@@ -578,8 +578,8 @@ pub extern "C" fn nova_rt_fs_take_bytes() -> *mut NovaStr {
 /// Take the pending error message.
 ///
 /// **The `fs_` prefix is now historical**, for the same reason
-/// [`nova_rt_fs_take_bytes`]'s doc comment gives: [`fail`] stashes into the
-/// same per-task [`Slot::Message`] regardless of which module's intrinsic
+/// [`nova_rt_fs_take_bytes`]'s doc comment gives: `fail` stashes into the
+/// same per-task `Slot::Message` regardless of which module's intrinsic
 /// called it. Every fallible wrapper in `std/io/lib.nova` --
 /// `read_stdin`, `write_stdout`, `write_stderr`, `flush_stdout` and
 /// `flush_stderr` -- reads its own error message back through this same

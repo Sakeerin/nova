@@ -11,14 +11,14 @@
 //! construction rather than by convention: there is no API here for a task
 //! to migrate between threads. See ADR 0009.
 //!
-//! No wakers: a task that returns [`POLL_PENDING`] is re-queued for another
-//! turn unless it staged a park (see [`Wait`]), in which case it waits in the
+//! No wakers: a task that returns `POLL_PENDING` is re-queued for another
+//! turn unless it staged a park (see `Wait`), in which case it waits in the
 //! park set instead until a deadline or another task's completion -- the
 //! executor's only two wake sources -- moves it back. Both are scheduled by
 //! the executor itself, not registered as an arbitrary callback the awaited
 //! resource invokes, which is what "no wakers" still means once parking
 //! exists. That makes interleaving between ready tasks deterministic by
-//! construction, which is what lets [`nova_rt_task_block_on`]'s round-robin
+//! construction, which is what lets `nova_rt_task_block_on`'s round-robin
 //! order be pinned by a test rather than merely observed.
 
 use crate::gc;
@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 /// function's boundary at all -- it aborts the whole process on the spot,
 /// regardless of the workspace's unwind panic strategy. Some of this module's
 /// diagnostics are panics that a caller is meant to be able to observe --
-/// [`nova_rt_task_take_output`]'s take-once check, and [`poll_one`]'s
+/// [`nova_rt_task_take_output`]'s take-once check, and `poll_one`'s
 /// rejection of a poll status the ABI does not define -- and each has to leave
 /// the `#[no_mangle]` entry point it starts under. Declaring the ABI
 /// `"C-unwind"` permits that, and every entry point here (this indirect call
@@ -63,7 +63,7 @@ use std::time::{Duration, Instant};
 /// panic must therefore either be provably unable to (`nova_rt_check_bounds`
 /// and `nova_rt_panic_str` both `abort`, not unwind) or catch it before
 /// returning. Every diagnostic in this module that a *well-formed compiled
-/// Nova program* can reach therefore goes through [`abort_with`] instead of
+/// Nova program* can reach therefore goes through `abort_with` instead of
 /// panicking; the panics named above are reachable only from a Rust caller or
 /// from a compiler bug (see each one's own doc comment). The
 /// permission this ABI grants exists for the Rust-side entry points below, not
@@ -1353,7 +1353,7 @@ fn report_deadlock() -> ! {
 /// `{ poll_code, state }` block, and:
 ///
 /// - `poll_code` ([`FUTURE_SLOT_POLL`]) must be a non-null [`PollFn`] address
-///   (see [`read_future`] for why null is undefined behaviour here, not a
+///   (see `read_future` for why null is undefined behaviour here, not a
 ///   later fault);
 /// - `state` ([`FUTURE_SLOT_STATE`]) must point to a live, writable block of
 ///   at least `(STATE_SLOT_TEMPS + n_temps) * 8` bytes, and never fewer than
@@ -1367,7 +1367,7 @@ fn report_deadlock() -> ! {
 ///   what `nova_rt_alloc` does): a heap-valued output written to
 ///   [`STATE_SLOT_OUTPUT`] is kept alive by tracing through the state object,
 ///   so an unscanned state object would let it be collected (see
-///   [`poll_one`]).
+///   `poll_one`).
 #[no_mangle]
 pub unsafe extern "C-unwind" fn nova_rt_task_spawn(future: *mut u8) -> i64 {
     // SAFETY: forwarding this function's own contract.
@@ -1375,9 +1375,9 @@ pub unsafe extern "C-unwind" fn nova_rt_task_spawn(future: *mut u8) -> i64 {
 }
 
 /// Drive this thread's executor to quiescence and return `future`'s output.
-/// See [`run_to_completion`] for exactly what "quiescence" means here.
+/// See `run_to_completion` for exactly what "quiescence" means here.
 ///
-/// `"C-unwind"`: see [`PollFn`]'s doc comment. [`poll_one`]'s status
+/// `"C-unwind"`: see [`PollFn`]'s doc comment. `poll_one`'s status
 /// diagnostic leaves through this function's `resume_unwind` below, so this is
 /// the boundary that permission is needed at.
 ///
@@ -1387,7 +1387,7 @@ pub unsafe extern "C-unwind" fn nova_rt_task_spawn(future: *mut u8) -> i64 {
 /// to be unwound *through* that frame to reach any handler. `std/task`'s
 /// `block_on` makes this reachable from ordinary Nova source (`async fn f() {
 /// block_on(g()) }` compiles), which is exactly why the diagnostic is an
-/// [`abort_with`] and not a `panic!`.
+/// `abort_with` and not a `panic!`.
 ///
 /// # Safety
 /// `future` must satisfy [`nova_rt_task_spawn`]'s contract exactly -- same
@@ -1398,7 +1398,7 @@ pub unsafe extern "C-unwind" fn nova_rt_task_spawn(future: *mut u8) -> i64 {
 ///
 /// # Panics
 /// If any polled task's poll function returns a status that is neither
-/// [`POLL_PENDING`] nor [`POLL_READY`] (see [`poll_one`]).
+/// [`POLL_PENDING`] nor [`POLL_READY`] (see `poll_one`).
 #[no_mangle]
 pub unsafe extern "C-unwind" fn nova_rt_task_block_on(future: *mut u8) -> i64 {
     if IN_BLOCK_ON.with(|in_block_on| in_block_on.get()) {
@@ -1460,10 +1460,10 @@ unsafe fn task_id_of(future: *mut u8, who: &str) -> i64 {
 /// entry point in this module means a caller never has to know which of
 /// them can panic; `is_done`/`take_output`'s internal helpers do, on an
 /// unknown task id, and so does resolving `future` itself (see
-/// [`task_id_of`]).
+/// `task_id_of`).
 ///
 /// # Safety
-/// `future` must be a valid future fat pointer (see [`read_future`]). One
+/// `future` must be a valid future fat pointer (see `read_future`). One
 /// this thread never spawned ends the process rather than answering.
 #[no_mangle]
 pub unsafe extern "C-unwind" fn nova_rt_task_is_done(future: *mut u8) -> i8 {
@@ -1479,7 +1479,7 @@ pub unsafe extern "C-unwind" fn nova_rt_task_is_done(future: *mut u8) -> i8 {
 /// true. **Only `block_on`'s root still has that root when it completes**, and
 /// `run_to_completion` takes it itself; every other task's root is released at
 /// completion, so taking its output panics, naming that cause. A second take,
-/// or a take before completion, panics too -- see [`take_output_internal`].
+/// or a take before completion, panics too -- see `take_output_internal`.
 ///
 /// `"C-unwind"`: see [`nova_rt_task_is_done`]'s doc comment.
 ///
@@ -1524,16 +1524,16 @@ pub fn output_bits(id: i64) -> i64 {
 }
 
 /// End the executor's claim on the task named by `future`'s state object.
-/// See [`release_internal`] for why this exists next to
+/// See `release_internal` for why this exists next to
 /// [`nova_rt_task_take_output`] rather than instead of it, and why calling it
 /// twice is a no-op rather than a diagnostic.
 ///
 /// `"C-unwind"`: see [`nova_rt_task_is_done`]'s doc comment.
 ///
 /// # Safety
-/// `future` must be a valid future fat pointer (see [`read_future`]). One
+/// `future` must be a valid future fat pointer (see `read_future`). One
 /// this thread never spawned ends the process rather than releasing the
-/// wrong task (see [`task_id_of`]).
+/// wrong task (see `task_id_of`).
 #[no_mangle]
 pub unsafe extern "C-unwind" fn nova_rt_task_release(future: *mut u8) {
     // SAFETY: forwarding this function's own contract.
@@ -1662,9 +1662,9 @@ pub(crate) fn build_future(
 /// ever having yielded.
 ///
 /// Builds exactly the layout [`nova_rt_task_spawn`] documents and
-/// `async_lower.rs` independently emits, via [`build_future`] -- see its doc
-/// comment for why that layout now has exactly one home. [`poll_yield_once`]
-/// is the poll function and [`YIELD_STATE_SIZE`] the state size. Reproducing a
+/// `async_lower.rs` independently emits, via `build_future` -- see its doc
+/// comment for why that layout now has exactly one home. `poll_yield_once`
+/// is the poll function and `YIELD_STATE_SIZE` the state size. Reproducing a
 /// layout the compiler also emits is a silent miscompile when it is wrong,
 /// which is why `the_yield_futures_layout_is_the_one_the_abi_declares` asserts
 /// the tracked `(size, scan)` of both allocations rather than only the words
