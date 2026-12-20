@@ -13,6 +13,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 pub mod dump;
 pub mod expr;
@@ -34,6 +36,7 @@ use nova_diagnostics::{Span, Spanned};
 /// The top-level compilation unit — one `.nova` source file.
 #[derive(Clone, Default)]
 pub struct File {
+    /// The top-level items, in source order.
     pub items: Vec<Spanned<Item>>,
     /// Each place where the newline rule ended a statement that the parser
     /// before it would have continued (5.0 spec
@@ -63,6 +66,7 @@ impl std::fmt::Debug for File {
 pub struct NewlineSplit {
     /// The first token of the line the rule made a new statement.
     pub at: Span,
+    /// What the parser before the rule would have read there.
     pub kind: SplitKind,
 }
 
@@ -82,33 +86,50 @@ pub enum SplitKind {
 /// Every kind of top-level item that can appear in a Nova file.
 #[derive(Debug, Clone)]
 pub enum Item {
+    /// A function, written `fn` or `component`.
     Function(Function),
+    /// A `record` declaration.
     Record(Record),
+    /// A `type` declaration: an alias or a sum type.
     Type(TypeDecl),
+    /// A `trait` declaration.
     Trait(TraitDecl),
+    /// An `impl` block.
     Impl(ImplBlock),
+    /// A `const` declaration.
     Const(ConstDecl),
+    /// An `import` declaration.
     Import(Import),
+    /// A `module` declaration.
     Module(ModuleDecl),
+    /// An `extern` block.
     Extern(ExternBlock),
 }
 
 /// A statement — may appear inside a block.
 #[derive(Debug, Clone)]
 pub enum Stmt {
+    /// A `let` binding.
     Let {
+        /// Whether it is written `let mut`.
         is_mut: bool,
+        /// The pattern it binds.
         pattern: Spanned<Pattern>,
+        /// The declared type after `:`, if any.
         ty: Option<Spanned<Type>>,
+        /// The initializer after `=`, if any.
         init: Option<Spanned<Expr>>,
     },
+    /// An expression used as a statement.
     Expr(Spanned<Expr>),
+    /// An item declared inside the block.
     Item(Box<Item>),
 }
 
 /// A `{ ... }` block — a sequence of statements with an optional trailing expression.
 #[derive(Debug, Clone)]
 pub struct Block {
+    /// The statements, in order.
     pub stmts: Vec<Spanned<Stmt>>,
     /// The final expression whose value is the block's value, if present.
     pub trailing: Option<Box<Spanned<Expr>>>,
@@ -117,10 +138,12 @@ pub struct Block {
 /// A `path::to::item` reference.
 #[derive(Debug, Clone)]
 pub struct Path {
+    /// The segments, in order: `a::b` holds `a` and `b`.
     pub segments: Vec<Spanned<String>>,
 }
 
 impl Path {
+    /// A path of the one segment `name`.
     pub fn single(name: Spanned<String>) -> Self {
         Self {
             segments: vec![name],
