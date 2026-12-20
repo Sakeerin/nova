@@ -61,6 +61,9 @@ impl From<TargetArg> for nova_driver::Target {
     }
 }
 
+// The flags' docs are `nova build --help`'s text, which writes placeholders
+// such as target/debug/<name>; rustdoc would read them as HTML tags.
+#[allow(rustdoc::invalid_html_tags)]
 #[derive(Args)]
 pub struct BuildCmd {
     /// The Nova source file to build (default: as for `nova run`).
@@ -485,7 +488,7 @@ pub fn check(cmd: CheckCmd) -> Result<()> {
 /// §3.4, ADR 0053 §1): the resolution dump, for the self-hosted resolver's
 /// differential test. Hidden, with no stability promise. It is taken only
 /// when `--dump-resolution` is the first argument after `check`
-/// ([`DumpResolutionCmd::from_args`]), and then parsed by this parser of
+/// ([`DumpCmd::from_args`]), and then parsed by this parser of
 /// its own: so [`CheckCmd`] stays as it was, and every other `nova check`
 /// command line is parsed, refused, suggested and helped exactly as
 /// before the flag. After the flag it takes `--std`, `--target native|wasm`,

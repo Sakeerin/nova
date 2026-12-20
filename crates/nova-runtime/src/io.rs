@@ -15,14 +15,14 @@
 //! **How a write's byte count reaches Nova.** The status word already carries
 //! the `IoErrorKind` on failure, so it cannot also carry a count on success
 //! without a sentinel this boundary does not have. It travels instead as a
-//! `Bytes` payload in the existing [`Slot::Buffer`], not a new `Slot` variant
-//! -- see [`stash_count`]'s own doc comment for why, and for the encoding a
+//! `Bytes` payload in the existing `Slot::Buffer`, not a new `Slot` variant
+//! -- see `stash_count`'s own doc comment for why, and for the encoding a
 //! Nova wrapper must decode.
 //!
-//! **`write`, not `write_all`.** [`nova_rt_io_stdout_write`] and
-//! [`nova_rt_io_stderr_write`] each make one `Write::write` call and report
+//! **`write`, not `write_all`.** `nova_rt_io_stdout_write` and
+//! `nova_rt_io_stderr_write` each make one `Write::write` call and report
 //! whatever count it returns, rather than looping until the whole buffer is
-//! sent. See [`nova_rt_io_stdout_write`]'s own doc comment for why.
+//! sent. See `nova_rt_io_stdout_write`'s own doc comment for why.
 
 use crate::fs::{fail, stash, Slot, OK};
 use crate::NovaStr;
@@ -126,8 +126,8 @@ fn write_and_stash(mut writer: impl std::io::Write, bytes: &[u8]) -> i64 {
     }
 }
 
-/// Write `buf`'s bytes to stdout. See [`write_and_stash`] for why this is one
-/// `write` call rather than a `write_all` loop, and [`stash_count`] for how
+/// Write `buf`'s bytes to stdout. See `write_and_stash` for why this is one
+/// `write` call rather than a `write_all` loop, and `stash_count` for how
 /// the reported count crosses back into Nova.
 ///
 /// # Safety

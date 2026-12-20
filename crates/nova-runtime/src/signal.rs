@@ -7,12 +7,12 @@
 //! default action instead, so a stalled shutdown can always be ended.
 //!
 //! **Opt-in, and permanent once in.** Nothing is installed until the first
-//! call to [`nova_rt_shutdown_requested`], which only `std/http`'s `Server`
+//! call to `nova_rt_shutdown_requested`, which only `std/http`'s `Server`
 //! makes: the builtin `shutdown_requested` is `STD_ONLY`. A program that never
 //! calls it keeps every signal's default action. Once installed, the handler
 //! stays for the life of the process, and the flag is never cleared.
 //!
-//! **The handler touches nothing but [`SHUTDOWN`].** On Unix it runs in signal
+//! **The handler touches nothing but `SHUTDOWN`.** On Unix it runs in signal
 //! context, where only async-signal-safe calls are allowed. On Windows the OS
 //! runs it on a thread of its own, where this crate's `thread_local!` state
 //! (the executor, the socket table, the heap) is a different, empty copy. So
@@ -26,7 +26,7 @@
 //! Windows' inherited Ctrl-C ignore flag keeps CTRL_C from reaching any
 //! handler at all. SIGTERM and CTRL_BREAK are not affected.
 //!
-//! `pub`, unlike [`crate::time`], so the integration tests under
+//! `pub`, unlike `crate::time`, so the integration tests under
 //! `crates/nova-runtime/tests/` can drive it. Each process-global scenario
 //! there is its own test binary, because neither the install nor the flag can
 //! be undone within one process.

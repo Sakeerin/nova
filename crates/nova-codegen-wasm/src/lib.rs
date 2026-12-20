@@ -4,7 +4,7 @@
 //!
 //! Values map as `I64` → `i64`, `F64` → `f64`, `I8` → `i32` (0 or 1),
 //! `Ptr` → `i32`, and `Unit` to no value; each non-`Unit` temp is a local.
-//! Blocks are structured by [`structure`]'s analysis, or, for an
+//! Blocks are structured by `structure`'s analysis, or, for an
 //! irreducible graph, run by a dispatch loop. Runtime functions are of four
 //! kinds on WASM ([`nova_mir::WasmRuntime`]): `std/rt`'s, which MIR already
 //! calls directly; the shim's, imported from `env`; the one this backend

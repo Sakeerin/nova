@@ -607,7 +607,7 @@ impl RootDumps {
 /// program the shared path cannot check, and every program when std alone
 /// gives a diagnostic or holds a test, is checked in full. With `ll`, the
 /// after form of a root that lowered is followed by its `.ll`
-/// ([`ll_part`], 5.5a): `nova_codegen_llvm::compile_ir` of the module the
+/// (`ll_part`, 5.5a): `nova_codegen_llvm::compile_ir` of the module the
 /// after form prints, which is the module `build --release` emits. A user
 /// sees nothing of it: `check`, `build`, `run`, `test` and the language
 /// server keep their own paths.
