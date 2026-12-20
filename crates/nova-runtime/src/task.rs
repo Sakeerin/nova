@@ -11,15 +11,16 @@
 //! construction rather than by convention: there is no API here for a task
 //! to migrate between threads. See ADR 0009.
 //!
-//! No wakers: a task that returns `POLL_PENDING` is re-queued for another
-//! turn unless it staged a park (see `Wait`), in which case it waits in the
-//! park set instead until a deadline or another task's completion -- the
-//! executor's only two wake sources -- moves it back. Both are scheduled by
-//! the executor itself, not registered as an arbitrary callback the awaited
-//! resource invokes, which is what "no wakers" still means once parking
-//! exists. That makes interleaving between ready tasks deterministic by
-//! construction, which is what lets `nova_rt_task_block_on`'s round-robin
-//! order be pinned by a test rather than merely observed.
+//! No wakers: a task that returns [`POLL_PENDING`](crate::task::POLL_PENDING)
+//! is re-queued for another turn unless it staged a park (see `Wait`), in
+//! which case it waits in the park set instead until a deadline or another
+//! task's completion -- the executor's only two wake sources -- moves it
+//! back. Both are scheduled by the executor itself, not registered as an
+//! arbitrary callback the awaited resource invokes, which is what "no
+//! wakers" still means once parking exists. That makes interleaving between
+//! ready tasks deterministic by construction, which is what lets
+//! [`nova_rt_task_block_on`](crate::task::nova_rt_task_block_on)'s
+//! round-robin order be pinned by a test rather than merely observed.
 
 use crate::gc;
 use crate::poll::{Interest, RawSocket};
@@ -129,7 +130,7 @@ pub const STATE_SLOT_TEMPS: usize = 2;
 /// - [`FUTURE_SLOT_POLL`] (offset 0): the [`PollFn`]'s address.
 /// - [`FUTURE_SLOT_STATE`] (offset 8): the state object's address.
 pub const FUTURE_SLOT_POLL: usize = 0;
-/// The state object's address's slot.
+/// The slot of the state object's address.
 pub const FUTURE_SLOT_STATE: usize = 1;
 /// The whole future value's size in bytes, for the allocation that holds it.
 pub const FUTURE_SIZE: usize = 16;

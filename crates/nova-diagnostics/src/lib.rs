@@ -68,7 +68,7 @@ impl Span {
 /// A value paired with the source span it came from.
 #[derive(Debug, Clone)]
 pub struct Spanned<T> {
-    /// The value.
+    /// The value the span locates.
     pub value: T,
     /// The span it came from.
     pub span: Span,
@@ -92,13 +92,13 @@ impl<T> Spanned<T> {
 /// Severity level of a diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
-    /// An error.
+    /// An error, which fails the build.
     Error,
-    /// A warning.
+    /// A warning, shown while the build goes on.
     Warning,
-    /// A note.
+    /// A note; no stage gives one today.
     Note,
-    /// A help message.
+    /// A help message; no stage gives one today.
     Help,
 }
 
@@ -147,7 +147,7 @@ pub struct Fix {
 /// Replace `span`'s text with `text`. An empty span inserts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
-    /// The text replaced; an empty span inserts.
+    /// Where the replaced text is; an empty span inserts there.
     pub span: Span,
     /// The text put in its place.
     pub text: String,

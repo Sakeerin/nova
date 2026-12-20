@@ -6,7 +6,8 @@
 //! tables; every native source against its list; each crate root's
 //! `unsafe_code` lint against its table of crates; and `nova-lexer`'s
 //! `logos` feature. Every library's `missing_docs`, denied at its root
-//! alone, with no empty or hidden doc (6.7a's spec, §3.5). The dependency inventory:
+//! alone, with no empty or hidden doc (6.7a's spec, §3.5).
+//! The dependency inventory:
 //! `docs/security/dependencies.md`'s tables against `Cargo.lock`,
 //! `deny.toml`'s licences and the VS Code extension's lock, and
 //! `THIRD-PARTY-NOTICES` against the crates in `nova`. The workflows
@@ -925,8 +926,9 @@ fn every_unsafe_is_in_the_inventory() {
 /// `missing_docs` or slips past it, each as `rel:line: what`: a level,
 /// inner or outer, or a `cfg_attr` that sets one; an empty doc, a run of
 /// `///` lines on their own that hold only whitespace, or `#[doc = ""]`;
-/// and `#[doc(hidden)]`, which the lint does not read past. The root's own
-/// inner attributes are rule 1's, and left out when `root` is set.
+/// and `#[doc(hidden)]`, which the lint does not read past; and either of
+/// the last two under a `cfg_attr`. The root's own inner attributes are
+/// rule 1's, and left out when `root` is set.
 fn missing_docs_attributes(rel: &str, src: &str, root: bool) -> Vec<String> {
     let (b, line_comments) = lexed(src);
     let s: Vec<char> = src.chars().collect();
@@ -985,6 +987,37 @@ fn missing_docs_attributes(rel: &str, src: &str, root: bool) -> Vec<String> {
                 ));
             }
         }
+        // The same two under a `cfg_attr`, inner or outer, at any depth.
+        if let Some(open) = inner
+            .or_else(|| tokens(&b, i, &["#", "["]))
+            .and_then(|j| tokens(&b, j, &["cfg_attr", "("]))
+        {
+            let starts =
+                (open..closing(&b, open - 1)).filter(|&k| is_ident(b[k]) && !is_ident(b[k - 1]));
+            for k in starts {
+                if let Some(at) = tokens(&b, k, &["doc", "("]) {
+                    let words: String = b[at..closing(&b, at - 1)].iter().collect();
+                    if words.split(',').any(|word| word.trim() == "hidden") {
+                        found.push(format!(
+                            "{rel}:{}: a cfg_attr sets doc(hidden), which hides an item from \
+                             missing_docs",
+                            line(i)
+                        ));
+                    }
+                }
+                if let Some(j) = tokens(&b, k, &["doc", "="]) {
+                    let at = skip_ws(&s, j);
+                    if let Some(end) = string(&s, at) {
+                        if s[at + 1..end - 1].iter().all(|c| c.is_whitespace()) {
+                            found.push(format!(
+                                "{rel}:{}: a cfg_attr sets doc = \"\", an empty doc",
+                                line(i)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         match lint_level(&b, i, "missing_docs") {
             Some((_, true)) if root => {}
             Some((level, inner)) => {
@@ -1012,8 +1045,9 @@ fn missing_docs_attributes(rel: &str, src: &str, root: bool) -> Vec<String> {
 /// under the root's directory, test code aside as the `unsafe` scan finds
 /// it, names it: no `allow`, `warn` or `forbid` on an item or a module,
 /// and no `cfg_attr` that sets it, at any level. Nor is a doc there empty,
-/// or an item hidden by `#[doc(hidden)]`: the lint takes either as
-/// documented (ADR 0070). The binaries are not read.
+/// or an item hidden by `#[doc(hidden)]`, either under a `cfg_attr` too:
+/// the lint takes either as documented (ADR 0070). The binaries are not
+/// read.
 #[test]
 fn every_library_denies_missing_docs() {
     let root = root();
@@ -1908,7 +1942,8 @@ fn a_root_lint_is_read_from_its_inner_attributes() {
 /// beside the root's, under a `cfg_attr` at any level (U1); an empty doc,
 /// a run of `///` lines that hold only whitespace, or `#[doc = ""]` (U2),
 /// and not a blank `///` line inside a longer doc; and `#[doc(hidden)]`,
-/// which hides an item from the lint (U3).
+/// which hides an item from the lint (U3); and `doc(hidden)` or an empty
+/// `doc = ""` under a `cfg_attr`, inner or outer (the review's R3).
 #[test]
 fn rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs() {
     let read = |src, root| missing_docs_attributes("x.rs", src, root);
@@ -1974,8 +2009,23 @@ fn rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs() {
     );
     assert_eq!(
         read(
+            "#[cfg_attr(test, doc(hidden))]\npub fn f() {}\n\
+             #![cfg_attr(not(test), doc(alias = \"g\", hidden))]\n#[cfg_attr(test, doc = \"\")]\n\
+             pub fn g() {}\n#![cfg_attr(unix, cfg_attr(test, doc = \" \"))]\n\
+             #[cfg_attr(test, doc = \"Four.\", doc(alias = \"hidden\"))]\npub fn h() {}\n",
+            false
+        ),
+        [
+            "x.rs:1: a cfg_attr sets doc(hidden), which hides an item from missing_docs",
+            "x.rs:3: a cfg_attr sets doc(hidden), which hides an item from missing_docs",
+            "x.rs:4: a cfg_attr sets doc = \"\", an empty doc",
+            "x.rs:6: a cfg_attr sets doc = \"\", an empty doc",
+        ]
+    );
+    assert_eq!(
+        read(
             "#[cfg(test)]\nmod tests {\n    ///\n    #[doc(hidden)]\n    #[allow(missing_docs)]\n    \
-             pub fn t() {}\n}\n",
+             #[cfg_attr(test, doc(hidden), doc = \"\")]\n    pub fn t() {}\n}\n",
             false
         ),
         none

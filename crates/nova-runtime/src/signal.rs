@@ -7,10 +7,12 @@
 //! default action instead, so a stalled shutdown can always be ended.
 //!
 //! **Opt-in, and permanent once in.** Nothing is installed until the first
-//! call to `nova_rt_shutdown_requested`, which only `std/http`'s `Server`
-//! makes: the builtin `shutdown_requested` is `STD_ONLY`. A program that never
-//! calls it keeps every signal's default action. Once installed, the handler
-//! stays for the life of the process, and the flag is never cleared.
+//! call to
+//! [`nova_rt_shutdown_requested`](crate::signal::nova_rt_shutdown_requested),
+//! which only `std/http`'s `Server` makes: the builtin `shutdown_requested`
+//! is `STD_ONLY`. A program that never calls it keeps every signal's
+//! default action. Once installed, the handler stays for the life of the
+//! process, and the flag is never cleared.
 //!
 //! **The handler touches nothing but `SHUTDOWN`.** On Unix it runs in signal
 //! context, where only async-signal-safe calls are allowed. On Windows the OS
@@ -139,12 +141,12 @@ fn install_handler() {
     };
 }
 
-/// The console control routine [`install`] registers on Windows. It returns
+/// The console control routine `install` registers on Windows. It returns
 /// TRUE (handled) for the first CTRL_C or CTRL_BREAK and FALSE for anything
 /// else, so the next routine runs instead: the default one, which ends the
 /// process with `0xC000013A`.
 ///
-/// The OS calls it on a thread of its own. It touches only [`SHUTDOWN`], an
+/// The OS calls it on a thread of its own. It touches only `SHUTDOWN`, an
 /// atomic, so it is safe on any thread. `pub` so `tests/signal_console.rs` can
 /// call it directly.
 #[cfg(windows)]

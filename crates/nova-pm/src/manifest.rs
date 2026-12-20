@@ -41,7 +41,7 @@ pub struct Manifest {
 pub struct Package {
     /// The package's name.
     pub name: String,
-    /// Its version.
+    /// Its `version`, without build metadata (M0003 refuses one).
     pub version: semver::Version,
     /// Always `"2026"`, the only edition.
     pub edition: String,

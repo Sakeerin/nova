@@ -72,7 +72,8 @@ pub fn impl_type_name(ty: &Type) -> String {
 pub enum Visibility {
     /// Written `pub`.
     Pub,
-    /// Written without `pub`.
+    /// Written without `pub`; a trait's provided method, which cannot take
+    /// one, is always this.
     Private,
 }
 

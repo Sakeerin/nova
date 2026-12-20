@@ -47,7 +47,7 @@ Use conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test
 
 - `cargo fmt` and `cargo clippy --all-targets --all-features -- -D warnings` must pass, and
   `cargo clippy --all-features --test selfhost -- -D warnings`, since
-  `--all-targets` skips that target, and
+  `--all-targets` skips that target; and
   `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
 - No `unwrap()` outside tests
 - Every public item of a library crate has a doc comment, which

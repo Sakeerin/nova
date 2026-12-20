@@ -10,7 +10,9 @@ use thiserror::Error;
 #[derive(Debug, Clone, Error)]
 pub enum LexError {
     /// A string or raw string literal still open at the end of the file, and
-    /// the span of its open part.
+    /// the span of its last part: a raw string's from its `r`, a plain
+    /// string's last text segment. A plain string whose last part is empty
+    /// is left to the parser.
     #[error("unterminated string literal")]
     UnterminatedString(Span),
 
@@ -22,13 +24,14 @@ pub enum LexError {
     #[error("unterminated block comment")]
     UnterminatedBlockComment(Span),
 
-    /// A string escape Nova does not accept: the character after the
-    /// backslash, and where it was found.
+    /// A string escape Nova does not accept: the byte after the backslash,
+    /// read as a char, and the span of the string's text from its segment's
+    /// start to the escape.
     #[error("invalid escape sequence `\\{0}`")]
     InvalidEscapeSequence(char, Span),
 
     /// A string's Unicode escape whose braces hold no valid character code,
-    /// and where it was found.
+    /// and the span from its segment's start through the escape.
     #[error("invalid unicode escape sequence")]
     InvalidUnicodeEscape(Span),
 

@@ -63,7 +63,8 @@ pub struct Options {
 /// A place in one of the program's files.
 #[derive(Debug, Clone)]
 pub struct Probe {
-    /// The file's path.
+    /// The file's path, matched against the program's modules as the loader
+    /// read them.
     pub path: PathBuf,
     /// A byte offset in the file.
     pub offset: u32,

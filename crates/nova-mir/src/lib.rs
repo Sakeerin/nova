@@ -1268,7 +1268,7 @@ pub enum Stmt {
     MakeSum {
         /// The sum value built.
         dst: Temp,
-        /// The variant's tag.
+        /// The variant's index in its sum type, stored as the tag.
         tag: u32,
         /// The payload's values with their classes, in order.
         fields: Vec<(Temp, MirTy)>,
@@ -1386,7 +1386,7 @@ pub enum Stmt {
         ty: MirTy,
     },
     /// A memory access in line: see [`MemOp`]. `dst` is `None` exactly for
-    /// the stores, `Copy`, `Fill` and `Abort`.
+    /// the stores, `Copy`, `Fill`, `Abort` and `ClosureCall`.
     Mem {
         /// The result, or `None` for an operation with none.
         dst: Option<Temp>,

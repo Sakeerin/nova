@@ -1499,12 +1499,12 @@ pub enum DefKind {
     },
     /// A method: an `ast::Function` living inside an impl block, or a
     /// trait's default-method body. `method_index` selects it within the
-    /// owner (impl `functions`, or the trait's provided items).
+    /// owner (impl `functions`, or the trait's `items`, every item).
     Method {
         /// The index in `File::items` of the impl or trait that holds it.
         item_index: usize,
         /// Its index within the owner: the impl's `functions`, or the trait's
-        /// provided items.
+        /// `items` (every item, not only the provided ones).
         method_index: usize,
         /// Whether it is an impl's method or a trait's default method.
         owner: MethodOwner,
@@ -1532,7 +1532,8 @@ pub enum MethodOwner {
     /// A method defined in an `impl` block (`item_index` → the impl item).
     Impl,
     /// A default-method body in a `trait` declaration (`item_index` → the
-    /// trait item, `method_index` → its `functions`-style provided list).
+    /// trait item, `method_index` → its `items`, every item, not only the
+    /// provided ones).
     TraitDefault,
 }
 

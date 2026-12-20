@@ -3,7 +3,7 @@
 //!
 //! **One process-wide list, set at most once.** `nova run` runs a program
 //! inside `nova.exe`, whose own argv is nova's, so the driver calls
-//! `set_args` with `[FILE, ARGS...]` before `main`
+//! [`set_args`](crate::process::set_args) with `[FILE, ARGS...]` before `main`
 //! (`CompiledProgram::run_with_args`). If nothing set it, the first read takes
 //! the OS's argv through `std::env::args_os()`. A built executable takes that
 //! path: its generated C `main` drops `argc` and `argv`, but std's argv does
@@ -17,7 +17,7 @@
 //! `to_string_lossy`: U+FFFD stands in for its bad bytes, and nothing panics.
 //!
 //! `pub`, so `crates/nova-runtime/tests/process_args_*.rs` can drive it, and
-//! so `nova-codegen-cranelift` can call `set_args`.
+//! so `nova-codegen-cranelift` can call [`set_args`](crate::process::set_args).
 //!
 //! # Other programs, and the environment
 //!
@@ -25,17 +25,19 @@
 //! `current_exe` (5.0 spec §5.7) is on `std/fs`'s wire contract
 //! (`crate::fs`'s module doc): each fallible builtin returns a status code,
 //! `0` or an `IoErrorKind`'s, and its payload waits to be taken.
-//! `nova_rt_process_run` starts a program through `std::process::Command`,
-//! which searches `PATH` for a bare name, `.exe` included on Windows, and
-//! passes each argument as it is, with no shell; it blocks the thread until
-//! the child ends. The child's exit status, and its output when captured,
-//! wait in this thread's `STATUS`, `STDOUT` and `STDERR` for the three
-//! `nova_rt_process_take_*` builtins. They are Rust's own bytes, not GC
-//! objects, so nothing is rooted while they wait: the `Bytes` is allocated
-//! when it is taken. A failure goes through `crate::fs::fail`, which stashes
-//! its message for `nova_rt_fs_last_error_message`, as `std/fs`'s does.
-//! `nova_rt_process_env` and `nova_rt_process_current_exe` stash their
-//! text for `nova_rt_fs_take_string`.
+//! [`nova_rt_process_run`](crate::process::nova_rt_process_run) starts a
+//! program through `std::process::Command`, which searches `PATH` for a
+//! bare name, `.exe` included on Windows, and passes each argument as it
+//! is, with no shell; it blocks the thread until the child ends. The
+//! child's exit status, and its output when captured, wait in this thread's
+//! `STATUS`, `STDOUT` and `STDERR` for the three `nova_rt_process_take_*`
+//! builtins. They are Rust's own bytes, not GC objects, so nothing is
+//! rooted while they wait: the `Bytes` is allocated when it is taken. A
+//! failure goes through `crate::fs::fail`, which stashes its message for
+//! `nova_rt_fs_last_error_message`, as `std/fs`'s does.
+//! [`nova_rt_process_env`](crate::process::nova_rt_process_env) and
+//! [`nova_rt_process_current_exe`](crate::process::nova_rt_process_current_exe)
+//! stash their text for `nova_rt_fs_take_string`.
 //!
 //! A thread's cells, not a task's slots: `run` and `status` are plain `fn`s
 //! whose wrappers take the payload straight after the run, with no `.await`

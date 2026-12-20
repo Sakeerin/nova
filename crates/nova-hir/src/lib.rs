@@ -34,7 +34,8 @@ pub enum Ty {
     Bool,
     /// The character type, `Char`.
     Char,
-    /// The string type, `String`, whose bytes are UTF-8.
+    /// The string type, `String`, whose bytes are UTF-8
+    /// (`nova-spec/13-RUNTIME.md` §2.3).
     String,
     /// An immutable byte buffer.
     ///
@@ -439,7 +440,8 @@ pub struct Module {
     pub traits: Vec<TraitDef>,
     /// The `impl` blocks, inherent and trait impls.
     pub impls: Vec<ImplInfo>,
-    /// The typed functions.
+    /// The typed functions: declared functions and methods, each `const`
+    /// as a function of no parameters, and the lifted closures and wrappers.
     pub functions: Vec<Function>,
     /// `extern` (FFI) function declarations reachable in the program.
     pub externs: Vec<ExternFn>,
@@ -1033,7 +1035,8 @@ pub struct SumType {
     pub name: String,
     /// Number of generic parameters.
     pub generics: u32,
-    /// The variants, in declaration order; a variant's index here is what a `variant` field names.
+    /// The variants, in declaration order; a variant's index here is the
+    /// `variant` of [`ExprKind::MakeVariant`] and [`Pattern::Variant`].
     pub variants: Vec<Variant>,
 }
 
@@ -1143,8 +1146,7 @@ pub enum BinOp {
     Ge,
     /// Bitwise and, `&`.
     BitAnd,
-    /// Bitwise or, `
-    /// `.
+    /// Bitwise or, `|`.
     BitOr,
     /// Bitwise exclusive or, `^`.
     BitXor,
