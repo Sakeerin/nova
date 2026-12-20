@@ -15,6 +15,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 use nova_diagnostics::Span;
 use nova_resolver::{Builtin, DefId};
@@ -28,8 +30,11 @@ pub enum Ty {
     Int,
     /// 64-bit float (the default float type).
     Float,
+    /// The boolean type, `Bool`.
     Bool,
+    /// The character type, `Char`.
     Char,
+    /// The string type, `String`, whose bytes are UTF-8.
     String,
     /// An immutable byte buffer.
     ///
@@ -48,7 +53,9 @@ pub enum Ty {
     Unit,
     /// A function type `fn(A, B) -> R`.
     Fn {
+        /// The parameters' types, in order.
         params: Vec<Ty>,
+        /// The return type.
         ret: Box<Ty>,
     },
     /// A future produced by calling an `async fn`; the payload is the
@@ -64,12 +71,16 @@ pub enum Ty {
     Future(Box<Ty>),
     /// A user-defined sum type with generic arguments.
     Sum {
+        /// The sum type's definition.
         def_id: DefId,
+        /// Its generic arguments, in order.
         args: Vec<Ty>,
     },
     /// A user-defined record (struct) type with generic arguments.
     Record {
+        /// The record type's definition.
         def_id: DefId,
+        /// Its generic arguments, in order.
         args: Vec<Ty>,
     },
     /// A heap array `[T]` with elements of a single type.
@@ -109,7 +120,9 @@ pub enum Ty {
     /// and it reports an ordinary type mismatch naming the projection rather than
     /// anything worse.
     Assoc {
+        /// The type projected from, the `Self` of `<on>::Name`.
         on: Box<Ty>,
+        /// The associated type's own `DefId`.
         assoc: DefId,
     },
     /// An unsolved inference variable (only during type checking).
@@ -348,16 +361,24 @@ pub const TUPLE_HAS_NO_IMPLS: &str = "a tuple has no impls, so it has no `==`, `
 /// (spec `12-TYPESYSTEM.md` §5.2, `ImplTable` indexed by trait + type head).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TyHead {
+    /// The head of [`Ty::Int`].
     Int,
+    /// The head of [`Ty::Float`].
     Float,
+    /// The head of [`Ty::Bool`].
     Bool,
+    /// The head of [`Ty::Char`].
     Char,
+    /// The head of [`Ty::String`].
     String,
+    /// The head of [`Ty::Bytes`].
     Bytes,
     /// `[T]`, for any `T`: an impl on arrays is `impl<T> [T]` or one on a
     /// concrete element type, `impl [Int]`, told apart by `match_args`.
     Array,
+    /// The head of a sum type, by its definition.
     Sum(DefId),
+    /// The head of a record type, by its definition.
     Record(DefId),
 }
 
@@ -368,9 +389,13 @@ pub struct LocalId(pub u32);
 /// Metadata for one local variable.
 #[derive(Debug, Clone)]
 pub struct Local {
+    /// The local's name, as written or as the compiler made it.
     pub name: String,
+    /// The local's type.
     pub ty: Ty,
+    /// Whether the local is declared `mut`.
     pub is_mut: bool,
+    /// Where the local is declared.
     pub span: Span,
 }
 
@@ -389,12 +414,15 @@ pub enum ExternAbi {
 /// signature and (unmangled) symbol name are needed to declare and call it.
 #[derive(Debug, Clone)]
 pub struct ExternFn {
+    /// The function's definition.
     pub def_id: DefId,
     /// The raw symbol to import and call (never mangled).
     pub symbol: String,
     /// Where the function comes from.
     pub abi: ExternAbi,
+    /// The parameters' types, in order.
     pub params: Vec<Ty>,
+    /// The return type.
     pub ret: Ty,
     /// Declaration site, for conflicting-signature diagnostics.
     pub span: Span,
@@ -403,10 +431,15 @@ pub struct ExternFn {
 /// A fully checked module: type layouts plus typed functions.
 #[derive(Debug, Default)]
 pub struct Module {
+    /// The sum type declarations.
     pub sums: Vec<SumType>,
+    /// The record type declarations.
     pub records: Vec<RecordType>,
+    /// The trait declarations.
     pub traits: Vec<TraitDef>,
+    /// The `impl` blocks, inherent and trait impls.
     pub impls: Vec<ImplInfo>,
+    /// The typed functions.
     pub functions: Vec<Function>,
     /// `extern` (FFI) function declarations reachable in the program.
     pub externs: Vec<ExternFn>,
@@ -848,7 +881,9 @@ fn unify_patterns(a: &Ty, b: &Ty, subst: &mut Vec<Option<Ty>>) -> bool {
 /// A trait declaration with its method signatures.
 #[derive(Debug, Clone)]
 pub struct TraitDef {
+    /// The trait's definition.
     pub def_id: DefId,
+    /// The trait's name.
     pub name: String,
     /// Traits this one requires (`trait Ord: Eq` → `[Eq]`), resolved and
     /// deduplicated. Direct supertraits only — the transitive closure is taken
@@ -864,6 +899,8 @@ pub struct TraitDef {
     /// existing transitive expansion in `nova-typeck` does this by construction:
     /// it only ever appends an id it has not already recorded.)
     pub supertraits: Vec<DefId>,
+    /// The trait's methods, in declaration order; a method's index here is
+    /// what [`ExprKind::TraitCall`]'s `method` names.
     pub methods: Vec<TraitMethod>,
     /// Associated types this trait declares, in declaration order, each with
     /// its own `DefId` (`DefKind::AssocType`). An impl must bind every one of
@@ -880,8 +917,11 @@ pub struct TraitDef {
 /// parameters.
 #[derive(Debug, Clone)]
 pub struct TraitMethod {
+    /// The method's name.
     pub name: String,
+    /// The parameters' types, in order, without `self`.
     pub params: Vec<Ty>,
+    /// The return type.
     pub ret: Ty,
     /// Whether the method declares a `self` receiver. A method without one is
     /// an associated function, called as `Type::name(…)` with no receiver —
@@ -915,6 +955,7 @@ pub struct TraitMethod {
 /// One `impl` block: an inherent impl (`trait_id: None`) or a trait impl.
 #[derive(Debug, Clone)]
 pub struct ImplInfo {
+    /// The implemented trait, or `None` for an inherent impl.
     pub trait_id: Option<DefId>,
     /// The nominal head of the self type — the impl-table lookup key.
     pub self_head: TyHead,
@@ -964,41 +1005,53 @@ impl ImplInfo {
 /// A record (struct) declaration with typed fields.
 #[derive(Debug, Clone)]
 pub struct RecordType {
+    /// The record's definition.
     pub def_id: DefId,
+    /// The record's name.
     pub name: String,
     /// Number of generic parameters.
     pub generics: u32,
+    /// The fields, in declaration order.
     pub fields: Vec<RecordField>,
 }
 
 /// One field of a record; the type may reference `Ty::Param`.
 #[derive(Debug, Clone)]
 pub struct RecordField {
+    /// The field's name.
     pub name: String,
+    /// The field's type.
     pub ty: Ty,
 }
 
 /// A sum type declaration with typed variant payloads.
 #[derive(Debug, Clone)]
 pub struct SumType {
+    /// The sum type's definition.
     pub def_id: DefId,
+    /// The sum type's name.
     pub name: String,
     /// Number of generic parameters.
     pub generics: u32,
+    /// The variants, in declaration order; a variant's index here is what a `variant` field names.
     pub variants: Vec<Variant>,
 }
 
 /// One variant of a sum type; field types may reference `Ty::Param`.
 #[derive(Debug, Clone)]
 pub struct Variant {
+    /// The variant's name.
     pub name: String,
+    /// The payload's field types, in order.
     pub fields: Vec<Ty>,
 }
 
 /// A typed function.
 #[derive(Debug)]
 pub struct Function {
+    /// The function's definition.
     pub def_id: DefId,
+    /// The function's name; a closure's is `closure$N` and a function-value wrapper's `fnval$N`.
     pub name: String,
     /// Number of generic parameters; generic functions are monomorphized
     /// before codegen.
@@ -1020,7 +1073,9 @@ pub struct Function {
     /// (after any captures). For a closure the captured locals occupy
     /// indices `0..capture_count` and the parameters `capture_count..`.
     pub params: u32,
+    /// Every local of the function: the captures, then the parameters, then the body's locals.
     pub locals: Vec<Local>,
+    /// The return type.
     pub ret_ty: Ty,
     /// Whether this function was declared `async`. `ret_ty` is already
     /// `Ty::Future(output)` when true; this flag is what tells `nova-mir`
@@ -1033,15 +1088,20 @@ pub struct Function {
     /// (`nova-mir/src/async_lower.rs`), not restated here, for the reason
     /// [`ExprKind::Await`]'s doc gives.
     pub is_async: bool,
+    /// The function's body.
     pub body: Expr,
+    /// Where the function is in the source; a declared function's is its name's.
     pub span: Span,
 }
 
 /// A typed expression.
 #[derive(Debug, Clone)]
 pub struct Expr {
+    /// What the expression is.
     pub kind: ExprKind,
+    /// The expression's type.
     pub ty: Ty,
+    /// Where the expression is in the source.
     pub span: Span,
 }
 
@@ -1059,21 +1119,38 @@ pub enum Callee {
 /// Binary operators after type checking (operand types are known).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
+    /// Addition, `+`.
     Add,
+    /// Subtraction, `-`.
     Sub,
+    /// Multiplication, `*`.
     Mul,
+    /// Division, `/`.
     Div,
+    /// Remainder, `%`.
     Rem,
+    /// Equality, `==`.
     Eq,
+    /// Inequality, `!=`.
     Ne,
+    /// Less than, `<`.
     Lt,
+    /// Less than or equal, `<=`.
     Le,
+    /// Greater than, `>`.
     Gt,
+    /// Greater than or equal, `>=`.
     Ge,
+    /// Bitwise and, `&`.
     BitAnd,
+    /// Bitwise or, `
+    /// `.
     BitOr,
+    /// Bitwise exclusive or, `^`.
     BitXor,
+    /// Shift left, `<<`.
     Shl,
+    /// Shift right, `>>`.
     Shr,
 }
 
@@ -1092,10 +1169,15 @@ pub enum UnOp {
 /// no compound assignment, no `for` (Phase 1 defers iterators).
 #[derive(Debug, Clone)]
 pub enum ExprKind {
+    /// An `Int` literal.
     IntLit(i64),
+    /// A `Float` literal.
     FloatLit(f64),
+    /// A `Bool` literal.
     BoolLit(bool),
+    /// A `String` literal.
     StrLit(String),
+    /// A `Char` literal.
     CharLit(char),
     /// The unit value `()`.
     Unit,
@@ -1106,52 +1188,70 @@ pub enum ExprKind {
     /// with `type_args`; `captures` are the environment's values in order
     /// (empty for a bare-fn wrapper).
     MakeClosure {
+        /// The code function: a closure body or a bare-fn wrapper.
         func: DefId,
+        /// The type arguments `func` is instantiated with.
         type_args: Vec<Ty>,
+        /// The environment's values, in order.
         captures: Vec<Expr>,
     },
     /// Call a function. `type_args` instantiate the callee's generics when
     /// `func` is `Callee::Def`.
     Call {
+        /// What the call dispatches to.
         func: Callee,
+        /// The callee's type arguments, when `func` is a [`Callee::Def`].
         type_args: Vec<Ty>,
+        /// The arguments, in order.
         args: Vec<Expr>,
     },
     /// Construct a sum type variant. The expression's `ty` carries the
     /// concrete `Sum { args, .. }` instantiation.
     MakeVariant {
+        /// The sum type's definition.
         sum: DefId,
+        /// The variant's index in the sum type's variants.
         variant: u32,
+        /// The payload's values, in order.
         args: Vec<Expr>,
     },
     /// Construct a record value. `fields` are in the record's declared
     /// field order; the expression's `ty` is the `Record { args, .. }`
     /// instantiation.
     MakeRecord {
+        /// The record type's definition.
         record: DefId,
+        /// The fields' values, in the record's declared field order.
         fields: Vec<Expr>,
     },
     /// Construct a tuple value: its elements in order, laid out as a
     /// record's fields are. The expression's `ty` is the `Tuple`.
     MakeTuple {
+        /// The elements, in order.
         elems: Vec<Expr>,
     },
     /// Read field `index` of a record or a tuple value.
     FieldGet {
+        /// The record or tuple read.
         target: Box<Expr>,
+        /// The field's position.
         index: u32,
     },
     /// Store `record.field = value`, or `tuple.N = value`. `index` is the field's position, so the
     /// store offset is `8 * index` — the same layout `FieldGet` reads.
     /// Unit-typed.
     FieldSet {
+        /// The record or tuple written.
         target: Box<Expr>,
+        /// The field's position.
         index: u32,
+        /// The value stored.
         value: Box<Expr>,
     },
     /// Construct a heap array `{ len, elems... }`; the expression's `ty`
     /// is the `Array(elem)` type.
     MakeArray {
+        /// The elements, in order.
         elems: Vec<Expr>,
     },
     /// `[init; len]` — a heap array of `len` slots, every one holding `init`,
@@ -1168,22 +1268,30 @@ pub enum ExprKind {
     /// `tests/runtime/array_repeat.nova` executes the case so a change to
     /// per-slot evaluation cannot happen silently.
     ArrayRepeat {
+        /// The value stored in every slot, evaluated once.
         init: Box<Expr>,
+        /// The number of slots, an `Int`.
         len: Box<Expr>,
     },
     /// Read `target[index]` (bounds-checked). `target` is an array.
     Index {
+        /// The array read.
         target: Box<Expr>,
+        /// The position read, an `Int`.
         index: Box<Expr>,
     },
     /// Assign `target[index] = value` (bounds-checked); unit-typed.
     IndexSet {
+        /// The array written.
         target: Box<Expr>,
+        /// The position written, an `Int`.
         index: Box<Expr>,
+        /// The value stored.
         value: Box<Expr>,
     },
     /// The length of an array (`arr.len()`).
     ArrayLen {
+        /// The array.
         target: Box<Expr>,
     },
     /// A trait method call, resolved to a concrete impl during monomorphization
@@ -1191,8 +1299,11 @@ pub enum ExprKind {
     /// a known type, or `Param(k)` inside a generic function (dispatch through
     /// that parameter's bound) until substitution makes it concrete.
     TraitCall {
+        /// The trait's definition.
         trait_id: DefId,
+        /// The method's index in the trait's methods.
         method: u32,
+        /// The `Self` type the call dispatches on.
         self_ty: Ty,
         /// The method's own generic arguments (`Param(1..)`), inferred per call
         /// site; empty for a non-generic trait method.
@@ -1204,60 +1315,88 @@ pub enum ExprKind {
         /// receiver that does not exist is not representable: there is nothing
         /// to lower, so no consumer can accidentally pass one.
         receiver: Option<Box<Expr>>,
+        /// The arguments after the receiver, in order.
         args: Vec<Expr>,
     },
     /// A non-short-circuit binary operation.
     Binary {
+        /// The operator.
         op: BinOp,
+        /// The left operand.
         lhs: Box<Expr>,
+        /// The right operand.
         rhs: Box<Expr>,
     },
     /// Short-circuit `&&`.
     LogicalAnd {
+        /// The left operand.
         lhs: Box<Expr>,
+        /// The right operand, evaluated only when `lhs` is true.
         rhs: Box<Expr>,
     },
     /// Short-circuit `||`.
     LogicalOr {
+        /// The left operand.
         lhs: Box<Expr>,
+        /// The right operand, evaluated only when `lhs` is false.
         rhs: Box<Expr>,
     },
+    /// A unary operation.
     Unary {
+        /// The operator.
         op: UnOp,
+        /// The operand.
         expr: Box<Expr>,
     },
     /// `let` binding as a unit-typed statement expression.
     Let {
+        /// The local bound.
         local: LocalId,
+        /// Its initial value.
         init: Box<Expr>,
     },
     /// Assignment to a mutable local; unit-typed.
     Assign {
+        /// The local assigned.
         local: LocalId,
+        /// The value assigned.
         value: Box<Expr>,
     },
     /// `{ stmts; trailing }` — value is `trailing` or unit.
     Block {
+        /// The statements, in order.
         stmts: Vec<Expr>,
+        /// The trailing expression whose value is the block's, if any.
         trailing: Option<Box<Expr>>,
     },
+    /// `if cond { then } else { else_ }`, the `else` optional.
     If {
+        /// The condition, a `Bool`.
         cond: Box<Expr>,
+        /// The branch taken when `cond` is true.
         then: Box<Expr>,
+        /// The branch taken when `cond` is false, if any.
         else_: Option<Box<Expr>>,
     },
+    /// A `while cond { body }` loop.
     While {
+        /// The condition, a `Bool`, tested before each iteration.
         cond: Box<Expr>,
+        /// The loop's body.
         body: Box<Expr>,
     },
     /// Exit the innermost enclosing loop; diverging (`Never`).
     Break,
     /// Skip to the next iteration of the innermost loop; diverging.
     Continue,
+    /// A `match` on `scrutinee`.
     Match {
+        /// The value matched.
         scrutinee: Box<Expr>,
+        /// The arms, in order.
         arms: Vec<Arm>,
     },
+    /// `return`, with its value if it has one; diverging (`Never`).
     Return(Option<Box<Expr>>),
     /// Convert a primitive to `String` (from string interpolation).
     ToStr(Box<Expr>),
@@ -1283,12 +1422,15 @@ pub enum ExprKind {
 /// One `match` arm.
 #[derive(Debug, Clone)]
 pub struct Arm {
+    /// The arm's pattern.
     pub pattern: Pattern,
     /// `pattern if guard => body`: a `Bool` the arm's bindings are in scope
     /// for, evaluated after they bind; when it is false, matching goes on
     /// with the next arm.
     pub guard: Option<Expr>,
+    /// The arm's body, evaluated when the pattern matches and the guard, if any, holds.
     pub body: Expr,
+    /// Where the arm is in the source; a written arm's is its pattern's.
     pub span: Span,
 }
 
@@ -1301,21 +1443,30 @@ pub enum Pattern {
     Wildcard,
     /// A binding, `n` or `mut n`, that matches anything.
     Bind(LocalId),
+    /// An `Int` literal.
     LitInt(i64),
+    /// A `Bool` literal.
     LitBool(bool),
+    /// A `String` literal.
     LitStr(String),
+    /// A `Char` literal.
     LitChar(char),
     /// An `Int` range, or a `Char` range by code point, with both ends
     /// included: `lo..hi` is stored as `lo..=hi - 1`. The checker refuses
     /// an empty range (E0101), so in a program that compiles `lo <= hi`.
     Range {
+        /// The lowest value matched.
         lo: i64,
+        /// The highest value matched, included.
         hi: i64,
     },
     /// `Variant(p, ...)`: one pattern per payload field.
     Variant {
+        /// The sum type's definition.
         sum: DefId,
+        /// The variant's index in the sum type's variants.
         variant: u32,
+        /// One pattern per payload field, in order.
         fields: Vec<Pattern>,
     },
     /// `(p1, ..., pn)`, n of one or more.
