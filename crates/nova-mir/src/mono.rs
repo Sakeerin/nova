@@ -16,6 +16,7 @@ use crate::{mangle, mir_ty, ExternDecl, Function, MirTy, Module, RtFunc, Stmt, T
 /// §5.4).
 #[derive(Debug, Default)]
 pub struct RuntimeImpls {
+    /// Each `std/rt` function's definition, by its name.
     pub functions: FxHashMap<String, DefId>,
 }
 

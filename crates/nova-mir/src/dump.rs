@@ -126,7 +126,9 @@ pub enum Reached<'a> {
     /// MIR's result: its diagnostics, or the module, after the async
     /// transform when `async_lowered`, as lowering left it otherwise.
     Lowered {
+        /// Lowering's result: the module, or MIR's diagnostics.
         result: &'a Result<Module, Vec<Diagnostic>>,
+        /// Whether the module is after the async transform.
         async_lowered: bool,
     },
 }
