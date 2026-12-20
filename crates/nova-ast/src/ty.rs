@@ -9,17 +9,23 @@ use crate::Path;
 pub enum Type {
     /// A named type, possibly with generic arguments: `Vec<Int>`, `String`.
     Path {
+        /// The type's name or path.
         path: Path,
+        /// The generic arguments in `<…>`, in order; empty without them.
         args: Vec<Spanned<Type>>,
     },
     /// A shared reference `&T` or mutable reference `&mut T`.
     Ref {
+        /// Whether it is `&mut`.
         is_mut: bool,
+        /// The referenced type.
         inner: Box<Spanned<Type>>,
     },
     /// A raw pointer `*T` or `*mut T` (unsafe only).
     Ptr {
+        /// Whether it is `*mut`.
         is_mut: bool,
+        /// The pointed-to type.
         inner: Box<Spanned<Type>>,
     },
     /// An array / slice type `[T]`.
@@ -28,7 +34,9 @@ pub enum Type {
     Tuple(Vec<Spanned<Type>>),
     /// A function type `fn(A, B) -> C`.
     Fn {
+        /// The parameters' types, in order.
         params: Vec<Spanned<Type>>,
+        /// The return type; the unit type `()` when no `->` is written.
         ret: Box<Spanned<Type>>,
     },
     /// The optional sugar `T?` (equivalent to `Option<T>`).
@@ -40,6 +48,8 @@ pub enum Type {
 /// A generic type parameter, e.g. `T: Display + Clone`.
 #[derive(Debug, Clone)]
 pub struct TypeParam {
+    /// The parameter's name.
     pub name: Spanned<String>,
+    /// The trait bounds after `:`, in order.
     pub bounds: Vec<Spanned<Path>>,
 }

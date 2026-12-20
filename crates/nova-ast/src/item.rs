@@ -14,8 +14,11 @@ pub use crate::expr::AssignOp;
 /// later is additive; narrowing it would not be.
 #[derive(Debug, Clone)]
 pub struct Attribute {
+    /// The name after the `@`.
     pub name: Spanned<String>,
+    /// The arguments in its parentheses, in order; empty without them.
     pub args: Vec<AttrArg>,
+    /// The span of the leading `@` alone, not of the whole attribute.
     pub span: Span,
 }
 
@@ -67,22 +70,29 @@ pub fn impl_type_name(ty: &Type) -> String {
 /// Visibility of a declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
+    /// Written `pub`.
     Pub,
+    /// Written without `pub`.
     Private,
 }
 
 /// A function parameter.
 #[derive(Debug, Clone)]
 pub struct Param {
+    /// Whether it is written `mut`.
     pub is_mut: bool,
+    /// The parameter's name.
     pub name: Spanned<String>,
+    /// Its type; `Type::Infer` for a `self` or a closure's parameter written without one.
     pub ty: Spanned<Type>,
 }
 
 /// A `where` clause bound, e.g. `T: Display + Clone`.
 #[derive(Debug, Clone)]
 pub struct WhereBound {
+    /// The type bounded.
     pub ty: Spanned<Type>,
+    /// The trait bounds after `:`, in order.
     pub bounds: Vec<Spanned<Path>>,
 }
 
@@ -93,17 +103,26 @@ pub struct Function {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// Whether it is written `async`.
     pub is_async: bool,
     /// Written `component Name(params) { … }` (RFC 0001): its return type is
     /// `std/ui`'s `View`, and `return_ty` is `None`.
     pub is_component: bool,
+    /// The function's name.
     pub name: Spanned<String>,
+    /// The type parameters in its `<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
+    /// The parameters, in order.
     pub params: Vec<Param>,
+    /// The return type after `->`; `None` when none is written.
     pub return_ty: Option<Spanned<Type>>,
+    /// The bounds of its `where` clause, in order.
     pub where_clause: Vec<WhereBound>,
+    /// The body.
     pub body: Spanned<Block>,
 }
 
@@ -114,10 +133,15 @@ pub struct Record {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// The record's name.
     pub name: Spanned<String>,
+    /// The type parameters in its `<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
+    /// The fields, in order.
     pub fields: Vec<RecordField>,
 }
 
@@ -128,8 +152,11 @@ pub struct RecordField {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// The field's name.
     pub name: Spanned<String>,
+    /// The field's type.
     pub ty: Spanned<Type>,
 }
 
@@ -145,10 +172,15 @@ pub struct TypeDecl {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// The declared type's name.
     pub name: Spanned<String>,
+    /// The type parameters in its `<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
+    /// What it declares: the aliased type, or the variants.
     pub def: TypeDef,
 }
 
@@ -168,6 +200,7 @@ pub struct Variant {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The variant's name.
     pub name: Spanned<String>,
     /// Fields of a tuple-style variant, e.g. `Ok(T)` has one field.
     pub fields: Vec<Spanned<Type>>,
@@ -180,16 +213,22 @@ pub struct TraitDecl {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// The trait's name.
     pub name: Spanned<String>,
+    /// The type parameters in its `<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
+    /// The supertraits of the `trait B: A` shorthand, in order.
     pub supertraits: Vec<Spanned<Path>>,
     /// A `where` clause on the trait itself (e.g. `trait B where Self: A`), as
     /// opposed to the `trait B: A` shorthand (stored in `supertraits`). Parsed
     /// but not otherwise supported yet — `nova-typeck` reports `E0900` for a
     /// non-empty clause here rather than acting on it.
     pub where_clause: Vec<WhereBound>,
+    /// The methods and associated types in its body, in order.
     pub items: Vec<TraitItem>,
 }
 
@@ -209,7 +248,9 @@ pub enum TraitItem {
     AssocType {
         /// The `///` lines before it, as on the items above.
         docs: Vec<Spanned<String>>,
+        /// The associated type's name.
         name: Spanned<String>,
+        /// The bounds after `:`, in order.
         bounds: Vec<Spanned<Path>>,
     },
 }
@@ -224,11 +265,17 @@ pub struct FunctionSig {
     /// A required trait method's attributes (6.3); an `extern` block's
     /// functions, which share this node, keep it empty.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `async`.
     pub is_async: bool,
+    /// The function's name.
     pub name: Spanned<String>,
+    /// The type parameters in its `<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
+    /// The parameters, in order.
     pub params: Vec<Param>,
+    /// The return type after `->`; `None` when none is written.
     pub return_ty: Option<Spanned<Type>>,
+    /// The bounds of its `where` clause, in order.
     pub where_clause: Vec<WhereBound>,
 }
 
@@ -239,13 +286,19 @@ pub struct ImplBlock {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// The type parameters in its `impl<…>`, in order.
     pub generics: Vec<crate::ty::TypeParam>,
     /// If `Some`, this is a trait impl: `impl Trait for Type`.
     pub trait_: Option<Spanned<Path>>,
+    /// The type the block is for: `T` in `impl T` or `impl Trait for T`.
     pub ty: Spanned<Type>,
+    /// The bounds of its `where` clause, in order.
     pub where_clause: Vec<WhereBound>,
+    /// The methods, in order.
     pub functions: Vec<Function>,
+    /// The associated constants, in order.
     pub consts: Vec<ConstDecl>,
     /// Associated types this impl binds (`type Item = Int`).
     ///
@@ -268,7 +321,9 @@ pub struct AssocTypeBinding {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The associated type's name: `Item` in `type Item = Int`.
     pub name: Spanned<String>,
+    /// The type bound to it: `Int` there.
     pub ty: Spanned<Type>,
 }
 
@@ -279,10 +334,15 @@ pub struct ConstDecl {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// Whether it is written `pub`.
     pub vis: Visibility,
+    /// The constant's name.
     pub name: Spanned<String>,
+    /// The declared type after `:`.
     pub ty: Spanned<Type>,
+    /// The value after `=`.
     pub value: Spanned<Expr>,
 }
 
@@ -293,8 +353,11 @@ pub struct Import {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// The path imported, before any `as` or `{…}`.
     pub path: Spanned<Path>,
+    /// How the import binds its names.
     pub kind: ImportKind,
 }
 
@@ -316,7 +379,9 @@ pub struct Module {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// The module's path.
     pub path: Spanned<Path>,
 }
 
@@ -327,13 +392,17 @@ pub struct ExternBlock {
     /// the `///` (spec
     /// `docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md` §4).
     pub docs: Vec<Spanned<String>>,
+    /// The attributes before it, in order.
     pub attrs: Vec<Attribute>,
+    /// The ABI string after `extern`, without its quotes; `None` without one.
     pub abi: Option<String>,
+    /// The functions it declares, in order.
     pub items: Vec<ExternItem>,
 }
 
 /// An item inside an `extern` block.
 #[derive(Debug, Clone)]
 pub enum ExternItem {
+    /// A function's signature; it has no body.
     Fn(FunctionSig),
 }
