@@ -26,6 +26,7 @@ pub trait Reader {
 
 /// A local index, read from its directory.
 pub struct LocalReader {
+    /// The index's directory.
     pub dir: PathBuf,
 }
 
@@ -44,11 +45,14 @@ impl Reader for LocalReader {
 
 /// An index read over HTTP from `base`, its canonical URL.
 pub struct HttpReader {
+    /// The index's canonical URL, ending in `/`.
     pub base: String,
+    /// The HTTP client it reads with.
     pub http: Http,
 }
 
 impl HttpReader {
+    /// A reader of the index at `base`.
     pub fn new(base: &str) -> HttpReader {
         HttpReader {
             base: base.to_string(),
@@ -82,10 +86,12 @@ pub fn reader_for(index: &Index) -> Box<dyn Reader> {
 /// that do not parse are kept for the command to print.
 pub struct View<'a> {
     reader: &'a mut dyn Reader,
+    /// The notes about lines that do not parse, for the command to print.
     pub notes: Vec<String>,
 }
 
 impl<'a> View<'a> {
+    /// A view through `reader`, with no notes yet.
     pub fn new(reader: &'a mut dyn Reader) -> View<'a> {
         View {
             reader,

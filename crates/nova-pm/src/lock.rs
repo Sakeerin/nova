@@ -24,7 +24,9 @@ pub struct Lock {
 /// One registry package of a [`Lock`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockedPackage {
+    /// The package's name.
     pub name: String,
+    /// The version locked.
     pub version: Version,
     /// The SHA-256 of its tarball, 64 lower-case hex digits.
     pub checksum: String,
@@ -33,6 +35,7 @@ pub struct LockedPackage {
 }
 
 impl Lock {
+    /// The locked package named `name`, if any.
     pub fn find(&self, name: &str) -> Option<&LockedPackage> {
         self.packages.iter().find(|p| p.name == name)
     }

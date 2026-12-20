@@ -23,10 +23,12 @@ pub struct SyncRequest<'a> {
     /// Whether the root's dev-dependencies are resolved. Publishing's
     /// verification resolves none.
     pub dev: bool,
+    /// Which locked versions the resolution may change.
     pub unlock: Unlock,
     /// Whether to write `nova.lock`. `nova add` writes it itself, with
     /// `nova.toml`, once both pass.
     pub write: bool,
+    /// The index the dependencies are resolved against.
     pub index: &'a Index,
     /// How index files are read: for a GitHub index while publishing,
     /// through the API; otherwise [`crate::reader_for`]'s.

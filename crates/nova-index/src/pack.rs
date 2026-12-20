@@ -12,6 +12,7 @@ pub const MAX_TARBALL: u64 = 10 * 1024 * 1024;
 /// A packed package.
 #[derive(Debug, Clone)]
 pub struct Packed {
+    /// The gzipped tarball.
     pub bytes: Vec<u8>,
     /// How many files it holds.
     pub files: usize,

@@ -925,7 +925,7 @@ fn every_unsafe_is_in_the_inventory() {
 /// its docs, and leaves this list in the same commit (spec
 /// `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`
 /// §3.5, §7).
-const NOT_YET: [&str; 4] = ["nova-index", "nova-playground", "nova-pm", "nova-runtime"];
+const NOT_YET: [&str; 2] = ["nova-playground", "nova-runtime"];
 
 /// What in the file `rel` (text `src`), outside its test code, names
 /// `missing_docs` or slips past it, each as `rel:line: what`: a level,

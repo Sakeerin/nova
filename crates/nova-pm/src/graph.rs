@@ -26,6 +26,7 @@ pub struct PackageId(pub u32);
 pub struct Edge {
     /// The name the dependent imports it by (spec §3.4).
     pub import_name: String,
+    /// The package it resolved to.
     pub package: PackageId,
     /// The entry in the declaring manifest.
     pub span: Span,
@@ -34,21 +35,27 @@ pub struct Edge {
 /// One package of a [`Graph`].
 #[derive(Debug, Clone)]
 pub struct GraphPackage {
+    /// The package's name, from its manifest.
     pub name: String,
+    /// The name it is imported by: its name with each `-` replaced by `_`.
     pub import_name: String,
     /// Where its files are read: the root as the caller spelled it, and a
     /// dependency joined onto its declarer's `dir`, such as `../geom`.
     pub dir: PathBuf,
     /// [`real_path`] of `dir`, which identifies the package (spec §3.3).
     pub canonical: PathBuf,
+    /// Its parsed `nova.toml`.
     pub manifest: Manifest,
     /// Its `nova.toml`, in the caller's `FileDb`.
     pub manifest_file: FileId,
+    /// Whether it has a `src/lib.nova`.
     pub has_lib: bool,
+    /// Whether it has a `src/main.nova`.
     pub has_main: bool,
     /// Whether it was found in the registry directory (spec 3.3b §5.4).
     /// Its warnings are not shown.
     pub registry: bool,
+    /// Its `[dependencies]` that resolved.
     pub dependencies: Vec<Edge>,
     /// Read for the root package only (spec §3.3).
     pub dev_dependencies: Vec<Edge>,
@@ -62,10 +69,13 @@ pub struct Graph {
 }
 
 impl Graph {
+    /// The root package.
     pub fn root(&self) -> &GraphPackage {
         &self.packages[0]
     }
 
+    /// Package `id`.
+    /// Panics if `id` is not a package of this graph.
     pub fn package(&self, id: PackageId) -> &GraphPackage {
         &self.packages[id.0 as usize]
     }
