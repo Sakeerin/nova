@@ -4,98 +4,181 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     // --- Keywords ---
+    /// The keyword `let`.
     Let,
+    /// The keyword `mut`.
     Mut,
+    /// The keyword `const`.
     Const,
+    /// The keyword `fn`.
     Fn,
+    /// The keyword `return`.
     Return,
+    /// The keyword `if`.
     If,
+    /// The keyword `else`.
     Else,
+    /// The keyword `while`.
     While,
+    /// The keyword `for`.
     For,
+    /// The keyword `in`.
     In,
+    /// The keyword `break`.
     Break,
+    /// The keyword `continue`.
     Continue,
+    /// The keyword `match`.
     Match,
+    /// The keyword `type`.
     Type,
+    /// The keyword `record`.
     Record,
+    /// The keyword `trait`.
     Trait,
+    /// The keyword `impl`.
     Impl,
+    /// The keyword `import`.
     Import,
+    /// The keyword `module`.
     Module,
+    /// The keyword `pub`.
     Pub,
+    /// The keyword `async`.
     Async,
+    /// The keyword `await`.
     Await,
+    /// The keyword `extern`.
     Extern,
+    /// The keyword `unsafe`.
     Unsafe,
+    /// The keyword `true`.
     True,
+    /// The keyword `false`.
     False,
+    /// The keyword `as`.
     As,
+    /// The keyword `is`.
     Is,
+    /// The keyword `where`.
     Where,
+    /// The keyword `with`.
     With,
+    /// The keyword `self`.
     SelfLower,
+    /// The keyword `Self`.
     SelfUpper,
 
     // --- Punctuation ---
+    /// The token `(`.
     LParen,
+    /// The token `)`.
     RParen,
+    /// The token `[`.
     LBracket,
+    /// The token `]`.
     RBracket,
+    /// The token `{`.
     LBrace,
+    /// The token `}`, where it closes no `${…}` hole.
     RBrace,
+    /// The token `,`.
     Comma,
+    /// The token `;`.
     Semicolon,
+    /// The token `:`.
     Colon,
+    /// The token `::`.
     ColonColon,
+    /// The token `->`.
     Arrow,
+    /// The token `=>`.
     FatArrow,
+    /// The token `.`.
     Dot,
+    /// The token `..`.
     DotDot,
+    /// The token `..=`.
     DotDotEq,
+    /// The token `@`.
     At,
+    /// The token `?`.
     Question,
 
     // Comparison / assignment
+    /// The token `=`.
     Eq,
+    /// The token `==`.
     EqEq,
+    /// The token `!=`.
     BangEq,
+    /// The token `<`.
     Lt,
+    /// The token `<=`.
     LtEq,
+    /// The token `>`.
     Gt,
+    /// The token `>=`.
     GtEq,
+    /// The token `&&`.
     AmpAmp,
+    /// The token `||`.
     PipePipe,
+    /// The token `!`.
     Bang,
 
     // Arithmetic
+    /// The token `+`.
     Plus,
+    /// The token `-`.
     Minus,
+    /// The token `*`.
     Star,
+    /// The token `/`.
     Slash,
+    /// The token `%`.
     Percent,
+    /// The token `+=`.
     PlusEq,
+    /// The token `-=`.
     MinusEq,
+    /// The token `*=`.
     StarEq,
+    /// The token `/=`.
     SlashEq,
+    /// The token `%=`.
     PercentEq,
 
     // Bitwise
+    /// The token `&`.
     Amp,
+    /// The token `|`.
     Pipe,
+    /// The token `^`.
     Caret,
+    /// The token `~`.
     Tilde,
+    /// The token `<<`.
     LtLt,
+    /// The token `>>`.
     GtGt,
+    /// The token `&=`.
     AmpEq,
+    /// The token `|=`.
     PipeEq,
+    /// The token `^=`.
     CaretEq,
+    /// The token `<<=`.
     LtLtEq,
+    /// The token `>>=`.
     GtGtEq,
 
     // --- Literals ---
+    /// An integer literal, decimal, `0x` hex, `0o` octal or `0b` binary, `_`s allowed: its value.
     Int(i64),
+    /// A float literal, with a fraction or an exponent, `_`s allowed: its value.
     Float(f64),
+    /// A char literal: its character, with any escape read.
     Char(char),
 
     // --- String tokens (state machine output) ---
@@ -113,11 +196,13 @@ pub enum Token {
     RawStr(String),
 
     // --- Identifiers / comments ---
+    /// An identifier: its text.
     Ident(String),
     /// `/// doc comment text` (without the leading `///`).
     DocComment(String),
 
     // --- End of file ---
+    /// The end of the file: the last token, always present.
     Eof,
 }
 
