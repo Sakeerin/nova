@@ -16,6 +16,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 mod async_lower;
 pub mod dump;
@@ -68,6 +70,7 @@ pub struct BlockId(pub u32);
 /// A monomorphized module ready for codegen.
 #[derive(Debug, Default)]
 pub struct Module {
+    /// The monomorphized functions.
     pub functions: Vec<Function>,
     /// `extern` (FFI) symbols the program calls, to be declared as imports.
     pub externs: Vec<ExternDecl>,
@@ -90,7 +93,9 @@ pub struct ExternDecl {
     pub symbol: String,
     /// A C function, or the shim's JS (spec 4.2 §3.1).
     pub abi: ExternAbi,
+    /// The parameters' classes, in order.
     pub params: Vec<MirTy>,
+    /// The return value's class.
     pub ret: MirTy,
 }
 
@@ -108,8 +113,11 @@ pub struct Function {
     /// `1..=params` are the real parameters, and `capture_count` captured
     /// values are loaded from the environment at entry.
     pub takes_env: bool,
+    /// The number of captured values loaded from the environment at entry.
     pub capture_count: u32,
+    /// Each temporary's class, indexed by [`Temp`].
     pub temps: Vec<MirTy>,
+    /// The return value's class.
     pub ret: MirTy,
     /// Still awaiting the async state-machine transform: this function was
     /// lowered from an `async fn` body, so `ret` is the class of the value the
@@ -123,21 +131,27 @@ pub struct Function {
     /// wherever the output type happens to share a register class with a
     /// pointer, a verifier error where it does not.
     pub is_async: bool,
+    /// The basic blocks, indexed by [`BlockId`].
     pub blocks: Vec<Block>,
 }
 
 /// A basic block: straight-line statements plus one terminator.
 #[derive(Debug)]
 pub struct Block {
+    /// The statements, in order.
     pub stmts: Vec<Stmt>,
+    /// The terminator that ends the block.
     pub term: Terminator,
 }
 
 /// Numeric class of a binary operation's operands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperandClass {
+    /// Integer operands: every type but `Float` and `Bool`, `Int` and `Char` among them.
     Int,
+    /// `Float` operands.
     Float,
+    /// `Bool` operands.
     Bool,
 }
 
@@ -1128,42 +1142,66 @@ impl RtFunc {
 /// A single 3-address statement.
 #[derive(Debug)]
 pub enum Stmt {
+    /// Set the temp to an integer constant.
     ConstInt(Temp, i64),
+    /// Set the temp to a float constant.
     ConstFloat(Temp, f64),
+    /// Set the temp to a boolean constant.
     ConstBool(Temp, bool),
     /// Interned string literal; codegen emits it as module data.
     ConstStr(Temp, String),
+    /// Set the temp to the unit value, which has no runtime value.
     ConstUnit(Temp),
+    /// Copy `src` into `dst`.
     Copy {
+        /// The temp written.
         dst: Temp,
+        /// The temp read.
         src: Temp,
     },
+    /// A binary operation, `dst = lhs op rhs`.
     Bin {
+        /// The result.
         dst: Temp,
+        /// The operator.
         op: hir::BinOp,
+        /// The operands' class.
         class: OperandClass,
+        /// The left operand.
         lhs: Temp,
+        /// The right operand.
         rhs: Temp,
     },
+    /// Numeric negation, `dst = -src`.
     Neg {
+        /// The result.
         dst: Temp,
+        /// The operand's class.
         class: OperandClass,
+        /// The operand.
         src: Temp,
     },
     /// Boolean not.
     Not {
+        /// The result.
         dst: Temp,
+        /// The operand.
         src: Temp,
     },
     /// Bitwise not (I64).
     BitNot {
+        /// The result.
         dst: Temp,
+        /// The operand.
         src: Temp,
     },
     /// Direct call to another Nova function by mangled name.
     Call {
+        /// The result, or `None` when the call produces no value.
         dst: Option<Temp>,
+        /// The callee's mangled name.
         callee: String,
+        /// The arguments, in order.
         args: Vec<Temp>,
     },
     /// Indirect call through a function value (fat pointer). `callee` is a
@@ -1171,10 +1209,15 @@ pub enum Stmt {
     /// `code_ptr(env_ptr, args...)`. `params` are the real parameter
     /// classes (excluding the leading env).
     CallIndirect {
+        /// The result, or `None` when the call produces no value.
         dst: Option<Temp>,
+        /// The function value called.
         callee: Temp,
+        /// The real parameters' classes, in order.
         params: Vec<MirTy>,
+        /// The return value's class.
         ret: MirTy,
+        /// The arguments, in order, without the environment pointer.
         args: Vec<Temp>,
     },
     /// A suspend point — `future.await` — before the async state-machine
@@ -1196,64 +1239,93 @@ pub enum Stmt {
     /// awaited output is unit, matching `Call`'s convention for a call that
     /// produces no value.
     Await {
+        /// The awaited value, or `None` when it is unit.
         dst: Option<Temp>,
+        /// The future awaited.
         future: Temp,
     },
     /// Call into the Nova runtime.
     CallRuntime {
+        /// The result, or `None` when the call produces no value.
         dst: Option<Temp>,
+        /// The runtime function called.
         func: RtFunc,
+        /// The arguments, in order.
         args: Vec<Temp>,
     },
     /// Build a function value: a 2-word fat pointer `{ code_ptr, env_ptr }`.
     /// `code` is the mangled callee whose address is `code_ptr`; `captures`
     /// are stored into a freshly allocated environment (empty → null env).
     MakeClosure {
+        /// The function value built.
         dst: Temp,
+        /// The code function's mangled name.
         code: String,
+        /// The captured values with their classes, in the environment's order.
         captures: Vec<(Temp, MirTy)>,
     },
     /// Allocate and initialize a sum value: `{ tag, fields... }`.
     MakeSum {
+        /// The sum value built.
         dst: Temp,
+        /// The variant's tag.
         tag: u32,
+        /// The payload's values with their classes, in order.
         fields: Vec<(Temp, MirTy)>,
     },
     /// Load the tag of a sum value.
     SumTag {
+        /// The tag loaded.
         dst: Temp,
+        /// The sum value.
         sum: Temp,
     },
     /// Load payload field `index` of a sum value.
     SumField {
+        /// The field's value.
         dst: Temp,
+        /// The sum value.
         sum: Temp,
+        /// The field's position in the payload.
         index: u32,
+        /// The field's class.
         ty: MirTy,
     },
     /// Allocate and initialize a record value `{ fields... }` (no tag).
     MakeRecord {
+        /// The record value built.
         dst: Temp,
+        /// The fields' values with their classes, in order.
         fields: Vec<(Temp, MirTy)>,
     },
     /// Load field `index` of a record value.
     RecordField {
+        /// The field's value.
         dst: Temp,
+        /// The record value.
         record: Temp,
+        /// The field's position.
         index: u32,
+        /// The field's class.
         ty: MirTy,
     },
     /// Store field `index` of a record. Mirrors `RecordField`'s `8 * index`
     /// offset, so reads and writes stay in the same layout.
     SetField {
+        /// The record value.
         record: Temp,
+        /// The field's position.
         index: u32,
+        /// The value stored.
         value: Temp,
+        /// The field's class.
         ty: MirTy,
     },
     /// Allocate and initialize an array `{ len, elems... }`.
     MakeArray {
+        /// The array built.
         dst: Temp,
+        /// The elements' values with their classes, in order.
         elems: Vec<(Temp, MirTy)>,
     },
     /// Allocate an array of `len` elements: `8 + 8*len` zeroed bytes with `len`
@@ -1279,33 +1351,48 @@ pub enum Stmt {
     ///
     /// Aborting up front reports the mistake where it was made instead.
     ArrayAlloc {
+        /// The array allocated.
         dst: Temp,
+        /// The number of elements.
         len: Temp,
     },
     /// Load the length (element count) of an array.
     ArrayLen {
+        /// The length loaded.
         dst: Temp,
+        /// The array.
         arr: Temp,
     },
     /// Load `arr[index]` (dynamic index; caller has bounds-checked).
     ArrayGet {
+        /// The element's value.
         dst: Temp,
+        /// The array.
         arr: Temp,
+        /// The element's position.
         index: Temp,
+        /// The element's class.
         ty: MirTy,
     },
     /// Store `arr[index] = value` (dynamic index; caller has bounds-checked).
     ArraySet {
+        /// The array.
         arr: Temp,
+        /// The element's position.
         index: Temp,
+        /// The value stored.
         value: Temp,
+        /// The element's class.
         ty: MirTy,
     },
     /// A memory access in line: see [`MemOp`]. `dst` is `None` exactly for
     /// the stores, `Copy`, `Fill` and `Abort`.
     Mem {
+        /// The result, or `None` for an operation with none.
         dst: Option<Temp>,
+        /// The memory operation.
         op: MemOp,
+        /// The operation's arguments, in the order [`MemOp`]'s docs give.
         args: Vec<Temp>,
     },
 }
@@ -1352,18 +1439,27 @@ pub enum MemOp {
 /// Block terminators.
 #[derive(Debug)]
 pub enum Terminator {
+    /// Jump to the block.
     Goto(BlockId),
+    /// Go to `then_` when `cond` is true, to `else_` otherwise.
     Branch {
+        /// The condition, a boolean.
         cond: Temp,
+        /// The block taken when `cond` is true.
         then_: BlockId,
+        /// The block taken when `cond` is false.
         else_: BlockId,
     },
     /// Multi-way branch on an integer discriminant (sum tag or Int value).
     Switch {
+        /// The discriminant.
         disc: Temp,
+        /// The `(value, block)` pairs: the block taken when `disc` equals the value.
         arms: Vec<(i64, BlockId)>,
+        /// The block taken when no arm's value equals `disc`.
         default: BlockId,
     },
+    /// Return from the function, with the value if there is one.
     Return(Option<Temp>),
     /// Unreachable (e.g. the default of an exhaustive match).
     Trap,
