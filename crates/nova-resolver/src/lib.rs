@@ -13,6 +13,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 use indexmap::IndexMap;
 use nova_ast::item::{AttrArg, Attribute, ExternItem, Import, ImportKind, TypeDef};
@@ -1469,33 +1471,59 @@ pub const RESERVED_TYPE_NAMES: [&str; 7] =
 #[derive(Debug, Clone)]
 pub enum DefKind {
     /// A function; the payload is the index of the item in `File::items`.
-    Fn { item_index: usize },
+    Fn {
+        /// The function's index in `File::items`.
+        item_index: usize,
+    },
     /// A sum type declaration with its variants.
     Sum {
+        /// The sum type's index in `File::items`.
         item_index: usize,
+        /// Its variants, in declaration order.
         variants: Vec<VariantDef>,
     },
     /// A record (struct) declaration.
-    Record { item_index: usize },
+    Record {
+        /// The record's index in `File::items`.
+        item_index: usize,
+    },
     /// A constant; payload is the item index.
-    Const { item_index: usize },
+    Const {
+        /// The constant's index in `File::items`.
+        item_index: usize,
+    },
     /// A trait declaration.
-    Trait { item_index: usize },
+    Trait {
+        /// The trait's index in `File::items`.
+        item_index: usize,
+    },
     /// A method: an `ast::Function` living inside an impl block, or a
     /// trait's default-method body. `method_index` selects it within the
     /// owner (impl `functions`, or the trait's provided items).
     Method {
+        /// The index in `File::items` of the impl or trait that holds it.
         item_index: usize,
+        /// Its index within the owner: the impl's `functions`, or the trait's
+        /// provided items.
         method_index: usize,
+        /// Whether it is an impl's method or a trait's default method.
         owner: MethodOwner,
     },
     /// An `extern` function declaration (a C-ABI import, no Nova body).
     /// `fn_index` selects the declaration within the extern block's `items`.
-    ExternFn { item_index: usize, fn_index: usize },
+    ExternFn {
+        /// The `extern` block's index in `File::items`.
+        item_index: usize,
+        /// The declaration's index in the block's `items`.
+        fn_index: usize,
+    },
     /// An associated type declared in a trait (`type Item`). Carries its
     /// owning trait so a projection can be checked against the right trait
     /// without a separate lookup table.
-    AssocType { trait_def: DefId },
+    AssocType {
+        /// The trait that declares it.
+        trait_def: DefId,
+    },
 }
 
 /// Where a [`DefKind::Method`] lives.
@@ -1511,7 +1539,9 @@ pub enum MethodOwner {
 /// One variant of a sum type.
 #[derive(Debug, Clone)]
 pub struct VariantDef {
+    /// The variant's name.
     pub name: String,
+    /// The span of its name.
     pub span: Span,
     /// Number of payload fields (types live in the AST, indexed by the parent).
     pub arity: usize,
@@ -1520,8 +1550,11 @@ pub struct VariantDef {
 /// A single top-level definition.
 #[derive(Debug, Clone)]
 pub struct Def {
+    /// The definition's name.
     pub name: String,
+    /// The span of its name.
     pub span: Span,
+    /// What kind of definition it is.
     pub kind: DefKind,
 }
 
@@ -1744,8 +1777,11 @@ impl Definitions {
 /// §4.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Exported {
+    /// The value it names, if any: a definition, a variant or a builtin.
     pub value: Option<Res>,
+    /// The type it names, if any.
     pub ty: Option<DefId>,
+    /// The trait it names, if any.
     pub trait_def: Option<DefId>,
 }
 
@@ -1834,6 +1870,7 @@ pub struct ModuleSource<'a> {
     /// A label for the module. Messages print an import as written, so the
     /// label is never a lookup key.
     pub name: String,
+    /// The module's parsed file.
     pub file: &'a File,
     /// What each import names, by its first segment. An import missing here
     /// is "cannot find module".
@@ -2010,8 +2047,11 @@ fn push_def(defs: &mut Vec<Def>, def: Def) -> DefId {
 /// silently disagree between the two only if this order never does either.
 #[derive(Debug, Clone)]
 pub struct TestFn {
+    /// The test function's definition.
     pub def_id: DefId,
+    /// The test function's name.
     pub name: String,
+    /// Whether it is `@test(should_panic)`, so that it passes only by panicking.
     pub should_panic: bool,
 }
 
@@ -2022,9 +2062,13 @@ pub struct TestFn {
 /// `item_index`es index into it.
 #[derive(Debug)]
 pub struct ResolveResult {
+    /// The file's namespaces, over the merged file's items.
     pub definitions: Definitions,
+    /// The merged file: the input and the implicit std modules.
     pub file: File,
+    /// The resolver's diagnostics.
     pub diagnostics: Vec<Diagnostic>,
+    /// The well-formed `@test` functions, in source order.
     pub tests: Vec<TestFn>,
 }
 
@@ -2033,9 +2077,13 @@ pub struct ResolveResult {
 /// file's `item_index`es are what `Definitions` refers to, so downstream
 /// stages consume both together.
 pub struct ProgramResolution {
+    /// The merged file: every module's items, the std modules' last.
     pub file: File,
+    /// The program's namespaces, over the merged file's items.
     pub definitions: Definitions,
+    /// The resolver's diagnostics.
     pub diagnostics: Vec<Diagnostic>,
+    /// The well-formed `@test` functions, in source order.
     pub tests: Vec<TestFn>,
     /// The occurrences of import items, for the language server's index
     /// (spec 3.4a §3.3). Always filled; the driver merges them only when

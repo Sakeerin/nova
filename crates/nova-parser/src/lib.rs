@@ -23,6 +23,8 @@
 
 // No `unsafe` in this crate (docs/security/unsafe.md).
 #![forbid(unsafe_code)]
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
 
 mod dump;
 mod error;
@@ -55,6 +57,7 @@ pub fn parse(tokens: &Tokens, file: FileId) -> (Option<File>, Vec<ParseError>) {
 pub struct Parsed {
     /// The file, with every item that parsed.
     pub file: File,
+    /// Every parse error, in the order found.
     pub errors: Vec<ParseError>,
     /// The names of the top-level items dropped after their names were
     /// read: `fn f(x: Int {` drops `f`.

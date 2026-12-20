@@ -925,17 +925,14 @@ fn every_unsafe_is_in_the_inventory() {
 /// its docs, and leaves this list in the same commit (spec
 /// `docs/superpowers/specs/2026-12-19-phase-6-7a-missing-docs-design.md`
 /// §3.5, §7).
-const NOT_YET: [&str; 10] = [
+const NOT_YET: [&str; 7] = [
     "nova-diagnostics",
     "nova-driver",
     "nova-fmt",
     "nova-index",
-    "nova-parser",
     "nova-playground",
     "nova-pm",
-    "nova-resolver",
     "nova-runtime",
-    "nova-typeck",
 ];
 
 /// What in the file `rel` (text `src`), outside its test code, names

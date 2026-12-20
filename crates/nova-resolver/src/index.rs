@@ -13,7 +13,9 @@ use crate::{Builtin, DefId, DefKind, Definitions, ModuleId};
 /// Whether an occurrence declares its target or uses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
+    /// The occurrence declares its target.
     Declaration,
+    /// The occurrence uses its target.
     Use,
 }
 
@@ -23,7 +25,9 @@ pub enum Target {
     /// A function, extern function, const, record, sum type, trait, impl
     /// method or associated type.
     Def(DefId),
+    /// A variant: its sum type, and its index among the sum type's variants.
     Variant(DefId, u32),
+    /// A record's field: the record, and the field's index among its fields.
     Field(DefId, u32),
     /// A trait's method, by its index in the checker's list of the trait's
     /// methods.
@@ -32,7 +36,9 @@ pub enum Target {
     Local(Span),
     /// A type parameter, named by its declaration's span.
     TypeParam(Span),
+    /// A module.
     Module(ModuleId),
+    /// A compiler builtin.
     Builtin(Builtin),
     /// An array's `len`.
     BuiltinMethod(&'static str),
@@ -43,7 +49,9 @@ pub enum Target {
 /// How a local was declared, for semantic tokens (spec 3.4b §7.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalFlags {
+    /// Whether the local is a parameter.
     pub parameter: bool,
+    /// Whether the local is declared `mut`.
     pub mutable: bool,
 }
 
@@ -52,7 +60,9 @@ pub struct LocalFlags {
 pub struct Occurrence {
     /// The name's own token, not the expression around it.
     pub span: Span,
+    /// Whether the name declares its target or uses it.
     pub role: Role,
+    /// What the name means.
     pub target: Target,
     /// A shorthand field `{ x }`, which is a field and a value at once.
     pub shorthand: bool,
@@ -61,6 +71,7 @@ pub struct Occurrence {
 /// Every name an analysis resolved (spec §3.1).
 #[derive(Debug, Clone, Default)]
 pub struct Index {
+    /// Every occurrence recorded, each once, in recording order.
     pub occurrences: Vec<Occurrence>,
     /// Each impl method that implements a trait's method.
     pub implements: Vec<(DefId, (DefId, u32))>,
@@ -93,6 +104,7 @@ impl Index {
         }
     }
 
+    /// Whether this occurrence is recorded.
     pub fn has(&self, span: Span, role: Role, target: Target) -> bool {
         self.seen.contains(&(span, role, target))
     }
@@ -142,6 +154,7 @@ impl Index {
             .collect()
     }
 
+    /// The first occurrence recorded that declares `target`, if any.
     pub fn declaration(&self, target: &Target) -> Option<&Occurrence> {
         self.occurrences
             .iter()
