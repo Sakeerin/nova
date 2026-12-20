@@ -40,14 +40,16 @@ pub enum Outcome {
         wasm: Vec<u8>,
         /// `app.js`, the module's JavaScript shim.
         js: String,
-        /// Whether it calls std's `extern "js"` functions (`std/dom`, `std/ui`).
+        /// Whether it calls `std/dom`'s `extern "js"` functions, so it draws on
+        /// a page.
         page: bool,
         /// Its warnings, rendered as `nova` renders them.
         warnings: String,
     },
     /// The diagnostics as `nova` renders them (or a limit's), the errors.
     Failed {
-        /// The diagnostics as `nova` renders them, or a limit's error.
+        /// The diagnostics as `nova` renders them, then a limit's error if one
+        /// ended the build.
         text: String,
         /// How many errors there are.
         errors: usize,

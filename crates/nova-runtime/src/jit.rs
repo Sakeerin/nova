@@ -6,9 +6,10 @@
 //! loaded, and on glibc the math functions (`sqrt`, `pow`, `fmod`, `sin`,
 //! ...) live in `libm.so.6`, which the `nova` executable does not load, so
 //! each was `E0902` under `nova run` while `nova build`'s link, with `-lm`,
-//! found it. `lookup` searches the process as the default does, then
-//! libm, which it opens once. macOS's libSystem and Windows' `ucrtbase.dll`
-//! hold the math functions already, so this module is Linux's alone.
+//! found it. [`lookup`](crate::jit::lookup) searches the process as the
+//! default does, then libm, which it opens once. macOS's libSystem and
+//! Windows' `ucrtbase.dll` hold the math functions already, so this module
+//! is Linux's alone.
 //!
 //! Not part of the runtime's C ABI: no `nova_rt_` symbol and no `RtFunc`;
 //! only `nova-codegen-cranelift`'s `compile_jit` calls it.

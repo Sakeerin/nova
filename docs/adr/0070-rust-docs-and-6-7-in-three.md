@@ -38,9 +38,10 @@ in English:
   line, and rustdoc passes") (§6, §7). **L8**
   "เขียน doc ไม่เปลี่ยน visibility (แนะนำ)" ("write the doc, do not change
   visibility") (§8).
-- **On the spec's draft:** on R10, "แก้ใน commit แยก ถ้าเกิน ~100
-  จุดนำมาถาม (แนะนำ)" ("fixed in a commit of their own; past about 100,
-  brought to the user"): today's rustdoc warnings (§6). On R7,
+- **On the spec's draft:** on R10,
+  "แก้ใน commit แยก ถ้าเกิน ~100 จุดนำมาถาม (แนะนำ)"
+  ("fixed in a commit of their own; past about 100, brought to the
+  user"): today's rustdoc warnings (§6). On R7,
   "ตรวจทั้ง workspace รวม binary (แนะนำ)" ("check the whole workspace,
   the binaries included") (§6). And the spec, "อนุมัติ (แนะนำ)"
   ("approve"), with R1 to R15.
@@ -69,8 +70,8 @@ the references. Its gate is gate item 3 but for the book
 `missing_docs`, denied through clippy's `-D warnings`"
 (`docs/phase-6-plan.md:333-334`), and ADR 0062's decision 6 named
 "`missing_docs` on the Rust library crates"
-(`docs/adr/0062-phase-6-scope.md:159`). Risk 5 allows a prose sub-phase
-to split (`docs/phase-6-plan.md:1008-1011`). At `07027df9`
+(`docs/adr/0062-phase-6-scope.md:159-160`). Risk 5 allows a prose
+sub-phase to split (`docs/phase-6-plan.md:1008-1011`). At `07027df9`
 `CONTRIBUTING.md` said "All public items have rustdoc", which nothing
 enforced: no manifest or attribute named `missing_docs`, the lint is
 allow-by-default, and with it on rustc reported 755 undocumented public
@@ -148,9 +149,11 @@ names the lint or slips past it:
   their own, each holding only whitespace, or `#[doc = ""]`; a blank
   `///` line inside a longer doc is not one (U2, the user's word);
 - no `#[doc(hidden)]`, inner or outer, which the lint does not read past
-  (U3, the user's word).
+  (U3, the user's word);
+- neither `doc(hidden)` nor an empty `doc = ""` under a `cfg_attr`, inner
+  or outer, at any depth (the review's R3).
 
-None of the last three is in the tree. A library added later is found
+None of the last four is in the tree. A library added later is found
 as the others are and must deny the lint. The binaries are not read.
 The plan lands the test before the docs with a list, `NOT_YET`, of the
 14 libraries still to document, each crate commit taking its crates off
@@ -158,6 +161,13 @@ and the last removing it; a library on the list must not deny the lint
 yet, so the list cannot go stale. Its units:
 `a_root_lint_is_read_from_its_inner_attributes`, with `missing_docs`
 cases, and `rule_2_reads_the_lint_s_attributes_and_empty_or_hidden_docs`.
+
+Rule 2 does not read, and the tree holds none of: an empty run of `//!`
+lines; an empty doc written `#[doc = r""]` or `#[doc = "\n"]`, or built
+by `concat!` or `include_str!`; `#[expect(missing_docs)]`, which only the
+MSRV job's 1.78 refuses today. Nor does rule 9 read
+`CARGO_ENCODED_RUSTDOCFLAGS` at the job's or the workflow's level, which
+cargo prefers to the step's `RUSTDOCFLAGS`.
 
 ### 6. The rustdoc check (L7, R7, R10)
 
@@ -191,7 +201,11 @@ the function that exists. The other 7, `invalid_html_tags` on
 `crates/nova-cli/src/cmd/run.rs`, which are `nova build --help`'s text,
 held by `crates/nova-cli/tests/snapshots/stability__help_build.snap`: by
 the user's word, `#[allow(rustdoc::invalid_html_tags)]` on `BuildCmd`
-alone, with a two-line comment, and the help text unchanged.
+alone, with a two-line comment, and the help text unchanged. These
+counts are Linux's: rustdoc there reads no doc of an item gated to Windows
+or macOS (§12). The review's fixes made twelve of the dropped links in
+`nova-runtime`'s module docs, which name public items, links again, each
+by a `crate::` path, which resolves in either scope.
 
 ### 7. The review (L7)
 
@@ -241,7 +255,8 @@ ruling:
    --help` does not change.
 9. **Three rules in the test beyond the spec's** (§5): a `cfg_attr` at
    any level (the spec's own words, which the first reader missed), no
-   empty doc and no `#[doc(hidden)]` (the user's word).
+   empty doc and no `#[doc(hidden)]` (the user's word), and either under
+   a `cfg_attr` (the review's).
 10. **The test's size:** 365 lines added and 44 removed in
     `security.rs`, rule 9 and the three rules included, against the
     spec's 80 to 120 and 30 to 40 (§10).
@@ -293,10 +308,10 @@ red unless named:
   undocumented field of a public struct of `nova-runtime`; an
   undocumented `pub fn` under `#[allow(warnings)]`, which does not lower
   the root's `deny`.
-- **`NOT_YET`,** in the plan's form: green on task 3's tree, the 14 off
-  their attribute; a crate taken off the list without its attribute
-  (rule 1); with it, before its docs (its build); one left on the list
-  after its attribute (the stale-list check).
+- **`NOT_YET`,** in the plan's form: green on the test's tree (the
+  prototype's part 3), the 14 off their attribute; a crate taken off the
+  list without its attribute (rule 1); with it, before its docs (its
+  build); one left on the list after its attribute (the stale-list check).
 - **rustdoc,** each red under `-D warnings` and a warning without it:
   `` [`NoSuchItem`] `` in a doc of `nova-hir`; a public doc of
   `nova-diagnostics` linking a private function; a bare `Vec<T>`; a bare
@@ -309,6 +324,11 @@ red unless named:
   written as `#[doc = ""]` (U2); an undocumented `#[doc(hidden)] pub fn`
   (U3). The three passed the compiler and the first form of the test;
   with rule 2 extended, each is red, naming its file, line and form.
+- **The review's** (R3), run at its fixes: an undocumented `pub fn` under
+  `#[cfg_attr(test, doc(hidden))]`, and a field's doc written as
+  `#[cfg_attr(test, doc = "")]`, in `nova-ast`. Each passed the test
+  until rule 2 read a `cfg_attr`'s `doc`, and is red since; the library's
+  own build reports each item undocumented as well. 28 mutants in all.
 
 A doc that is wrong, or says nothing the name and type do not, is the
 review's alone (L7).
@@ -322,17 +342,24 @@ platform-gated public items carry docs by text); the `cargo doc` step on
 the three systems, with its time in each leg's log; the MSRV job's
 playground check for wasm32 under 1.78; and the Test job's counts on
 three systems. What windows or macos report is fixed in the review's
-fixes, with the count recorded here.
+fixes, with the count recorded here. This pull request's review found two
+before CI, by reading the code: `signal::console_handler`, a public
+function on Windows alone, whose doc linked the private `install` and
+`SHUTDOWN`, two `private_intra_doc_links` that only Windows' rustdoc
+reads; the review's fixes keep the two names in backticks without the
+links. The figures in §4, §9 and §10 are the prototype's, before those
+fixes.
 
 ### 13. The rule
 
 Every public item of a library crate has a doc comment that says what it
 holds or does, and the build requires one: each library root denies
 `missing_docs`, a test holds the attribute, and nothing in a library's
-sources lowers, excuses, empties or hides it. rustdoc checks the
-workspace's docs in CI, warnings denied, on three systems. The records
-name `main`'s commits only, by 8 characters, and pull request numbers;
-no local path, no person's name or email, no model identifier.
+sources, in the forms rule 2 reads (§5), lowers, excuses, empties or
+hides it. rustdoc checks the workspace's docs in CI, warnings denied, on
+three systems. The records name `main`'s commits only, by 8 characters,
+and pull request numbers; no local path, no person's name or email, no
+model identifier.
 
 ## Consequences
 

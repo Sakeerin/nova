@@ -36,7 +36,7 @@ pub enum Target {
     Local(Span),
     /// A type parameter, named by its declaration's span.
     TypeParam(Span),
-    /// A module.
+    /// A module, as an import's path names it.
     Module(ModuleId),
     /// A compiler builtin.
     Builtin(Builtin),

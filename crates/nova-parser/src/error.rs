@@ -9,7 +9,8 @@ pub enum ParseError {
     /// A token the grammar does not allow where it stands.
     #[error("expected {expected}, found {found}")]
     Expected {
-        /// What the grammar allows there.
+        /// What the grammar allows there; most name the construct being
+        /// parsed too, as `identifier (in field access)`.
         expected: String,
         /// The description of the token found.
         found: String,
@@ -34,7 +35,7 @@ pub enum ParseError {
     /// An error whose message is given in full.
     #[error("{message}")]
     Custom {
-        /// The message.
+        /// The whole text the error prints, as `{message}`.
         message: String,
         /// The span the error points at.
         span: Span,

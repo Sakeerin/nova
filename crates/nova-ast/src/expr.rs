@@ -145,7 +145,7 @@ pub enum Expr {
     Field {
         /// The value whose field is read.
         target: Box<Spanned<Expr>>,
-        /// The field's name or the index's digits; empty after an unfinished `target.`.
+        /// The field's name or a tuple index's decimal value; empty after an unfinished `target.`.
         field: Spanned<String>,
     },
 
@@ -308,11 +308,13 @@ pub enum UnOp {
     Not, // !
     /// `~`, bitwise not.
     BitNot, // ~
-    /// `&`, a shared reference.
+    /// `&`, a shared reference; parsed, but `nova-typeck` reports `E0900`
+    /// for it.
     Ref, // &
-    /// `&mut`, a mutable reference.
+    /// `&mut`, a mutable reference; parsed, but `nova-typeck` reports
+    /// `E0900` for it.
     RefMut, // &mut
-    /// `*`, a dereference.
+    /// `*`, a dereference; parsed, but `nova-typeck` reports `E0900` for it.
     Deref, // *
 }
 

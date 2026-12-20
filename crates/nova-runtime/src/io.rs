@@ -19,10 +19,13 @@
 //! -- see `stash_count`'s own doc comment for why, and for the encoding a
 //! Nova wrapper must decode.
 //!
-//! **`write`, not `write_all`.** `nova_rt_io_stdout_write` and
-//! `nova_rt_io_stderr_write` each make one `Write::write` call and report
-//! whatever count it returns, rather than looping until the whole buffer is
-//! sent. See `nova_rt_io_stdout_write`'s own doc comment for why.
+//! **`write`, not `write_all`.**
+//! [`nova_rt_io_stdout_write`](crate::io::nova_rt_io_stdout_write) and
+//! [`nova_rt_io_stderr_write`](crate::io::nova_rt_io_stderr_write) each
+//! make one `Write::write` call and report whatever count it returns,
+//! rather than looping until the whole buffer is sent. See
+//! [`nova_rt_io_stdout_write`](crate::io::nova_rt_io_stdout_write)'s own
+//! doc comment for why.
 
 use crate::fs::{fail, stash, Slot, OK};
 use crate::NovaStr;
