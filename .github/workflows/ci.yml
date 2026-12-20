@@ -467,6 +467,14 @@ jobs:
       # Selfhost job runs it); naming it lints it. Passing both flags in
       # one command would not: `--all-targets` wins.
       - run: cargo clippy --locked --all-features --test selfhost -- -D warnings
+      # rustdoc's own lints (broken and private intra-doc links, bad HTML,
+      # bare URLs, bad code blocks) on every crate's docs, the binaries'
+      # private items included, with each system's `cfg` regions, as Clippy
+      # reads them; denied as `RUSTFLAGS` denies the MSRV job's warnings
+      # (ADR 0070).
+      - run: cargo doc --locked --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   msrv:
     name: MSRV (1.78)
