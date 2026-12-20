@@ -12,6 +12,9 @@
 //! All heap allocation routes through [`gc::alloc`], which reclaims
 //! unreachable objects.
 
+// Every public item has a doc comment (ADR 0070).
+#![deny(missing_docs)]
+
 use std::sync::OnceLock;
 
 /// Byte-buffer intrinsics for `std/bytes`. `pub`, not private, for the same
@@ -147,7 +150,9 @@ mod ui;
 /// before it. Every current writer only calls [`Fill::put`].
 #[repr(C)]
 pub struct NovaStr {
+    /// The string's length in bytes.
     pub len: u64,
+    /// The address of its bytes.
     pub ptr: *const u8,
 }
 
