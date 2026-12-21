@@ -6,7 +6,9 @@
 //! tables; every native source against its list; each crate root's
 //! `unsafe_code` lint against its table of crates; and `nova-lexer`'s
 //! `logos` feature. Every library's `missing_docs`, denied at its root
-//! alone, with no empty or hidden doc (6.7a's spec, §3.5).
+//! alone, with no empty or hidden doc (6.7a's spec, §3.5). Every code the
+//! compiler emits against its page in the error index (6.7b's spec,
+//! §3.5.2).
 //! The dependency inventory:
 //! `docs/security/dependencies.md`'s tables against `Cargo.lock`,
 //! `deny.toml`'s licences and the VS Code extension's lock, and
@@ -83,12 +85,14 @@ fn blank(src: &str) -> Vec<char> {
     lexed(src).0
 }
 
-/// [`blank`]'s text, and where each line comment (`//`, `///`, `//!`)
-/// starts in it.
-fn lexed(src: &str) -> (Vec<char>, Vec<usize>) {
+/// [`blank`]'s text, where each line comment (`//`, `///`, `//!`)
+/// starts in it, and each string literal's span, plain, byte or raw, its
+/// prefix and quotes included (6.7b spec §3.5.2).
+fn lexed(src: &str) -> (Vec<char>, Vec<usize>, Vec<(usize, usize)>) {
     let s: Vec<char> = src.chars().collect();
     let mut out = s.clone();
     let mut line_comments = Vec::new();
+    let mut literals = Vec::new();
     let at = |i: usize, pat: &str| {
         pat.chars()
             .enumerate()
@@ -118,10 +122,10 @@ fn lexed(src: &str) -> (Vec<char>, Vec<usize>) {
                     i += 1;
                 }
             }
-        } else if let Some(end) = raw_string(&s, i)
-            .or_else(|| string(&s, i))
-            .or_else(|| char_literal(&s, i))
-        {
+        } else if let Some(end) = raw_string(&s, i).or_else(|| string(&s, i)) {
+            literals.push((i, end.min(s.len())));
+            i = end;
+        } else if let Some(end) = char_literal(&s, i) {
             i = end;
         } else {
             i += 1;
@@ -133,7 +137,7 @@ fn lexed(src: &str) -> (Vec<char>, Vec<usize>) {
             }
         }
     }
-    (out, line_comments)
+    (out, line_comments, literals)
 }
 
 /// Where a raw string that starts at `i` ends: `r"…"`, `br#"…"#`, `cr"…"`,
@@ -930,7 +934,7 @@ fn every_unsafe_is_in_the_inventory() {
 /// the last two under a `cfg_attr`. The root's own inner attributes are
 /// rule 1's, and left out when `root` is set.
 fn missing_docs_attributes(rel: &str, src: &str, root: bool) -> Vec<String> {
-    let (b, line_comments) = lexed(src);
+    let (b, line_comments, _) = lexed(src);
     let s: Vec<char> = src.chars().collect();
     let (spans, _, _) = test_code(&b);
     let newlines: Vec<usize> = (0..b.len()).filter(|&i| b[i] == '\n').collect();
@@ -1125,6 +1129,203 @@ fn nova_lexer_takes_logos_with_forbid_unsafe() {
          (`Source::slice_unchecked`, the token's `ManuallyDrop` take) out of the \
          code `nova-lexer` compiles from its grammar, so that the crate's \
          `#![forbid(unsafe_code)]` covers all of it; see docs/security/unsafe.md"
+    );
+}
+
+// The error index's inventory (6.7b spec §3.5.2): every code a string
+// literal in `crates/*/src` names, outside comments and test code, has a
+// page in `docs/errors/`, and every page's code is emitted or the page
+// says it is retired.
+
+const ERRORS: &str = "docs/errors";
+
+/// The emitted codes whose pages are still to come, sorted (6.7b spec
+/// §3.5.2, §7): a code here has no page yet, and is emitted. The pages'
+/// commits shorten the list; the last removes it.
+const NOT_YET: &[&str] = &[
+    "E0001", "E0002", "E0004", "E0010", "E0011", "E0012", "E0013", "E0014", "E0015", "E0016",
+    "E0020", "E0021", "E0022", "E0060", "E0070", "E0071", "E0072", "E0073", "E0074", "E0075",
+    "E0076", "E0077", "E0078", "E0079", "E0080", "E0081", "E0082", "E0083", "E0084", "E0085",
+    "E0086", "E0087", "E0089", "E0090", "E0091", "E0092", "E0093", "E0094", "E0095", "E0096",
+    "E0097", "E0098", "E0099", "E0100", "E0101", "E0102", "E0103", "E0104", "E0105", "E0106",
+    "E0107", "E0403", "E0601", "E0900", "E0902", "L0001", "M0001", "M0002", "M0003", "M0004",
+    "M0005", "M0006", "M0007", "M0008", "M0009", "M0010", "M0011", "M0012", "M0013", "M0014",
+    "M0015", "M0016", "M0017", "P0001", "P0002",
+];
+
+/// Whether `text` has an error code's form: `E`, `M`, `P`, `L` or `W`,
+/// then four digits.
+fn is_code(text: &str) -> bool {
+    let b = text.as_bytes();
+    b.len() == 5 && b"EMPLW".contains(&b[0]) && b[1..].iter().all(u8::is_ascii_digit)
+}
+
+/// The codes the Rust source `src` names, each with its line: its string
+/// literals, plain or raw, outside comments and test code, whose text is
+/// exactly a code.
+fn codes_in(src: &str) -> Vec<(String, usize)> {
+    let (b, _, literals) = lexed(src);
+    let (spans, _, whole) = test_code(&b);
+    if whole {
+        return Vec::new();
+    }
+    let s: Vec<char> = src.chars().collect();
+    let newlines: Vec<usize> = (0..s.len()).filter(|&i| s[i] == '\n').collect();
+    let line = |i: usize| newlines.partition_point(|&n| n < i) + 1;
+    let mut found = Vec::new();
+    for (start, end) in literals {
+        if spans.iter().any(|&(a, z)| a <= start && start < z) {
+            continue;
+        }
+        let literal: String = s[start..end].iter().collect();
+        let Some(open) = literal.find('"') else {
+            continue;
+        };
+        if !matches!(literal[..open].trim_end_matches('#'), "" | "r") {
+            continue;
+        }
+        let text = literal[open + 1..].trim_end_matches('#');
+        if let Some(code) = text.strip_suffix('"').filter(|t| is_code(t)) {
+            found.push((code.to_string(), line(start)));
+        }
+    }
+    found
+}
+
+/// Every code named in `crates/*/src`'s `.rs` files, test files aside as
+/// the `unsafe` scan finds them, each with its first site, `file:line`.
+fn emitted_codes(root: &Path) -> BTreeMap<String, String> {
+    let mut all = Vec::new();
+    files(root, "crates", &mut all);
+    let sources: Vec<(String, String)> = all
+        .into_iter()
+        .filter(|rel| rel.ends_with(".rs") && rel.split('/').nth(2) == Some("src"))
+        .map(|rel| {
+            let src = read(&root.join(&rel));
+            (rel, src)
+        })
+        .collect();
+    let named: BTreeSet<String> = sources
+        .iter()
+        .flat_map(|(rel, src)| {
+            test_code(&blank(src))
+                .1
+                .into_iter()
+                .flat_map(move |m| module_files(rel, &m))
+        })
+        .collect();
+    let mut codes = BTreeMap::new();
+    for (rel, src) in sources.iter().filter(|(rel, _)| !named.contains(rel)) {
+        for (code, line) in codes_in(src) {
+            codes.entry(code).or_insert_with(|| format!("{rel}:{line}"));
+        }
+    }
+    codes
+}
+
+/// Each page in `docs/errors/` but `README.md`, by its file's stem, and
+/// whether its status line says it is retired.
+fn error_pages(root: &Path) -> BTreeMap<String, bool> {
+    let mut all = Vec::new();
+    if root.join(ERRORS).is_dir() {
+        files(root, ERRORS, &mut all);
+    }
+    all.iter()
+        .filter_map(|rel| rel.strip_prefix(&format!("{ERRORS}/")))
+        .filter(|name| *name != "README.md")
+        .map(|name| {
+            let text = read(&root.join(ERRORS).join(name));
+            let status = text.lines().skip(1).find(|l| !l.trim().is_empty());
+            let retired = status.is_some_and(|l| l.starts_with("**Retired.**"));
+            (name.trim_end_matches(".md").to_string(), retired)
+        })
+        .collect()
+}
+
+#[test]
+fn the_code_scan_reads_literals_outside_comments_and_tests() {
+    // 6.7b spec §3.5.2's unit.
+    let src = [
+        "fn a() { d(\"E0010\"); let r = r\"M0003\"; let h = r#\"P0002\"#; }",
+        "// d(\"E0011\")",
+        "/* d(\"E0012\") */ fn b() {}",
+        "fn c() { x(\"E00100\"); x(\"E0010 \"); x(\"e0010\"); x(b\"E0013\"); }",
+        "#[cfg(test)]",
+        "mod tests { fn t() { x(\"E0014\") } }",
+        "#[test]",
+        "fn t() { x(\"E0015\") }",
+        "fn e() { x(\"L0001\"); let c = '\"'; x(\"W0000\") }",
+    ]
+    .join("\n");
+    let codes: Vec<(String, usize)> = codes_in(&src);
+    let want: Vec<(String, usize)> = [
+        ("E0010", 1),
+        ("M0003", 1),
+        ("P0002", 1),
+        ("L0001", 9),
+        ("W0000", 9),
+    ]
+    .iter()
+    .map(|&(c, l)| (c.to_string(), l))
+    .collect();
+    assert_eq!(codes, want);
+    assert!(codes_in("#![cfg(test)]\nfn f() { x(\"E0010\") }\n").is_empty());
+}
+
+/// Every code emitted outside tests has a page in `docs/errors/`, and
+/// every page's code is emitted, or the page says it is retired (6.7b
+/// spec §3.5.2; `docs/stability.md`'s retired codes). Rule 1: a scanned
+/// code has a page. Rule 2: a page that is not retired names a scanned
+/// code; a retired one names none. `NOT_YET` holds the codes whose pages
+/// are still to come.
+#[test]
+fn every_emitted_code_has_a_page_and_every_page_a_code() {
+    let root = root();
+    let emitted = emitted_codes(&root);
+    let pages = error_pages(&root);
+    let mut problems = Vec::new();
+    let mut sorted = NOT_YET.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    if sorted != NOT_YET {
+        problems.push("NOT_YET is not sorted, or holds a code twice".to_string());
+    }
+    for code in NOT_YET {
+        if pages.contains_key(*code) {
+            problems.push(format!(
+                "{ERRORS}/{code}.md exists; take {code} off NOT_YET"
+            ));
+        }
+        if !emitted.contains_key(*code) {
+            problems.push(format!("{code} is on NOT_YET but is not emitted"));
+        }
+    }
+    for (code, site) in &emitted {
+        if !pages.contains_key(code) && !NOT_YET.contains(&code.as_str()) {
+            problems.push(format!(
+                "{code} is emitted at {site} but {ERRORS}/{code}.md is missing"
+            ));
+        }
+    }
+    for (code, &retired) in &pages {
+        if !is_code(code) {
+            problems.push(format!("{ERRORS}/{code}.md: its name is not a code"));
+        } else if let (true, Some(site)) = (retired, emitted.get(code)) {
+            problems.push(format!(
+                "{ERRORS}/{code}.md is retired, but {code} is emitted at {site}"
+            ));
+        } else if !retired && !emitted.contains_key(code) {
+            problems.push(format!(
+                "{ERRORS}/{code}.md: {code} is not emitted; mark it retired"
+            ));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the error index and the codes the compiler emits disagree:\n{}\na new \
+         code needs its page in docs/errors/, and a code no longer emitted keeps its \
+         page, marked retired (6.7b spec §3.5.2)",
+        problems.join("\n")
     );
 }
 
