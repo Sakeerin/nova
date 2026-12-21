@@ -57,8 +57,16 @@ describe("the Nova extension", () => {
       const found = vscode.languages.getDiagnostics(uri);
       return found.length > 0 ? found : undefined;
     });
+    // With `codeDescription`, the client gives the code as a link to its
+    // page in the error index (6.7b): `{ value, target }`.
+    const page = "https://sakeerin.github.io/nova/errors/E0010.html";
     assert.ok(
-      diagnostics.some((d) => d.code === "E0010"),
+      diagnostics.some(
+        (d) =>
+          typeof d.code === "object" &&
+          d.code.value === "E0010" &&
+          d.code.target.toString() === page,
+      ),
       JSON.stringify(diagnostics),
     );
   });
