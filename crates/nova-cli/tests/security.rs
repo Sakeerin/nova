@@ -1143,9 +1143,8 @@ const ERRORS: &str = "docs/errors";
 /// §3.5.2, §7): a code here has no page yet, and is emitted. The pages'
 /// commits shorten the list; the last removes it.
 const NOT_YET: &[&str] = &[
-    "E0403", "E0601", "E0900", "E0902", "L0001", "M0001", "M0002", "M0003", "M0004", "M0005",
-    "M0006", "M0007", "M0008", "M0009", "M0010", "M0011", "M0012", "M0013", "M0014", "M0015",
-    "M0016", "M0017", "P0001", "P0002",
+    "M0001", "M0002", "M0003", "M0004", "M0005", "M0006", "M0007", "M0008", "M0009", "M0010",
+    "M0011", "M0012", "M0013", "M0014", "M0015", "M0016", "M0017",
 ];
 
 /// Whether `text` has an error code's form: `E`, `M`, `P`, `L` or `W`,

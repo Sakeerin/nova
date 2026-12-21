@@ -33,7 +33,7 @@ const NO_EXAMPLE: &[(&str, &str)] = &[(
 /// spec §3.5.3, §7): a relative link to one of these is allowed while it
 /// has no page, and one with a page is a problem. The pages' commits
 /// shorten the list; the last removes it.
-const LINKED_TO_COME: &[&str] = &["E0900", "M0003"];
+const LINKED_TO_COME: &[&str] = &["M0003"];
 
 /// The words that say how an example is compiled (6.7b spec §3.5.4).
 const ROUTES: &[&str] = &["test", "run", "package", "index", "target=wasm"];
