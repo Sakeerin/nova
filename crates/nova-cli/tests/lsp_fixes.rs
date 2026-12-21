@@ -107,6 +107,10 @@ fn make_mutable_at_a_cursor() {
     assert_eq!(action["kind"], "quickfix");
     assert_eq!(action["isPreferred"], true);
     assert_eq!(action["diagnostics"][0]["code"], "E0060");
+    assert_eq!(
+        action["diagnostics"][0]["codeDescription"]["href"],
+        "https://sakeerin.github.io/nova/errors/E0060.html"
+    );
     let point = json!({ "line": 1, "character": 8 });
     assert_eq!(
         edits_in(action, &uri),

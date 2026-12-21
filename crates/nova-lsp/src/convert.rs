@@ -89,6 +89,7 @@ pub fn diagnostics_for(
             range: at,
             severity: Some(severity(d.severity)),
             code: Some(lsp::NumberOrString::String(d.code.clone())),
+            code_description: code_description(d),
             source: Some("nova".to_string()),
             message: message(d, shown.suffix.as_deref()),
             related_information: (!related.is_empty()).then_some(related),
@@ -202,6 +203,13 @@ fn span_range(
 /// through (6.3); none on any other.
 pub(crate) fn tags(d: &Diagnostic) -> Option<Vec<lsp::DiagnosticTag>> {
     (d.code == "E0106").then(|| vec![lsp::DiagnosticTag::DEPRECATED])
+}
+
+/// `d`'s page in the error index, as `codeDescription` (6.7b spec §3.4);
+/// `None` for an empty code.
+pub(crate) fn code_description(d: &Diagnostic) -> Option<lsp::CodeDescription> {
+    let href = crate::uri::parse(&nova_diagnostics::code_url(&d.code)?)?;
+    Some(lsp::CodeDescription { href })
 }
 
 pub(crate) fn severity(s: Severity) -> lsp::DiagnosticSeverity {

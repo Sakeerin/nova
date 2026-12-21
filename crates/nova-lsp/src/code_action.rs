@@ -118,6 +118,7 @@ fn lsp_diagnostic(locator: &Locator, d: &Diagnostic) -> Option<lsp::Diagnostic> 
         range: locator.range(label.span)?,
         severity: Some(convert::severity(d.severity)),
         code: Some(lsp::NumberOrString::String(d.code.clone())),
+        code_description: convert::code_description(d),
         source: Some("nova".to_string()),
         message: convert::message(d, None),
         tags: convert::tags(d),
@@ -195,5 +196,60 @@ mod tests {
         let published = convert::diagnostics_for(a, answer.file, answer.file, None, &uri_of);
         let tags: Vec<_> = published.iter().map(|d| d.tags.clone()).collect();
         assert_eq!(tags, [deprecated, None]);
+    }
+
+    /// Both conversions give each diagnostic its code's page as
+    /// `codeDescription`, through one `convert::code_description`; an
+    /// empty code has none (6.7b spec §3.4, §3.5.8).
+    #[test]
+    fn both_constructors_link_the_code_s_page() {
+        let dir = std::env::temp_dir().join("nova-deprecated-test-links");
+        let main = dir.join("main.nova");
+        let overlay = crate::workspace::Overlay::default()
+            .with(
+                &main,
+                "import old::{old_add}\n\nfn main() {\n    let v = old_add(1, 2)\n    match v {\n        \
+                 _ => println(\"a\")\n        1 => println(\"b\")\n    }\n}\n"
+                    .to_string(),
+            )
+            .with(
+                &dir.join("old.nova"),
+                "@deprecated(\"use add\")\npub fn old_add(a: Int, b: Int) -> Int { a + b }\n"
+                    .to_string(),
+            );
+        let options = crate::analysis::options(None, false);
+        let answer = crate::analysis::answering(&main, &overlay, &options).expect("an answer");
+        let a = &answer.analysis;
+        let codes: Vec<&str> = a.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["E0106", "E0021"]);
+        let href = |d: &lsp::Diagnostic| {
+            d.code_description
+                .as_ref()
+                .map(|c| c.href.as_str().to_string())
+        };
+        let pages = [
+            Some("https://sakeerin.github.io/nova/errors/E0106.html".to_string()),
+            Some("https://sakeerin.github.io/nova/errors/E0021.html".to_string()),
+        ];
+        let uri_of = |p: &std::path::Path| format!("file://{}", p.display());
+        let locator = Locator::new(a, &uri_of);
+        let copies: Vec<_> = a
+            .diagnostics
+            .iter()
+            .map(|d| href(&lsp_diagnostic(&locator, d).expect("placed")))
+            .collect();
+        assert_eq!(copies, pages);
+        let published = convert::diagnostics_for(a, answer.file, answer.file, None, &uri_of);
+        let published: Vec<_> = published.iter().map(href).collect();
+        assert_eq!(published, pages);
+        for d in &a.diagnostics {
+            let url = nova_diagnostics::code_url(&d.code).expect("a code");
+            let got = convert::code_description(d).expect("a page");
+            assert_eq!(got.href.as_str(), url);
+        }
+        assert_eq!(
+            convert::code_description(&Diagnostic::error("", "no code")),
+            None
+        );
     }
 }

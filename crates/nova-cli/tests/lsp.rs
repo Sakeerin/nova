@@ -34,12 +34,21 @@ fn open(client: &mut Client, uri: &str, text: &str) {
     );
 }
 
+/// Each published diagnostic's code; each with a code also carries its
+/// page as `codeDescription.href`, and none without one (6.7b spec §3.5.8).
 fn codes(params: &Value) -> Vec<String> {
     params["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|d| d["code"].as_str().unwrap_or("").to_string())
+        .map(|d| {
+            let code = d["code"].as_str().unwrap_or("").to_string();
+            match nova_diagnostics::code_url(&code) {
+                Some(url) => assert_eq!(d["codeDescription"]["href"], url.as_str(), "{d}"),
+                None => assert!(d.get("codeDescription").is_none(), "{d}"),
+            }
+            code
+        })
         .collect()
 }
 
