@@ -35,3 +35,24 @@ how codes may change between releases.
 | [E0020](E0020.md) | A match that does not cover every value |
 | [E0021](E0021.md) | An unreachable pattern |
 | [E0022](E0022.md) | A `let` or `for` pattern that might not match |
+| [E0060](E0060.md) | An assignment to something immutable |
+| [E0070](E0070.md) | A trait impl that leaves out a required item |
+| [E0071](E0071.md) | An impl item that its trait does not declare |
+| [E0072](E0072.md) | A trait impl that does not match its trait |
+| [E0073](E0073.md) | An impl type parameter that its type does not use |
+| [E0074](E0074.md) | Overlapping implementations |
+| [E0075](E0075.md) | An extern function declared with two signatures |
+| [E0076](E0076.md) | A generic parameter named `Self` |
+| [E0077](E0077.md) | An associated type defined in terms of itself |
+| [E0078](E0078.md) | Associated types too deep or too large to resolve |
+| [E0079](E0079.md) | An associated type no impl binds |
+| [E0080](E0080.md) | A break or continue outside a loop |
+| [E0081](E0081.md) | A constant defined in terms of itself |
+| [E0082](E0082.md) | An unknown attribute |
+| [E0083](E0083.md) | A test attribute on something other than a function |
+| [E0084](E0084.md) | A test function with the wrong signature |
+| [E0085](E0085.md) | An unknown test argument |
+| [E0086](E0086.md) | An await outside an async function |
+| [E0087](E0087.md) | An await on a value that is not a future |
+| [E0088](E0088.md) | An async function the compiler could not lower |
+| [E0089](E0089.md) | A type named after a built-in type |
