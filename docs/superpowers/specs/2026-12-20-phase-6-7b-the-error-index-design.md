@@ -1460,3 +1460,252 @@ word, CI green on it and on `main`'s merged commit, and:
 Gate item 3's other parts are 6.7b2's (std's documentation tests with
 `std/dom`) and 6.7c's (the references' doc tests); the book's is 6.8's,
 as is gate item 4's error index on the site.
+
+## Amendment (2026-12-21)
+
+Dated, with the plan
+`docs/superpowers/plans/2026-12-20-phase-6-7b-the-error-index.md`, after
+the prototype's three parts of 2026-12-20, the main session's check of
+each part and its rulings, of the same day, the plan's split, of the
+same day, and the main session's fix of the VS Code extension's smoke
+test and the split cut again with it, then once more for ADR 0071's
+sentences on the two routes, of 2026-12-21 (items 17 and 19). Where this
+section and the text above differ, this section holds; ADR 0071 records each point. It names `main`'s commits only, and
+the plan's tasks where it names where a change lands. Line numbers are
+this spec's own, as approved. The user made no decision after this spec's
+approval; each item below is the prototype's finding, the split's, or the
+main session's ruling.
+
+### Where the spec is wrong, incomplete, or departed from
+
+1. **M0016's failing example runs by the `index` route** (§3.5.4,
+   :739-744, whose table puts M0016 among the in-process codes; §6,
+   :1066-1067, "M0016 by the in-process route", unverified there). In
+   process, M0016's example gives M0016 and M0005: the graph reads the lock
+   lazily, for a registry dependency, and a lock it cannot read then
+   leaves that dependency unfound. `nova check`'s sync reads the lock
+   first and stops at M0016 alone. So its failing example carries
+   `index`, and runs by the binary against the test's local index. With
+   it, 134 examples run in process and 14 by the binary, where §3.5.4
+   (:785-786) estimated 135 and 13. **M0005's failing example** stays in
+   process, as §6 (:1062-1063) asked: by the binary, `nova check` fetches
+   `geom` from the local index first and gives no diagnostic, so the page
+   says the language server shows it. That is the one code the two routes
+   disagreed on in the prototype's cross-check (§6, :1059-1061), an
+   expected one.
+2. **E0088's status line** (§3.1, :382-390, "Given during Phase 2, before
+   any tagged release"). v0.1.0 (2026-07-23) predates Phase 2.3a, so
+   "before any tagged release" is false: Phase 2.3a's plan (2026-08-07)
+   calls E0088 free, a spec of 2026-08-09 calls it allocated, and the release
+   v0.2.0-alpha.1 (2026-08-16) holds only the tests' comments that it was
+   replaced; no tag's `crates/*/src` holds it (§2.1, :133-142, as read
+   there). The page's
+   status line reads "**Retired.** Given during Phase 2.3a, before the
+   release v0.2.0-alpha.1, to an `async fn` the compiler could not yet
+   lower; since Phase 2.3a every such function compiles, and no tagged
+   release of `nova` gives E0088." Its reason to be kept (§3.1, :388-390)
+   stands.
+3. **`check_reports_type_errors_with_code` looks for ` see <url>`,** not
+   `= see <url>` (§3.5.6, :824-827). That test sets no `NO_COLOR`, and
+   `emit_all` renders with `ColorChoice::Auto`, so the note's `=` may carry
+   colour codes where the terminal allows; the address after one space is
+   the same either way. The exact `= see` at its gutter is held by the
+   units, the exact texts and every example's rendered text (§3.5.4, R11).
+4. **The shape test reads the fences' info strings itself** (§3.5.3,
+   :692-713; §3.2, :496-501, whose second alternative was "a test that
+   reads the raw info strings itself"). `Block` is R7's, unchanged:
+   `classify` gives a plain `toml` block `Other`, as it gives `text`, so the
+   shape test, to refuse a TOML block that is not an example (R8), reads
+   each fence's info string from the page's text as well
+   (`outside_fences`). It also refuses any heading line but the title and
+   the two `##`, and it holds `NO_EXAMPLE`'s rules (item 6), which §3.5.4
+   (:773-779) put under the examples test.
+5. **The index page names `docs/stability.md` in backticks,** not as a
+   link (§3.1, :392-411; :358-360 allows "the repository's records by an
+   absolute URL"). The shape test allows relative links to pages in
+   `docs/errors/` alone, absolute URLs aside; a relative link out of the
+   directory would break once 6.8 renders the pages under `errors/`.
+6. **`NO_EXAMPLE` holds only codes with a page** (§3.5.4, :773-779, "the
+   list may hold only scanned codes whose pages have none"). The
+   prototype's first form skipped a code with no page, leaving it to the
+   inventory; a probe beyond §5's list, E0999 (no page, not emitted) put
+   on `NO_EXAMPLE`, passed. Fixed within §3.5.4's words: a code on the list
+   with no page is the shape test's problem; one with a page that is not
+   retired names a scanned code by the inventory's rule 2, so the list
+   holds scanned codes alone. The probe is caught since, and is the plan's
+   mutant 19c.
+7. **Task 4's form of the test: `LINKED_TO_COME`, and `NO_EXAMPLE` empty**
+   (§3.5.3, :709, "every relative link in a page names an existing page";
+   §7, :1116-1119, item 6, `errors.rs` "with `NO_EXAMPLE`"). Four pages
+   link to a page a later commit adds: E0001 (item 7) to E0092 (item 9),
+   E0075 (item 8) to E0090 (item 9), E0080 (item 8) to E0900 (item 10),
+   and E0093 (item 9) to M0003 (item 11). So item 6's `errors.rs` holds
+   `LINKED_TO_COME`, those four, sorted: a relative link to one of them is
+   allowed while it has no page, and one with a page is a problem; items
+   9 and 10 shorten it, and item 11 removes it with its readers.
+   `NO_EXAMPLE` is empty at item 6, since its rule (item 6 above) refuses
+   a code with no page, and E0091 joins it with its page in item 9. The
+   pages are the same at every commit; the tests' final form is reached in
+   item 11. The plan's Task 4 to Task 9.
+8. **The first reds of the new API are compile errors** (§5, :965-985).
+   §5 item 3 (:973-975) has the link's units red "before `notes` adds
+   it": `a_code_s_url_is_its_page_on_the_site` tests `code_url`, not
+   `notes`, so its red is the missing function (E0425), and it passes as
+   soon as `code_url` exists; mutants 10a and 10b are its runtime reds.
+   Likewise items 1 and 5 (:969-970, :979-980): the units name
+   `Block::Example`, `Example` and `convert::code_description` before they
+   exist, so each tests block's first red is the build's (E0422 and E0599;
+   E0425), then the runtime reds where a test can show one. Hence §7's
+   items 3 to 5 each land as one commit after both their tests and their
+   code, so that every commit builds. The plan applies item 4's code in
+   three steps, `code_url`, then `notes`' link, then the two exact texts,
+   so that the renderer's units and the two exact texts each show red.
+9. **`NOT_YET` leaves with item 11** (§7, :1128), as the spec says, and
+   with it `LINKED_TO_COME` and its two readers (item 7 above); the
+   prototype removed `NOT_YET` in a commit of its own, which the split
+   folds into item 11.
+10. **The mutants, as run** (§5, :987-1035). Each of §5's twenty was run
+    once in the prototype's part 3, by a script that applies it, runs the
+    named check and restores the tree, clean after each: 26 forms (10, 11,
+    14, 17 and 19 in parts), every one caught as named, 0.2 to 27.8 s
+    each. Adapted to the pages as written: **4,** E0012's failing block
+    given E0010's program, `let s: String = 1`, its info string kept, so
+    the examples test names the code it gave; **6,** E0103's fix keeping
+    the page's own `n * 2` as a statement (the page has no `1 + 2`);
+    **18,** the stale list shown on the plan's form of the inventory,
+    `NOT_YET` holding E0010 alone (the prototype read it from its own
+    commit, the plan from its Task 8 commit: the same bytes); **19,** in
+    three: 19a, E0091's page given an example block, caught by the shape
+    test's exception rules (item 4), the examples test, which skips the
+    page, green; 19b, E0010 on `NO_EXAMPLE`; and 19c, item 6's probe.
+    **Mutant 21** (:1032-1035) ran once inside a network cut,
+    `unshare -rn`, a user and network namespace whose only interface is an
+    unconfigured loopback (ADR 0069's `NOVA_TEST_LOOPBACK_ONLY` is the
+    runtime's, for compiled programs, not a namespace), proven by
+    `/proc/net/dev` listing `lo` alone and a connect to 192.0.2.1:443
+    failing at once (`ENETUNREACH`): there the committed `errors` binary
+    passed (§6 item 8, :1093-1094), and mutant 21's failed on the seven
+    examples of the `index` and `package` routes that need a package from
+    the index, each "cannot reach the index at" the default address. It
+    was never run with the network up; no check catches it, as §5 and §9
+    risk 9 (:1215-1218) say, and the review holds it. The plan's run of it
+    proves the cut also by a connect to 127.0.0.1:443, the loopback, where
+    a session's HTTPS proxy listens on the host, and stops before mutant 21
+    at any part of the proof that fails (its replay's finding); and it
+    fails unless, inside the cut, the committed binary passes and mutant
+    21's fails, each of its failing examples an `index` or `package` one
+    (the plan's fact-check's finding).
+11. **The sizes** (§7, :1138-1147; §3.5.2, :690; §3.5.3, :713; §3.5.4,
+    :791). From `7931762d`, `docs/superpowers` aside: the Rust and the
+    test texts 1,290 lines added and 19 removed, over §7's 700 to 1,000:
+    the link and its units 131 and 2 (80 to 120), the block kind and its
+    units 137 and 5 (80 to 120), the doc-test integration test 25 (25 to
+    40), the language server and its tests 78 and 1 (50 to 80) and the VS
+    Code extension's smoke test 9 and 1 (item 19), the inventory and its unit 180 and 10 (120 to 200), `errors.rs` 730 lines
+    (§3.5.3's and §3.5.4's 400 to 600: the collected failures' messages,
+    the fences' reader of item 4, the link's check and the binary route);
+    the pages 4,113 lines, 54 a page on average (76 at 25 to 40, 1,900 to
+    3,000: the multi-file and manifest examples, M0001 to M0017 1,132 of
+    them), `README.md` 100; ADR 0071 477 lines (250 to 400); the notes,
+    `docs/stability.md`, `CONTRIBUTING.md`, the catalog and the CHANGELOG
+    96 lines added and 2 removed (60 to 100), ADR 0062's note (item 14)
+    among them. In all 101 files, 6,076 lines added and 21 removed. The
+    review reads about 4,200 lines of pages (item 16).
+12. **The examples test's cost and counts** (§3.5.4, :785-789, an
+    estimate; §6 item 2, :1075-1076). 231 blocks make 148 examples on 74
+    pages (all but E0088 and E0091): 134 in process, 4 of them under
+    `test`, and 14 by the binary, 3 `target=wasm`, 2 `run`, 7 `index` and 2
+    `package`; one `nova publish` makes the local index. On this machine,
+    four CPUs, debug builds, three runs each: threaded 3.24 to 3.26 s,
+    median 3.25 s; on one CPU 12.16 to 12.24 s, median 12.21 s (§3.5.4's
+    "15 to 25 s serial and about 5 s on four threads"); the whole `errors`
+    binary 3.29 s; warm or cold the same, since each run makes its
+    directories afresh. Windows' and macOS' times stay this pull request's
+    CI's.
+13. **The suite, and the spec's own citation** (§4, :927-936; the header,
+    :24-25). The workspace's tests go from 3,012 passed, 1 failed and 9
+    ignored in 119 result lines at `7931762d` to 3,022, 1 and 9 in 120:
+    ten tests and one binary (`errors`) more, §4's count, the one failure
+    an IPv6 test this machine cannot run; `selfhost.rs` 73 passed, 3
+    ignored. The header's input `docs/phase-6-plan.md` `:806-864` should
+    read `:808-864`: line 806 is 6.6's entry's last, and 6.7's heading is
+    line 808, as ADR 0071 cites it.
+14. **ADR 0062's note** (§3.6, :854-891, and §8, which do not list it).
+    ADR 0062's dated note for 6.7a says 6.7b holds `std/dom`, which M1
+    moved to 6.7b2; a dated note under it says so, a record of §7's item
+    12 like §3.6's.
+15. **The scan reads plain and raw literals, not byte strings** (§3.5.2,
+    :653-660 and :685-688). `codes_in` keeps a literal whose prefix is
+    empty or `r`; a byte string, `b"E0013"`, is not a code site, and the
+    unit holds that it is not read, with §3.5.2's cases. A `#![cfg(test)]`
+    file and a `#[cfg(test)] mod x;` file are test code, as the `unsafe`
+    scan finds them.
+16. **The review's readers** (R18, :1407-1409, "split by the five groups
+    if its size needs it"; §5, :1040-1047). The pages are about 4,200
+    lines, so the plan's review is three fresh readers in parallel: the
+    Rust and the records; pages E0001 to E0089 (§7's items 7 and 8); pages
+    E0090 to P0002 and M0001 to M0017 (items 9 to 11); then one fix pass,
+    the main session's ruling. Each page is still read against the code
+    that emits its code.
+17. **What the prototype confirmed** (§2.3, §3.3, §6 items 3 to 5, all
+    "unverified here" or projected): the four shapes of §3.3 (:555-584), by
+    `render_to_string`, exactly as projected, and `emit_all`'s by the
+    binary with colour off; the language server's JSON, `"codeDescription":
+    {"href": "https://sakeerin.github.io/nova/errors/E0002.html"}`; the
+    workspace green on Linux, both Clippy commands, `cargo fmt`, `cargo
+    doc` under `-D warnings`, `nova fmt --check` and the differential; the
+    playground built for wasm32 and `node.mjs` on the new
+    `type_error.txt`, and, beyond §6, `tests/browser/playground.mjs` with
+    the machine's own Playwright, nothing installed; Rust 1.78's check
+    under `-D warnings`. Every in-process example of the prototype's first
+    14 pages was also run once by the binary, the same codes but M0005's
+    (item 1); the other 62 pages were each written and checked by the
+    built binary, and then passed the test. So the two routes agree on
+    every in-process example but M0005's failing one; M0016's runs by the
+    binary, as in process it gives M0005 too (item 1); and the 14 examples
+    the binary runs never ran in process, so the routes were not compared
+    on them (ADR 0071 §13). The cut's figures and the mutants are items 10
+    and 12.
+18. **One network request in the research** (the header, :32-36, "with
+    probes of the already built debug `nova` on scratch files"). One probe
+    ran `nova check` in a scratch project with a registry dependency
+    without `NOVA_INDEX`, and it synced with the default index on GitHub:
+    one HTTPS request, its "not found" read as M0014. Later probes used a
+    local index, as §3.5.4's binary environment does; the prototype, the
+    split and the plan reach no network (§4, :959-961).
+19. **The VS Code extension's smoke test** (§2.4, :218-223, and §3.5.8,
+    :840-853, which name the language server's tests that read
+    `publishDiagnostics` and not the extension's; §4, :955-957, "VS Code
+    extension: as before; no test of theirs compares a diagnostic's whole
+    text"). `tools/vscode-nova/test/suite/smoke.test.ts:61` asked for
+    `d.code === "E0010"` on the planted error's diagnostic. The
+    extension's lock pins vscode-languageclient 10.1.2
+    (`tools/vscode-nova/package-lock.json:3182-3184`), whose protocol
+    converter (`lib/common/protocolConverter.js:113-118` of the published
+    package, read on 2026-12-21) gives a diagnostic that carries a
+    `codeDescription` its code as `{ value, target }`, the code shown as a
+    link: with §3.4's field the old assertion fails, and the VS Code
+    extension job with it. Fixed in the test, with the language server's
+    other tests (the plan's Task 3, §7 item 5): it now asks that
+    `d.code` be an object whose `value` is `"E0010"` and whose
+    `target.toString()` is E0010's page, under a two-line comment; ADR
+    0071 §9 names it among the tests that hold `codeDescription`. The
+    expression was type-checked with `tsc` 6.0.2 against `@types/vscode`
+    1.91.0, the version the extension's lock pins: exit 0, and a
+    deliberately broken copy exit 2. The lock pins typescript 5.9.3
+    (`tools/vscode-nova/package-lock.json:3118-3119`), so CI's `npm run
+    compile` is the first check of the expression at that version. The
+    test needs VS Code, so it runs on CI alone: its red and its green are
+    the VS Code extension job's, and only the green can show, on this pull
+    request's head. **A departure from §5** (:965-966, "each test seen to
+    fail before its code; where it cannot, a mutant shows its red"): its
+    red is reasoned from the client, never seen here, and no mutant shows
+    it. The file rule's tests are
+    §3.5.1's six and this one: 101 files in all (item 11). How VS Code
+    draws the link stays unrun (§6 item 9, :1095-1098). And §4's "`ci.yml`
+    alone" (:921-924) no longer holds: the file lies under
+    `tools/vscode-nova/**`, a path of `release.yml`'s pull request list
+    (`release.yml:26`), so the Release workflow runs on this pull request
+    too, every job but the three a tag starts (the four builds, the VS Code
+    extension's package, std's documentation site and the preparation),
+    publishing nothing.
