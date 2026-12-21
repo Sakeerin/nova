@@ -174,6 +174,31 @@ fn an_unknown_word_warns_and_its_block_runs() {
 }
 
 #[test]
+fn an_error_example_block_is_neither_run_nor_warned() {
+    // 6.7b spec §3.5.5 (M4): an error index example in a doc comment is
+    // not a doc test, so the doc section has one test fewer and nothing
+    // warns about its words.
+    let lib = LIB.replace(
+        "/// ```\n/// assert_eq(twice(3), 6)",
+        "/// ```nova,error=E0010\n/// assert_eq(twice(3), 6)",
+    );
+    let dir = calc("error-example", &lib);
+    let a = nova_test(&dir, &[]).success();
+    assert_eq!(stderr(&a), "");
+    assert_eq!(
+        stdout(&a),
+        format!(
+            "{UNIT_SECTION}\n\
+             running 2 doc tests\n\
+             test calc (src/lib.nova:3) ... ok\n\
+             test calc::units (src/units.nova:3) ... ok\n\
+             \n\
+             test result: ok. 2 passed; 0 failed; 0 trapped; 2 total\n"
+        )
+    );
+}
+
+#[test]
 fn doc_alone_runs_only_the_doc_tests() {
     let dir = calc("doc-alone", LIB);
     let a = nova_test(&dir, &["--doc"]).success();
