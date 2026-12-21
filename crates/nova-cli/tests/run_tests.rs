@@ -964,6 +964,13 @@ fn check_reports_type_errors_with_code() {
     let assert = nova().arg("check").arg(&file).assert().failure();
     let stderr = String::from_utf8_lossy(&assert.get_output().stderr).to_string();
     assert!(stderr.contains("E0010"), "stderr was: {stderr}");
+    // 6.7b spec §3.5.6: `emit_all` ends the diagnostic with its page,
+    // whether or not the note's `=` is coloured.
+    let url = nova_diagnostics::code_url("E0010").expect("E0010 has a page");
+    assert!(
+        stderr.contains(&format!(" see {url}\n")),
+        "stderr was: {stderr}"
+    );
 }
 
 #[test]
