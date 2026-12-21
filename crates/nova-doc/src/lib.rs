@@ -20,7 +20,9 @@ mod write;
 
 pub use doctest::{package_doc_tests, std_doc_tests, DocTest, Origin};
 pub use links::{check_links, BrokenLink};
-pub use markdown::{classify, code_blocks, hidden, hide_lines, Block, CodeBlock, CodeLine};
+pub use markdown::{
+    classify, code_blocks, hidden, hide_lines, Block, CodeBlock, CodeLine, Example,
+};
 pub use model::{document_package, document_std, Documented, Failure, Site};
 pub use outline::Outline;
 pub use write::{write_site, WriteError, MARKER};

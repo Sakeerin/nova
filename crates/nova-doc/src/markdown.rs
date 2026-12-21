@@ -29,14 +29,36 @@ pub enum Block {
     /// Nova, highlighted, not run: its first word is `ignore`, or a word
     /// after `nova` is.
     Ignored,
+    /// An example of the error index (`docs/errors/`, 6.7b spec §3.2):
+    /// shown as its language, highlighted when Nova; never a doc test.
+    Example(Example),
     /// Another language, shown as written.
     Other,
+}
+
+/// An error index example's info string: `nova,error=E0010`,
+/// `toml,fixed,file=nova.toml` (6.7b spec §3.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Example {
+    /// Whether it is Nova; else TOML.
+    pub nova: bool,
+    /// `error=CODE`'s code: the example must give it; `None` for
+    /// `fixed`, a fix, which must give none.
+    pub error: Option<String>,
+    /// `file=PATH`'s path, if it has one.
+    pub file: Option<String>,
+    /// Its other words, in order, which the error index's test reads.
+    pub words: Vec<String>,
 }
 
 impl Block {
     /// Whether it is Nova: highlighted, its hidden lines left out.
     pub fn is_nova(&self) -> bool {
-        !matches!(self, Block::Other)
+        match self {
+            Block::Example(e) => e.nova,
+            Block::Other => false,
+            Block::Test { .. } | Block::Ignored => true,
+        }
     }
 }
 
@@ -57,17 +79,52 @@ pub fn classify(info: Option<&str>) -> Block {
             unknown: Vec::new(),
         },
         Some("ignore") => Block::Ignored,
-        Some("nova") => {
+        Some(lang @ ("nova" | "toml")) => {
+            let nova = lang == "nova";
             let rest: Vec<&str> = words.collect();
-            if rest.contains(&"ignore") {
+            if nova && rest.contains(&"ignore") {
                 Block::Ignored
-            } else {
+            } else if rest.iter().any(|w| is_expectation(w)) {
+                Block::Example(example(nova, &rest))
+            } else if nova {
                 Block::Test {
                     unknown: rest.iter().map(|w| w.to_string()).collect(),
                 }
+            } else {
+                Block::Other
             }
         }
         Some(_) => Block::Other,
+    }
+}
+
+/// Whether `word` says what an error index example gives: `fixed`, or
+/// `error=CODE` (6.7b spec §3.2).
+fn is_expectation(word: &str) -> bool {
+    word == "fixed" || word.starts_with("error=")
+}
+
+/// The example whose words after its language are `rest`: the first
+/// expectation and the first `file=` are read, every other word kept in
+/// order (6.7b spec §3.2).
+fn example(nova: bool, rest: &[&str]) -> Example {
+    let mut expectation: Option<Option<String>> = None;
+    let mut file = None;
+    let mut words = Vec::new();
+    for &word in rest {
+        if expectation.is_none() && is_expectation(word) {
+            expectation = Some(word.strip_prefix("error=").map(str::to_string));
+        } else if let (None, Some(path)) = (&file, word.strip_prefix("file=")) {
+            file = Some(path.to_string());
+        } else {
+            words.push(word.to_string());
+        }
+    }
+    Example {
+        nova,
+        error: expectation.flatten(),
+        file,
+        words,
     }
 }
 
@@ -562,12 +619,85 @@ mod tests {
                 Some("nova,,no_run  compile_fail"),
                 test(&["no_run", "compile_fail"]),
             ),
+            // The error index's examples (6.7b spec §3.2, §3.5.5).
+            (
+                Some("nova,error=E0010"),
+                an_example(true, Some("E0010"), &[]),
+            ),
+            (
+                Some("nova error=E0010"),
+                an_example(true, Some("E0010"), &[]),
+            ),
+            (Some("nova,fixed"), an_example(true, None, &[])),
+            (Some("nova,ignore,error=E0010"), Block::Ignored),
+            (Some("toml"), Block::Other),
+            (Some("toml,file=nova.toml"), Block::Other),
         ] {
             assert_eq!(classify(info), block, "{info:?}");
         }
+        assert_eq!(
+            classify(Some("toml,fixed,file=nova.toml")),
+            Block::Example(Example {
+                nova: false,
+                error: None,
+                file: Some("nova.toml".to_string()),
+                words: Vec::new(),
+            })
+        );
         assert!(test(&[]).is_nova());
         assert!(Block::Ignored.is_nova());
         assert!(!Block::Other.is_nova());
+        assert!(classify(Some("nova,error=E0010")).is_nova());
+        assert!(classify(Some("nova,fixed")).is_nova());
+        assert!(!classify(Some("toml,fixed,file=nova.toml")).is_nova());
+        assert!(!classify(Some("toml,error=M0001")).is_nova());
+    }
+
+    /// An example with `error`, no file, and `words`.
+    fn an_example(nova: bool, error: Option<&str>, words: &[&str]) -> Block {
+        Block::Example(Example {
+            nova,
+            error: error.map(str::to_string),
+            file: None,
+            words: words.iter().map(|w| w.to_string()).collect(),
+        })
+    }
+
+    #[test]
+    fn an_example_reads_its_expectation_file_and_words() {
+        // 6.7b spec §3.5.5: the route words kept in order; a second
+        // expectation and a second `file=` go to the words.
+        assert_eq!(
+            classify(Some("nova,error=E0084,test,file=src/main.nova")),
+            Block::Example(Example {
+                nova: true,
+                error: Some("E0084".to_string()),
+                file: Some("src/main.nova".to_string()),
+                words: vec!["test".to_string()],
+            })
+        );
+        assert_eq!(
+            classify(Some("toml error=M0014 index fixed file=a.toml file=b.toml")),
+            Block::Example(Example {
+                nova: false,
+                error: Some("M0014".to_string()),
+                file: Some("a.toml".to_string()),
+                words: vec![
+                    "index".to_string(),
+                    "fixed".to_string(),
+                    "file=b.toml".to_string()
+                ],
+            })
+        );
+        assert_eq!(
+            classify(Some("nova,fixed,error=E0010,target=wasm")),
+            Block::Example(Example {
+                nova: true,
+                error: None,
+                file: None,
+                words: vec!["error=E0010".to_string(), "target=wasm".to_string()],
+            })
+        );
     }
 
     #[test]
