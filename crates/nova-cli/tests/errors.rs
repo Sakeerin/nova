@@ -23,13 +23,17 @@ const ERRORS: &str = "docs/errors";
 /// The codes whose pages have no example, each with its reason (6.7b spec
 /// §3.5.4, decision E0091). Only a page that is not retired and holds no
 /// example block may be here.
-const NO_EXAMPLE: &[(&str, &str)] = &[];
+const NO_EXAMPLE: &[(&str, &str)] = &[(
+    "E0091",
+    "no program gives it: WASM's std has every runtime function a program can reach \
+     (crates/nova-mir/tests/lower_tests.rs:1976-1994)",
+)];
 
 /// The pages that a page links to before they are written, sorted (6.7b
 /// spec §3.5.3, §7): a relative link to one of these is allowed while it
 /// has no page, and one with a page is a problem. The pages' commits
 /// shorten the list; the last removes it.
-const LINKED_TO_COME: &[&str] = &["E0090", "E0092", "E0900", "M0003"];
+const LINKED_TO_COME: &[&str] = &["E0900", "M0003"];
 
 /// The words that say how an example is compiled (6.7b spec §3.5.4).
 const ROUTES: &[&str] = &["test", "run", "package", "index", "target=wasm"];

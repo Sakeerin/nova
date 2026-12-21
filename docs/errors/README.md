@@ -56,3 +56,21 @@ how codes may change between releases.
 | [E0087](E0087.md) | An await on a value that is not a future |
 | [E0088](E0088.md) | An async function the compiler could not lower |
 | [E0089](E0089.md) | A type named after a built-in type |
+| [E0090](E0090.md) | An extern block on target wasm |
+| [E0091](E0091.md) | A runtime function target wasm lacks |
+| [E0092](E0092.md) | A std module the target does not have |
+| [E0093](E0093.md) | A module named after a std module |
+| [E0094](E0094.md) | A view without exactly one root |
+| [E0095](E0095.md) | Children given to an element that takes none |
+| [E0096](E0096.md) | An element that is not an element builder |
+| [E0097](E0097.md) | A view attribute or handler of the wrong type |
+| [E0098](E0098.md) | A question mark on a value that is not an Option or a Result |
+| [E0099](E0099.md) | A question mark where it cannot return |
+| [E0100](E0100.md) | Alternatives of an or-pattern that bind differently |
+| [E0101](E0101.md) | A range pattern that matches nothing |
+| [E0102](E0102.md) | A variant that hides one of std's |
+| [E0103](E0103.md) | A value that is not used, or a statement a line break ended |
+| [E0104](E0104.md) | A pattern binding that looks like a variant |
+| [E0105](E0105.md) | A trait method hidden by one of std's inherent methods |
+| [E0106](E0106.md) | Use of a deprecated item |
+| [E0107](E0107.md) | A misplaced or malformed `@deprecated` |
