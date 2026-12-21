@@ -151,7 +151,9 @@ fn a_compile_error_in_an_example_points_at_its_doc_line() {
          ┌─ src/lib.nova:12:25\n   \
          │\n\
          12 │ /// assert_eq(twice(3), nope)\n   \
-         │                         ^^^^ here\n\
+         │                         ^^^^ here\n   \
+         │\n   \
+         = see https://sakeerin.github.io/nova/errors/E0001.html\n\
          \n\
          Error: could not compile due to 1 previous error\n"
     );

@@ -128,11 +128,13 @@ pub fn render_to_string(db: &FileDb, diagnostics: &[Diagnostic]) -> String {
     String::from_utf8(buf).expect("diagnostic output is not valid UTF-8")
 }
 
-/// The notes, then each fix's title as `help: …` (spec 3.4b §3.3).
+/// The notes, then each fix's title as `help: …` (spec 3.4b §3.3), then
+/// `see <url>`, the code's page in the error index (6.7b spec §3.3).
 fn notes(diag: &Diagnostic) -> Vec<String> {
     diag.notes
         .iter()
         .cloned()
         .chain(diag.fixes.iter().map(|f| format!("help: {}", f.title)))
+        .chain(crate::code_url(&diag.code).map(|url| format!("see {url}")))
         .collect()
 }

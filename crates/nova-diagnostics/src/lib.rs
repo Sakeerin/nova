@@ -274,6 +274,17 @@ impl Diagnostic {
     }
 }
 
+/// The error index on the project site, `https://sakeerin.github.io/nova/errors/`:
+/// a page per code, `<CODE>.html`, from `docs/errors/<CODE>.md` (ADR 0071).
+pub const ERROR_INDEX: &str = "https://sakeerin.github.io/nova/errors/";
+
+/// The page of `code` in the error index, such as
+/// `https://sakeerin.github.io/nova/errors/E0010.html` for `E0010`; `None`
+/// for an empty code, which has no page.
+pub fn code_url(code: &str) -> Option<String> {
+    (!code.is_empty()).then(|| format!("{ERROR_INDEX}{code}.html"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,5 +360,110 @@ mod tests {
             .find("= help: make `x` mutable")
             .unwrap_or_else(|| panic!("{out}"));
         assert!(note < help, "{out}");
+        // 6.7b spec §3.3 (M2): the link after every `help:` line.
+        let see = out
+            .find("= see https://sakeerin.github.io/nova/errors/E0060.html")
+            .unwrap_or_else(|| panic!("{out}"));
+        assert!(help < see, "{out}");
+    }
+
+    #[test]
+    fn a_code_s_url_is_its_page_on_the_site() {
+        // 6.7b spec §3.5.6: the address written out, so that a change to
+        // the constant shows.
+        assert_eq!(
+            code_url("E0010").as_deref(),
+            Some("https://sakeerin.github.io/nova/errors/E0010.html")
+        );
+        assert_eq!(code_url(""), None);
+    }
+
+    #[test]
+    fn the_renderer_ends_each_diagnostic_with_its_link() {
+        // 6.7b spec §3.3's shapes, by `render_to_string`.
+        let mut db = FileDb::new();
+        let a = db.add("a.nova", "let x = 1\n");
+        let long = db.add("long.nova", format!("{}let y = 2\n", "\n".repeat(11)));
+        let render = |d: Diagnostic| render::render_to_string(&db, &[d]);
+        // Labels without notes: the border and the link.
+        assert_eq!(
+            render(
+                Diagnostic::error("E0010", "type mismatch")
+                    .with_primary_label(Span::new(8, 9, a), "here")
+            ),
+            "error[E0010]: type mismatch\n  \
+             ┌─ a.nova:1:9\n  \
+             │\n\
+             1 │ let x = 1\n  \
+             │         ^ here\n  \
+             │\n  \
+             = see https://sakeerin.github.io/nova/errors/E0010.html\n\
+             \n"
+        );
+        // A two-digit line: the gutter is three spaces.
+        assert_eq!(
+            render(
+                Diagnostic::error("E0001", "cannot find `y`")
+                    .with_primary_label(Span::new(15, 16, long), "here")
+            ),
+            "error[E0001]: cannot find `y`\n   \
+             ┌─ long.nova:12:5\n   \
+             │\n\
+             12 │ let y = 2\n   \
+             │     ^ here\n   \
+             │\n   \
+             = see https://sakeerin.github.io/nova/errors/E0001.html\n\
+             \n"
+        );
+        // Notes and a fix: one line, after the last `help:`.
+        assert_eq!(
+            render(
+                Diagnostic::error("E0060", "cannot assign")
+                    .with_primary_label(Span::new(4, 5, a), "here")
+                    .with_note("a note")
+                    .with_fix(Fix::new(
+                        "make `x` mutable",
+                        vec![Edit::insert(4, a, "mut ")]
+                    ))
+            ),
+            "error[E0060]: cannot assign\n  \
+             ┌─ a.nova:1:5\n  \
+             │\n\
+             1 │ let x = 1\n  \
+             │     ^ here\n  \
+             │\n  \
+             = a note\n  \
+             = help: make `x` mutable\n  \
+             = see https://sakeerin.github.io/nova/errors/E0060.html\n\
+             \n"
+        );
+        // No label: ` = see …`, one space, after the header.
+        assert_eq!(
+            render(Diagnostic::error("E0902", "cannot find `f`")),
+            "error[E0902]: cannot find `f`\n \
+             = see https://sakeerin.github.io/nova/errors/E0902.html\n\
+             \n"
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_with_no_code_has_no_link() {
+        // 6.7b spec §3.3 (R3): no page, so no `see` and no border.
+        let (db, a, _) = two_files();
+        let out = render::render_to_string(
+            &db,
+            &[Diagnostic::error("", "something").with_primary_label(Span::new(4, 5, a), "here")],
+        );
+        assert_eq!(
+            out,
+            "error: something\n  \
+             ┌─ a.nova:1:5\n  \
+             │\n\
+             1 │ let x = 1\n  \
+             │     ^ here\n\
+             \n"
+        );
+        let out = render::render_to_string(&db, &[Diagnostic::error("", "something")]);
+        assert_eq!(out, "error: something\n\n");
     }
 }
