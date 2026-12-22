@@ -60,7 +60,14 @@ branch from the spec's commit, never pushed, offline: part 1 the code,
 the tests and 14 pages, with the rendered shapes, the language server's
 JSON and the timing; part 2 the other 62 pages; part 3 the inventory's
 last form, the mutants, the run with the network cut, the suite and
-these records.
+these records. Before it, the research made one network request: a
+probe of `nova check` in a project with a registry dependency, run
+without a local index, synced with the default index on GitHub. Later,
+the main session fetched two packages from registry.npmjs.org to read
+them, never installing them in the repository: vscode-languageclient
+10.1.2, whose protocol converter §9's smoke test follows, and
+`@types/vscode` 1.91.0, against which it type-checked that test's
+expression (§9).
 
 ## Context
 
@@ -95,8 +102,9 @@ on std's site, its outline snapshot, the two READMEs' "Web" lines, and
 ADR 0047's and ADR 0064's notes; **6.7c**, the references. Gate item 3's
 "std's documentation tests cover every public module, `std/dom`
 included" (`docs/phase-6-plan.md:54-55`) is 6.7b2's. ADR 0070 §1's
-6.7b is amended by this record; 6.7b2 and 6.7c each have a spec of their
-own, on the user's word.
+6.7b is amended by this record, and dated notes say so under it and
+under ADR 0062's note for 6.7a, which gave 6.7b `std/dom`; 6.7b2 and
+6.7c each have a spec of their own, on the user's word.
 
 ### 2. The pages (L2, M5, M6)
 
@@ -204,8 +212,8 @@ written out), `the_renderer_ends_each_diagnostic_with_its_link` (the
 four shapes' exact text), `a_diagnostic_with_no_code_has_no_link`, the
 help test's `see` after `help:`, `check_reports_type_errors_with_code`
 (`emit_all` through the binary), `doc_test.rs`'s exact stderr, and, in
-the examples test, each rendered diagnostic's last note line on all 148
-examples (R11).
+the examples test, the last note line of every diagnostic the 74 failing
+examples render (R11).
 
 ### 8. The playground (M3)
 
@@ -231,7 +239,11 @@ every diagnostics test calls, and `lsp_fixes.rs`. The VS Code
 extension's smoke test (`tools/vscode-nova/test/suite/smoke.test.ts`)
 holds it in the editor: vscode-languageclient turns a code with a
 `codeDescription` into `{ value, target }`, the code shown as a link, so
-the test reads E0010's value and its page.
+the test reads E0010's value and its page. Its expression was
+type-checked here with the machine's `tsc` 6.0.2 against `@types/vscode`
+1.91.0, the version the extension's lock pins; the lock pins typescript
+5.9.3, so CI's compile is its first check at that version. Its red is
+never seen here (§12).
 
 ### 10. The inventory (R12, R13)
 
@@ -249,7 +261,10 @@ page's status line, not a list in Rust (R13), so a code that stops being
 emitted fails rule 2 until its page says retired, which is
 `docs/stability.md`'s rule held. The plan lands the test before the pages
 with `NOT_YET`, the codes whose pages were still to come, each pages'
-commit shortening it and the last removing it, as 6.7a's. N is not
+commit shortening it and the last removing it, as 6.7a's. So did
+`errors.rs`'s `LINKED_TO_COME`: E0090, E0092, E0900 and M0003, pages a
+later commit added, to which a relative link was allowed while each had
+none; and `NO_EXAMPLE` was empty until E0091's page. N is not
 scanned: its codes are the Rust compiler's, and a code only N gave would
 fail the differential first. **Heuristic:** a code built at run time
 would escape the scan; none is. Its unit:
@@ -327,6 +342,13 @@ ruling:
     pages link only pages.
 14. **Sizes** beyond the spec's estimates (§13): `errors.rs`, the
     inventory, and the pages.
+15. **The VS Code smoke test's red is never seen** (the spec's §5): the
+    test needs VS Code, so it runs on CI alone, where only its green can
+    show; its red is reasoned from vscode-languageclient's converter, and
+    no mutant shows it. Its file lies under `tools/vscode-nova/`, a path
+    of `release.yml`'s pull request list, so the Release workflow runs on
+    this pull request too, publishing nothing, where the spec had
+    `ci.yml` alone.
 
 ### 13. The figures
 
@@ -335,19 +357,19 @@ builds; CI's figures, Windows' and macOS's among them, come with the
 pull request:
 - **The pages:** 76, of which 56 E (55 emitted and E0088), 1 L, 17 M
   and 2 P; 68 errors, 7 warnings (E0021, E0102 to E0106, M0006) and 1
-  retired. 4,113 lines of Markdown, 54 a page on average, where the
+  retired. 4,136 lines of Markdown, 54 a page on average, where the
   spec estimated 25 to 40 (multi-file and manifest examples, M0001 to
   M0017 the longest); `README.md` 100.
 - **The examples:** 231 blocks in 148 examples on 74 pages (all but
   E0088 and E0091): 134 in process, 4 of them under `test`, and 14 by the
   binary: 3 `target=wasm`, 2 `run`, 7 `index`, 2 `package`; one `nova
   publish` for the local index. Every failing example gives its code
-  alone, at its severity; every fix gives nothing. By the binary once,
-  the in-process examples gave the same codes, but
-  M0005's failing example, which `nova check` fetches past (the page
-  says the language server shows it). That check covers part 1's 14
-  pages; the other 62 were written against the binary and then passed
-  the test in process. The routes agree on every in-process example but
+  alone, at its severity; every fix gives nothing. Run once by the
+  binary, part 1's in-process examples, 11 on 6 of its 14 pages, gave
+  the same codes, but M0005's failing example, which `nova check`
+  fetches past (the page says the language server shows it); the other
+  62 pages were written against the binary and then passed the test in
+  process. The routes agree on every in-process example but
   M0005's failing one; M0016's runs by the binary, as in process it
   gives M0005 too; the 14 binary examples are the binary's alone.
 - **Time:** the examples test, threaded, 3.24 s to 3.26 s, median
@@ -374,18 +396,21 @@ pull request:
 - **No network:** the `errors` binary passed with the network cut (a
   network namespace holding only an unconfigured loopback, a connect to
   a documentation address failing at once).
-- **The size,** from `7931762d`, `docs/superpowers` aside: the Rust and
-  the test texts add 1,281 lines and remove 18: the link and its units
+- **The size,** from `7931762d`, `docs/superpowers` aside, after the
+  review's fixes: the Rust and the test texts add 1,290 lines and remove
+  19, the VS Code smoke test's 9 and 1 among them: the link and its units
   131 and 2 (the spec: 80 to 120), the block kind and its units 137 and
   5 (80 to 120), the doc-test integration test 25 (25 to 40), the
   language server and its tests 78 and 1 (50 to 80), the inventory and
   its unit 180 and 10 (120 to 200), `errors.rs` 730 (400 to 600 for its
   two tests). The pages by the plan's five groups: E0001 to E0022, 13
-  pages, 677 lines; E0060 to E0089, 21, 1,029; E0090 to E0107, 18, 908;
-  E0403 to P0002, 7, 367; M0001 to M0017, 17, 1,132; `README.md` 100.
-  These records: this ADR, 470 lines (the spec: 250 to 400); the notes,
-  `docs/stability.md`, `CONTRIBUTING.md`, the catalog and the CHANGELOG,
-  91 lines added and 2 removed (60 to 100).
+  pages, 684 lines; E0060 to E0089, 21, 1,031; E0090 to E0107, 18, 917;
+  E0403 to P0002, 7, 368; M0001 to M0017, 17, 1,136; `README.md` 100.
+  These records: this ADR, 502 lines (the spec: 250 to 400); the notes,
+  110 lines added and 2 removed (60 to 100): the plan's 6.7b note 35,
+  `docs/stability.md` 5 and 1, `CONTRIBUTING.md` 7 and 1, the master
+  spec's two 18, the catalog 12, ADR 0062's 5, ADR 0064's 5, ADR 0065's
+  4, ADR 0070's 7, the tooling spec's 5 and the CHANGELOG 7.
 
 ### 14. The mutants
 
@@ -432,9 +457,9 @@ as expected, naming what it should:
   shape test passed. It stays uncaught by a check, held by
   the review: every binary run sets `NOVA_INDEX` and `NOVA_HOME`.
 
-26 mutants of the spec's twenty, its 10, 11, 14 and 17 in parts, and the
-probe; mutant 21 as above. A page whose prose is wrong is the review's
-alone (R18): the tests hold its examples, not its words.
+26 mutants of the spec's twenty, its 10, 11, 14, 17 and 19 in parts, and
+the probe; mutant 21 as above. A page whose prose is wrong is the
+review's alone (R18): the tests hold its examples, not its words.
 
 ### 15. The rule
 

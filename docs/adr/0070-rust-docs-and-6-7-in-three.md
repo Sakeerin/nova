@@ -93,6 +93,13 @@ every code's entry and link; 6.7c the references' doc tests; the book's
 is 6.8's. No `nova explain` in 1.0 (L3). 6.7b and 6.7c each have a spec
 of their own, on the user's word.
 
+**Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+0071):** the plan's 6.7 is four pull requests, by the user's M1: 6.7b is
+the error index, the link in each rendered diagnostic and the language
+server's, with every code's entry and link; `std/dom` in std's
+documentation tests and on its site moves to 6.7b2, before 6.7c, the
+references.
+
 ### 2. The attribute and its place (L5)
 
 `#![deny(missing_docs)]` at the root of the 22 library crates: the 21
