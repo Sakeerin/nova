@@ -1672,7 +1672,8 @@ main session's ruling.
     without `NOVA_INDEX`, and it synced with the default index on GitHub:
     one HTTPS request, its "not found" read as M0014. Later probes used a
     local index, as §3.5.4's binary environment does; the prototype, the
-    split and the plan reach no network (§4, :959-961).
+    split and the plan reach no network (§4, :959-961), the main
+    session's two reads from npm aside (item 19).
 19. **The VS Code extension's smoke test** (§2.4, :218-223, and §3.5.8,
     :840-853, which name the language server's tests that read
     `publishDiagnostics` and not the extension's; §4, :955-957, "VS Code
@@ -1682,7 +1683,10 @@ main session's ruling.
     extension's lock pins vscode-languageclient 10.1.2
     (`tools/vscode-nova/package-lock.json:3182-3184`), whose protocol
     converter (`lib/common/protocolConverter.js:113-118` of the published
-    package, read on 2026-12-21) gives a diagnostic that carries a
+    package, read on 2026-12-21 from its tarball,
+    `vscode-languageclient-10.1.2.tgz`, which the main session fetched
+    from registry.npmjs.org to read, never installing it in the
+    repository) gives a diagnostic that carries a
     `codeDescription` its code as `{ value, target }`, the code shown as a
     link: with §3.4's field the old assertion fails, and the VS Code
     extension job with it. Fixed in the test, with the language server's
@@ -1690,9 +1694,12 @@ main session's ruling.
     `d.code` be an object whose `value` is `"E0010"` and whose
     `target.toString()` is E0010's page, under a two-line comment; ADR
     0071 §9 names it among the tests that hold `codeDescription`. The
-    expression was type-checked with `tsc` 6.0.2 against `@types/vscode`
-    1.91.0, the version the extension's lock pins: exit 0, and a
-    deliberately broken copy exit 2. The lock pins typescript 5.9.3
+    expression was type-checked with the machine's preinstalled `tsc`
+    6.0.2 against `@types/vscode` 1.91.0, the version the extension's
+    lock pins, from its tarball, `@types/vscode-1.91.0.tgz`, which the
+    main session fetched from registry.npmjs.org the same day, the same
+    way: exit 0, and a deliberately broken copy exit 2. No package was
+    added and no lock changed. The lock pins typescript 5.9.3
     (`tools/vscode-nova/package-lock.json:3118-3119`), so CI's `npm run
     compile` is the first check of the expression at that version. The
     test needs VS Code, so it runs on CI alone: its red and its green are

@@ -886,13 +886,15 @@ it once deployed.
 of the 75 codes a diagnostic carries and E0088's, marked retired, with
 an index page; each page's failing example gives its code alone and its
 fix nothing, 148 examples compiled by the Rust compiler in the Test job,
-E0091 the one page without one; a new block kind in `nova-doc` for them;
+E0091 the one emitted code's page without one (E0088's, retired, has
+none either); a new block kind in `nova-doc` for them;
 `see <url>` as the last note of every rendered diagnostic with a code,
 the playground's included; `codeDescription` in the language server;
 `every_emitted_code_has_a_page_and_every_page_a_code` holding that every
 code emitted outside tests has a page and every page's code is emitted
-or retired. The Rust and the test texts add 1,281 lines and remove 18,
-within this entry's 1,000 to 2,000, with 4,213 lines of pages; ADR 0071
+or retired. The Rust and the test texts add 1,290 lines and remove 19,
+the VS Code smoke test's 9 and 1 among them, within this entry's 1,000
+to 2,000, with 4,236 lines of pages; ADR 0071
 records the departures and the figures, each measured in the prototype
 on Linux on 2026-12-20. This plan's `path:line`s stay `4fe11d55`'s.
 

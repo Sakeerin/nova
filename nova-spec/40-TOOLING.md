@@ -523,6 +523,11 @@ line. A block whose info string starts with `ignore`, or has it after
 neither on the site nor in hover. A compile error in an example points
 at its line in the doc comment.
 
+**Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+0071):** a block whose info string is `nova,error=CODE` or `nova,fixed`
+is an example of the error index, `docs/errors/`, which its own test
+compiles: `nova test --doc` neither runs it nor warns about it.
+
 ---
 
 ## 6. REPL (`nova repl`)

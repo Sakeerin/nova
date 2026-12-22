@@ -466,9 +466,12 @@ the split cut again on 2026-12-21, before execution:**
   unset). This plan runs `nova` by hand only as `nova fmt --check`,
   which reads files; a reviewer who runs a page's example uses `NV` too
   (Task 11, Step 9).
-  The only network use in 6.7b is the main session's GitHub steps
-  (the push, the pull request, CI, the merge; decision 33), each on the
-  user's word.
+  The only network use while this plan is executed is the main session's
+  GitHub steps (the push, the pull request, CI, the merge; decision 33),
+  each on the user's word. Before it, the research made one request (the
+  spec's amendment, item 18), and the main session fetched two tarballs
+  from registry.npmjs.org on 2026-12-21 to read them, never installed in
+  the repository (item 19).
 - **Tests never touch the internet.** The new tests read files (the
   crates' sources, `docs/errors/`) and run `nova` against the test's own
   local index and home; mutant 21, the one form that would reach the
