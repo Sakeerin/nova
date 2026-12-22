@@ -58,7 +58,8 @@ panics, is a bug to report.
 - **`nova parse`,** a command for debugging, though `--help` lists it:
   its output and flags may change in any release.
 - **The words of output meant for people:** diagnostics' messages,
-  labels, notes and suggestions, and their order; `nova test`'s report;
+  labels, notes and suggestions, and their order; the link to the error
+  index each diagnostic ends with; `nova test`'s report;
   progress lines; the prose of `--help`. A diagnostic's code is promised
   as below. No output is meant for machines yet; the RFC that adds one
   will make its format part of the promise.
@@ -87,6 +88,9 @@ is retired; and retire a code that is no longer emitted, whose entry the
 error index keeps, marked retired. Which code a given program gets is not
 promised: a fix may give it another code, or none. A warning does not
 become an error, except as an exception (below).
+
+The error index, `docs/errors/`, has a page per code, a retired code's
+kept and marked retired.
 
 ## Semantic versioning
 

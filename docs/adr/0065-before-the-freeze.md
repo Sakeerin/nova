@@ -531,6 +531,10 @@ inside std.
   blocks are a row of `docs/security/unsafe.md`, whose arguments point to
   §9 here.
 - **6.7a's error index** gains E0106 and E0107.
+  **Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+  0071):** it does, in 6.7b, which 6.7's split gave the index:
+  `docs/errors/E0106.md` and `docs/errors/E0107.md`, each with an example
+  that gives its code and a fix that compiles clean.
 - **std's bodies check alike in every program,** so the shared path
   serves all of them, and the guard ran about 11 s faster without the
   fallback (§12, the prototype's part 1); the Selfhost job's time, with

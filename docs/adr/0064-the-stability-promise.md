@@ -656,6 +656,11 @@ the TLS handshake with no request sent, and that case was then removed.
 - **6.7a's error index** keeps retired codes, marked retired, and puts
   `std/dom` on the site and in the snapshots; **6.7b's CLI reference**
   repeats the exit codes.
+  **Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+  0071):** 6.7 is four pull requests (ADR 0070, ADR 0071). The error index
+  is 6.7b's and is done: `docs/errors/`, a page per code, E0088's kept
+  and marked retired, as §2's rule asks. `std/dom` on the site and in the
+  snapshots is 6.7b2's; the CLI reference is 6.7c's.
 - **A raise of the minimum Rust version** is an ADR and a minor release
   (§7); an RFC, from `1.0.0`, takes the number 0002 or the next free one.
 

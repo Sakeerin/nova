@@ -863,6 +863,39 @@ code, tests and CI add 1,312 lines and remove 138, within this entry's
 measured in the prototype on Linux on 2026-12-19. This plan's
 `path:line`s stay `4fe11d55`'s.
 
+**Amended 2026-12-22 (6.7b, branch `claude/loving-archimedes-frtf5q-67b`,
+ADR 0071; spec
+`docs/superpowers/specs/2026-12-20-phase-6-7b-the-error-index-design.md`):**
+6.7 is four pull requests, in order, by the user's M1 of 2026-12-20,
+where the amendment above has three: **6.7a**, as above; **6.7b**, the
+error index, the link in each rendered diagnostic and the language
+server's `codeDescription`; **6.7b2**, `std/dom` in std's documentation:
+its examples built for WASM, its page on std's site, its outline
+snapshot, the two READMEs' "Web" lines, and ADR 0047's and ADR 0064's
+notes; **6.7c**, the references. Gate item 3's "std's documentation
+tests cover every public module, `std/dom` included" (`:54-55`) is
+6.7b2's. Decision 6's index part (`:334-337`) is 6.7b's, with one
+exception, E0091, which no program can give today and whose page has no
+tested example (the user's decision E0091); each page's fix is tested
+too. 6.8 renders `docs/errors/`, each `<CODE>.md` at
+`errors/<CODE>.html` and `README.md` at `errors/index.html` (M6); the
+address is not promised, and ADR 0071 records the intent never to move
+it once deployed.
+
+6.7b is done, on L2 to L4 and M2 to M7: `docs/errors/`, a page for each
+of the 75 codes a diagnostic carries and E0088's, marked retired, with
+an index page; each page's failing example gives its code alone and its
+fix nothing, 148 examples compiled by the Rust compiler in the Test job,
+E0091 the one page without one; a new block kind in `nova-doc` for them;
+`see <url>` as the last note of every rendered diagnostic with a code,
+the playground's included; `codeDescription` in the language server;
+`every_emitted_code_has_a_page_and_every_page_a_code` holding that every
+code emitted outside tests has a page and every page's code is emitted
+or retired. The Rust and the test texts add 1,281 lines and remove 18,
+within this entry's 1,000 to 2,000, with 4,213 lines of pages; ADR 0071
+records the departures and the figures, each measured in the prototype
+on Linux on 2026-12-20. This plan's `path:line`s stay `4fe11d55`'s.
+
 ### 6.8 — The book, and the site on GitHub Pages
 - **Goal:** the tutorial site, hosting the docs and the playground.
 - **Deliverables:** `nova-doc` renders a book from

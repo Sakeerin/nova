@@ -141,6 +141,13 @@ changes yet.
 - **Every public item of the Rust library crates is documented,** and the
   build requires it: `missing_docs` is denied at each library's root, and
   CI checks the docs with rustdoc, warnings denied (6.7a, ADR 0070).
+- **The error index,** `docs/errors/`: a page for each code a diagnostic
+  carries, with its explanation, an example that gives it and the fix,
+  held by tests; 6.8 publishes it on the project site (6.7b, ADR 0071).
+- **Each diagnostic ends with a link to its code's page,** `see
+  https://sakeerin.github.io/nova/errors/E0010.html`, and the language
+  server sends it as `codeDescription`; the link answers once the site is
+  published (6.7b, ADR 0071).
 
 ### Changed
 
