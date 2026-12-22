@@ -79,5 +79,22 @@ how codes may change between releases.
 | [E0900](E0900.md) | A feature not supported yet |
 | [E0902](E0902.md) | An external symbol that cannot be found at run time |
 | [L0001](L0001.md) | A lexical error |
+| [M0001](M0001.md) | A nova.toml that cannot be read |
+| [M0002](M0002.md) | A manifest without its package table or a required key |
+| [M0003](M0003.md) | An invalid value in nova.toml |
+| [M0004](M0004.md) | A dependency with neither a version nor a path |
+| [M0005](M0005.md) | A registry dependency that is not downloaded |
+| [M0006](M0006.md) | An unknown key in nova.toml |
+| [M0007](M0007.md) | A path dependency with no package at its path |
+| [M0008](M0008.md) | A dependency entry whose key is not the package's name |
+| [M0009](M0009.md) | A path dependency that is not a library |
+| [M0010](M0010.md) | A dependency cycle |
+| [M0011](M0011.md) | Two packages of one name in one build |
+| [M0012](M0012.md) | A package name that cannot be imported |
+| [M0013](M0013.md) | A package with neither a library nor a program |
+| [M0014](M0014.md) | A package the index does not have |
+| [M0015](M0015.md) | No version meets the requirements |
+| [M0016](M0016.md) | A nova.lock that cannot be read |
+| [M0017](M0017.md) | A path dependency in a published package |
 | [P0001](P0001.md) | A syntax error |
 | [P0002](P0002.md) | Nested too deeply |

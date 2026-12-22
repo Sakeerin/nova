@@ -1139,14 +1139,6 @@ fn nova_lexer_takes_logos_with_forbid_unsafe() {
 
 const ERRORS: &str = "docs/errors";
 
-/// The emitted codes whose pages are still to come, sorted (6.7b spec
-/// §3.5.2, §7): a code here has no page yet, and is emitted. The pages'
-/// commits shorten the list; the last removes it.
-const NOT_YET: &[&str] = &[
-    "M0001", "M0002", "M0003", "M0004", "M0005", "M0006", "M0007", "M0008", "M0009", "M0010",
-    "M0011", "M0012", "M0013", "M0014", "M0015", "M0016", "M0017",
-];
-
 /// Whether `text` has an error code's form: `E`, `M`, `P`, `L` or `W`,
 /// then four digits.
 fn is_code(text: &str) -> bool {
@@ -1270,32 +1262,15 @@ fn the_code_scan_reads_literals_outside_comments_and_tests() {
 /// every page's code is emitted, or the page says it is retired (6.7b
 /// spec §3.5.2; `docs/stability.md`'s retired codes). Rule 1: a scanned
 /// code has a page. Rule 2: a page that is not retired names a scanned
-/// code; a retired one names none. `NOT_YET` holds the codes whose pages
-/// are still to come.
+/// code; a retired one names none.
 #[test]
 fn every_emitted_code_has_a_page_and_every_page_a_code() {
     let root = root();
     let emitted = emitted_codes(&root);
     let pages = error_pages(&root);
     let mut problems = Vec::new();
-    let mut sorted = NOT_YET.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-    if sorted != NOT_YET {
-        problems.push("NOT_YET is not sorted, or holds a code twice".to_string());
-    }
-    for code in NOT_YET {
-        if pages.contains_key(*code) {
-            problems.push(format!(
-                "{ERRORS}/{code}.md exists; take {code} off NOT_YET"
-            ));
-        }
-        if !emitted.contains_key(*code) {
-            problems.push(format!("{code} is on NOT_YET but is not emitted"));
-        }
-    }
     for (code, site) in &emitted {
-        if !pages.contains_key(code) && !NOT_YET.contains(&code.as_str()) {
+        if !pages.contains_key(code) {
             problems.push(format!(
                 "{code} is emitted at {site} but {ERRORS}/{code}.md is missing"
             ));
