@@ -29,12 +29,6 @@ const NO_EXAMPLE: &[(&str, &str)] = &[(
      (crates/nova-mir/tests/lower_tests.rs:1976-1994)",
 )];
 
-/// The pages that a page links to before they are written, sorted (6.7b
-/// spec §3.5.3, §7): a relative link to one of these is allowed while it
-/// has no page, and one with a page is a problem. The pages' commits
-/// shorten the list; the last removes it.
-const LINKED_TO_COME: &[&str] = &["M0003"];
-
 /// The words that say how an example is compiled (6.7b spec §3.5.4).
 const ROUTES: &[&str] = &["test", "run", "package", "index", "target=wasm"];
 
@@ -296,24 +290,12 @@ fn every_page_has_its_title_status_and_sections() {
         for (line, text) in &prose {
             for target in relative_links(text) {
                 let path = target.split('#').next().unwrap_or("");
-                let to_come = path
-                    .strip_suffix(".md")
-                    .is_some_and(|code| LINKED_TO_COME.contains(&code));
-                if !(dir.join(path).is_file() || to_come) || path.contains('/') {
+                if !dir.join(path).is_file() || path.contains('/') {
                     problem(format!(
                         "line {line}: the link `{target}` names no page here"
                     ));
                 }
             }
-        }
-    }
-    // A page linked to before it was written leaves LINKED_TO_COME with
-    // its page.
-    for code in LINKED_TO_COME {
-        if pages.contains_key(*code) {
-            problems.push(format!(
-                "{ERRORS}/{code}.md exists; take {code} off LINKED_TO_COME"
-            ));
         }
     }
     // A code on NO_EXAMPLE has a page that is neither retired nor holds an
