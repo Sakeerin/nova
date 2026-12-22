@@ -166,6 +166,11 @@ on the page.
    the link and `std/dom`; 6.7c, the references. The lint is denied at
    each of the 22 libraries' roots, by L5, not through Clippy's `-D
    warnings` alone, and rustdoc checks the docs in CI.
+   **Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+   0071):** the plan's 6.7 is four pull requests, by the user's M1: 6.7b
+   is the error index, the link in each rendered diagnostic and the
+   language server's; `std/dom` moves to 6.7b2, before 6.7c, the
+   references.
 7. **The audit's in-repository gate is hardening** (P7): a threat model,
    the `unsafe` and dependency inventories, fuzz targets, a dependency
    check in CI and `SECURITY.md`. The external audit is the user's,

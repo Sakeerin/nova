@@ -66,7 +66,13 @@ changes both compilers in the same pull request
 (docs/adr/0056-the-self-hosted-type-checker-and-the-full-hir-dump.md
 §16). Both type-check std, so a change to std must pass both. The other
 parts (the formatter, the language server, the WebAssembly backend, the
-package manager, `nova doc`) exist once.
+package manager, `nova doc`, and the renderer, with the link it adds to
+each diagnostic, which N does not print and the differential does not
+read) exist once.
+
+A new code needs its page in `docs/errors/` in the same pull request,
+with an example that gives it and a fix that compiles clean; a code no
+longer emitted keeps its page, marked retired (ADR 0071).
 
 ## The stability promise and its snapshots
 

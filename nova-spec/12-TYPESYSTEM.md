@@ -474,6 +474,18 @@ of std's calls ambiguous, E0015 inside std before, nor takes it over;
 the checks between impls (coherence, E0074, E0105), monomorphisation and
 the normalisation of projections still see every impl.
 
+**Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+0071):** the full list is the error index, `docs/errors/`
+(`docs/superpowers/specs/2026-12-20-phase-6-7b-the-error-index-design.md`
+§3.1): a page for each of the 75 codes a diagnostic carries, with its
+title, its explanation, an example that gives it and the fix, and
+E0088's, marked retired; `docs/errors/README.md` lists them. The
+`nova-diagnostics::messages` module this section names was never
+written; the pages hold what it would have, and each rendered diagnostic
+ends with a link to its code's page. E0003, E0030, E0031, E0040 and
+E0050 in the table above were never emitted by any release, so they
+have no page.
+
 ---
 
 ## 9. Examples — Test Cases

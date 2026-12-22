@@ -1059,6 +1059,18 @@ of the Rust library crates has a doc comment, `missing_docs` denied at
 each library's root and held by a test, and CI checks the docs with
 rustdoc, warnings denied.
 
+**Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+0071):** the plan's 6.7 is four pull requests
+(`docs/superpowers/specs/2026-12-20-phase-6-7b-the-error-index-design.md`):
+6.7a and 6.7c as above; 6.7b, the error index and each diagnostic's
+link; 6.7b2, `std/dom` in std's documentation. 6.7b does the error
+index's part of the plan's documentation gate: `docs/errors/` has a page
+for every code a diagnostic carries, with an example that gives it and
+a fix that compiles clean, held by tests, E0091 the one page without an
+example; every rendered diagnostic with a code ends with a link to its
+page, and the language server sends the same address as
+`codeDescription`.
+
 ---
 
 ## 4. Files in This Spec Bundle
@@ -1118,6 +1130,12 @@ This master file references these companions. Read them in order during implemen
   - Suggestion / fix-it (if applicable)
   - Link to docs
 - Implement via `nova-diagnostics` crate using `codespan-reporting` + custom renderer
+- **Amended 2026-12-22 (branch `claude/loving-archimedes-frtf5q-67b`, ADR
+  0071):** the "Link to docs" is the last note a diagnostic prints, `see
+  <url>`, its code's page in the error index, `docs/errors/<CODE>.md`
+  (published by 6.8 at `errors/<CODE>.html`); the explanation and the
+  fix are on the page, and the terminal shows the code, the title, the
+  span and caret, the notes, the fixes and the link.
 
 ### 5.4 Commits
 - Conventional commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`
