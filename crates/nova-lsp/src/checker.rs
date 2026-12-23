@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 
 use nova_diagnostics::FileId;
-use nova_driver::{analyze_program, Analysis, Options, Program, Roots, Sources};
+use nova_driver::{analyze_program, Analysis, Options, Program, Roots, Sources, Target};
 use nova_pm::PackageId;
 
 use crate::convert;
@@ -172,6 +172,7 @@ fn run(program: Program, overlay: &Overlay, module_only: bool) -> Result<Analysi
         module_only,
         probe: None,
         index: false,
+        target: Target::Native,
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         analyze_program(program, overlay, &options)

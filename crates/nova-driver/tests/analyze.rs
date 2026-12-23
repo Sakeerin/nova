@@ -5,7 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use nova_driver::{analyze, Analysis, Options, Outcome, Probe, Sources};
+use nova_driver::{analyze, Analysis, Options, Outcome, Probe, Sources, Target};
 
 /// Buffers by path, then the disk: what the language server's overlay does.
 struct Buffers(Vec<(PathBuf, String)>);
@@ -123,6 +123,44 @@ fn mir_runs_on_a_clean_program_unless_module_only() {
         &module,
     )
     .unwrap();
+    assert!(a.diagnostics.is_empty(), "{:?}", codes(&a));
+}
+
+const DOM_MAIN: &str =
+    "import dom\n\nfn main() {\n    body().append_child(create_element(\"p\"))\n}\n";
+
+/// The target names the std analysed and its rules: natively `import dom`
+/// is E0092; for WASM the program is clean, MIR lowered with `std/rt`
+/// (6.7b2 spec §3.1, §3.9).
+#[test]
+fn a_target_s_std_is_the_one_analysed() {
+    let files = mem(&[("d/main.nova", DOM_MAIN)]);
+    let native = analyze(Path::new("d/main.nova"), &files, &Options::default()).unwrap();
+    assert_eq!(codes(&native), ["E0092"]);
+    let wasm = Options {
+        target: Target::Wasm,
+        ..Options::default()
+    };
+    let a = analyze(Path::new("d/main.nova"), &files, &wasm).unwrap();
+    assert!(a.diagnostics.is_empty(), "{:?}", codes(&a));
+    assert!(a.module.is_some());
+}
+
+/// MIR runs for a WASM program unless `module_only`: its no-`main` check.
+#[test]
+fn a_wasm_analysis_lowers_mir() {
+    let files = mem(&[("w/lib.nova", "pub fn helper() -> Int { 1 }\n")]);
+    let program = Options {
+        target: Target::Wasm,
+        ..Options::default()
+    };
+    let a = analyze(Path::new("w/lib.nova"), &files, &program).unwrap();
+    assert_eq!(codes(&a), ["E0601"], "MIR's no-`main` check");
+    let module = Options {
+        module_only: true,
+        ..program
+    };
+    let a = analyze(Path::new("w/lib.nova"), &files, &module).unwrap();
     assert!(a.diagnostics.is_empty(), "{:?}", codes(&a));
 }
 
