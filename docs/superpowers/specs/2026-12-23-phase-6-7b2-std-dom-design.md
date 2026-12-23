@@ -1185,3 +1185,146 @@ Gate item 3's other parts: 6.7a's and 6.7b's are done; the references'
 doc tests are 6.7c's; the book's is 6.8's, as is gate item 4's site
 with `std/dom` (`:59-62`), which renders the page this pull request
 adds.
+
+## Amendment (2026-12-23)
+
+What the prototype (`proto/6-7b2`, local, from `1807a61c`) and the split
+(`split/6-7b2-p`) found where this spec is wrong, incomplete or departed
+from, each with its evidence, as the main session's record of 2026-12-23
+has it. The plan (`docs/superpowers/plans/2026-12-23-phase-6-7b2-std-dom.md`)
+carries each one out; ADR 0072 records the figures. Every figure is local:
+one Linux machine, four CPUs, stable Rust, debug builds but the
+playground's figures (item 13's), from `--profile playground`.
+
+1. **`nova doc`'s second analysis costs about 0.15 s, not 0.1 s** (§3.2's
+   cost, §6 item 4, §9 risk 7). `nova doc --std`, three runs each, the
+   debug binary: 250, 255 and 251 ms before (median 251), 396, 402 and 401
+   ms after (median 401): +150 ms. The base itself read 251 ms, not §2.4's
+   279 to 315 ms (the research's run). A project's site
+   (`examples/05-geometry`) 606 ms (median), its 39 files holding the dom
+   page. The tests that document std pay it in each call: `gate.rs` 0.46 s
+   to 0.69 s (+0.23 s), `nova-doc`'s units 1.80 s to 2.88 s (+1.08 s),
+   `stability.rs` 0.24 s to 0.44 s for its std test (+0.20 s) (four
+   threads, the medians of three runs after; the "before" figures from
+   single cargo runs, `stability.rs`' for its three tests).
+2. **Mutant 4 finds nine of http's methods missing, not two** (§5 mutant 4,
+   which names `record.Response.method.ok` and `.text`): with the old
+   lookup and dom in `ALL`, every method of http's `impl Response` is
+   expected on `std/dom/index.html`: `html`, `json`, `json_body`,
+   `not_found`, `ok`, `redirect`, `text`, `to_bytes` and `with_cookie`, on
+   both `gate.rs` tests (the prototype's mutant 4, and the split's
+   throwaway at its `t4-code`, the lookup's hunk reversed). The plan runs
+   mutant 4 at its Task 4, the moment dom is in `ALL`, as Task 2's red
+   (§5 item 2).
+3. **Mutant 8 is caught by the doc tests' build, before R13's line**
+   (§5 items 6 and 8, §3.6's last paragraph, R13, §9 risk 1): with dom
+   merged into `std_package()`, `nova test --doc --std` fails to build,
+   `Unexpected failure` and 14 `error[E0092]`, each pointing into another
+   std file (`std/time/lib.nova:10:68` among them): the `FileDb` mismatch of
+   risk 1, made visible. The new `assert!(!out.contains("\ntest std::dom
+   "))` is never the line that fires: it is a backstop never seen red
+   first, its reason the risk it names.
+4. **The scan's doc runs are by prefix, and `////` is not a doc line**
+   (§3.6, "each run of consecutive lines whose text ... starts `//!` or
+   `///`"): a change from `//!` to `///` starts a new doc text, and a line
+   starting `////`, a plain comment as the lexer reads it, ends a run
+   (`dom_docs.rs`' `doc_line` and `examples`). No effect on dom's file.
+5. **Sizes beyond the estimates** (§3.5, §3.6, §7's size, §8), `git diff
+   --numstat 1807a61c..` the prototype: `dom_docs.rs` 241 lines (120 to
+   180); dom's docs 185 (120 to 180); ADR 0072 362 (150 to 300); nova-lsp
+   4 added and 2 removed (2 to 4); `std/lib.rs` 10 and 10 (8 to 12);
+   `common/mod.rs` 10 and 2 (5 to 8); the code and tests in all 404 and 29
+   (230 to 380). Within them: nova-driver 19 and 4, its tests 39 and 1,
+   `model.rs` 41 and 9 and its units 34, `doc_test.rs` 3, `std_docs.rs` 3
+   and 1, the snapshot 80, the notes 66 and 5. The patches: 1,602 lines;
+   the tree from `1807a61c`, 23 files, 1,097 lines added, 34 removed.
+6. **Mutant 16 runs only inside the network cut** (§5 mutant 16, §6 item
+   10): a `dom_docs` build without its `NOVA_INDEX` would mean the default
+   index if it reached for one, so it is never run with the network up.
+   Inside the cut, `NOVA_INDEX` unset, it passed (0.35 s), no line saying
+   the network is unreachable: uncaught, as §5 says, a loose file's build
+   syncing nothing either way. The committed `dom_docs` passed there too
+   (0.36 s), after a proof in a namespace of its own and again inside:
+   interfaces `lo` alone, connects to 192.0.2.1:443 and 127.0.0.1:443 each
+   `ENETUNREACH` at once. The plan's script exits 1 if mutant 16 fails
+   there, or prints such a line, since that would be a finding.
+7. **Mutant 7 stays uncaught, and §6 item 5 is answered:** with
+   `lower_module` kept for WASM, nova-driver's tests are all green; a probe
+   beyond §5 (7p) analysed three dom programs for WASM with MIR on, the
+   counter, `fetch_with` and a timer cleared, and each gave no diagnostic,
+   and its control without the mutant (7c) the same: native lowering of a
+   WASM-resolved dom program gives no diagnostic a program shows today,
+   nor does §3.1's runtime. Held by the review (§9 risk 5). A probe beside
+   mutant 2 (2b), rule 2 dropped with mutant 1's error inside an `@test`
+   wrapper, built clean: rule 2's reason (§2.6), seen.
+8. **The snapshot equals the projection, and its red in the cut is the
+   other half of `assert_all`** (§2.7, §3.7, §5 item 5): written by
+   `INSTA_UPDATE=always` once the site held dom, `stability__std_dom.snap`
+   is the research's projection byte for byte (80 lines, `diff` empty); 24
+   `stability__std*.snap`, `stability__std.snap` unchanged. The split puts
+   the file in the site's tests block, before the code, so its red there is
+   "these snapshot files belong to no page", not "a page with none"; the
+   plan applies the file as the prototype wrote it and never sets
+   `INSTA_UPDATE` (no `.snap.new` is written).
+9. **ADR 0047's section is `:170-184`, and the Rust crates' item in
+   `docs/stability.md` is `:66-67`** (this spec's header, §2.8 and §3.10
+   item 1 cite `:169-184`; §1 and §3.10 item 4 cite `:65-66`): at
+   `1807a61c` ADR 0047's line 169 is blank and its section starts at 170;
+   `docs/stability.md`'s line 65 ends the item before, and "The Rust
+   crates ... their API changes with every release" is 66 to 67. ADR
+   0072 carried the spec's ranges until the split's `cites72.py` failed on
+   them (`cites: FAILED (3)`, two `:169-184` and one `:65-66`); the main
+   session fixed the three in ADR 0072 (`cites: ok 17, paths 24`). Read
+   this spec's own citations as `:170-184` and `:66-67`.
+10. **The mutants as run:** twenty entries by one script: §5's 1 to 15,
+    with 9 (the snapshot edited, deleted) and 12 (`nova,ignore`,
+    `nova,fixed,target=wasm`) in two forms each, and the three probes of
+    items 7 and 2 (2b, 7p, 7c); sixteen caught as expected, one uncaught as
+    allowed (7), the probes as tried, 0.3 to 15.8 s each, the tree clean
+    after each; and mutant 16 in the cut (item 6): 21 runs, as ADR 0072
+    §10 counts them. §5's "each caught by the check named" holds for all
+    but 7 and 16, which §5 itself names. The plan writes the script at its
+    Task 4, whose tree first holds every file it edits, and runs it whole at
+    the last commit.
+11. **The examples' words beyond §3.5's drafts:** three lead-in sentences
+    of the prototype's, the counter's "This one is a counter: a button, and
+    a line that counts its clicks.", `fetch`'s "Awaiting it takes an `async
+    fn`, here `main`." and `remove`'s "`remove` changes the listener, so a
+    program holds it with `let mut`."; two `let _ =` dropped (set_timeout's
+    and add_event_listener's examples) to match the counter; `fetch`'s `Ok`
+    arm and one comment rewrapped within 80 columns. Every example built
+    clean on its first draft, so none needed a change to build (§6 item 1).
+    §3.5's table says item 6 (`Listener.remove`) removes the listener
+    "after its first event"; its full text, which §3.5 gives and the
+    prototype kept, removes it after `history_push`, before any event: the
+    full text stands, and the review (R19) reads it against `remove`'s docs.
+12. **The examples' and the test's times are within §2.6's and §3.6's
+    estimates:** each example built in 111 to 119 ms through the binary
+    (§2.6's 120 to 155 ms were `nova check`s and three builds of the
+    research's), `app.wasm` 5,105 to 28,377 bytes; the test, threaded, 0.33
+    to 0.37 s, and on one CPU 1.19 to 1.30 s (§3.6: under 1 s on four
+    threads, about 1.6 s serial); its binary built and linked in 6.0 s.
+13. **The playground's module grows by 2,457 bytes gzipped, 10,240 raw**
+    (§4: about 6 KB and some 2 KB gzipped): 2,381,223 bytes raw and 736,257
+    gzipped (`build.mjs` without `wasm-opt`, binaryen not being here),
+    against 6.7b's last local figures, 2,370,983 and 733,800, not a build of
+    `2e754929` (§6 item 6's base was not rebuilt; the prototype worked on
+    its own branch). Under ADR 0063's 5,000,000.
+14. **The suite's base is 6.7b's figure, not a run** (§6 item 6, "its
+    counts before and after"): the prototype ran only the four crates' tests
+    at `1807a61c`, and took `3022 1 9 120` from 6.7b's last local runs
+    (the plan's replay, at its Task 0 on `1807a61c`'s tree, ran the whole
+    suite: `3022 1 9 120`, the same); the
+    split ran the whole suite at its Task 1 (`3024 1 9 120`) and from its
+    Task 4 on (`3026 1 9 121`): four tests and one binary more, as §4
+    says. Rust 1.78's check ran here (`cargo +1.78 check --locked
+    --workspace` under `-D warnings`, clean); CI's MSRV job's wasm32 check
+    did not (1.78 has no wasm32 target here, §6 item 7).
+15. **R18's reason, corrected** (§11 R18, "a test whose route 6.7b's
+    `errors.rs` already runs on three systems"; found by the plan's
+    second fact-check): `errors.rs` runs `nova check --target wasm` on its
+    `target=wasm` examples (`crates/nova-cli/tests/errors.rs:551` at
+    `2e754929`), not a build; the route `dom_docs` takes, `nova build
+    --target wasm` on a loose file, is `wasm_tests.rs`'
+    (`a_single_file_gets_the_generated_page_and_a_manifest`, `:686`), run
+    on the three systems. R18 stands.
