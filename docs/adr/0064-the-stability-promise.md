@@ -433,6 +433,9 @@ whether a trait method has a default body, since one with a default
 prints as a required one, so removing a default passes the test though
 it is breaking. Closing these two, in the outline and the snapshots, is
 left to 6.3.
+**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** the outline
+holds `std/dom` since 6.7b2, in `stability__std_dom.snap`; which target
+has a module it still does not hold.
 
 **Amended 2026-12-04 (branch `claude/loving-archimedes-frtf5q-63`, ADR
 0065):** both blind spots are closed. Under a trait impl's header, on
@@ -661,6 +664,9 @@ the TLS handshake with no request sent, and that case was then removed.
   is 6.7b's and is done: `docs/errors/`, a page per code, E0088's kept
   and marked retired, as §2's rule asks. `std/dom` on the site and in the
   snapshots is 6.7b2's; the CLI reference is 6.7c's.
+  **Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** `std/dom`
+  on the site and in the snapshots is done, by 6.7b2: its page, from a
+  WASM analysis of std, and `stability__std_dom.snap`.
 - **A raise of the minimum Rust version** is an ADR and a minor release
   (§7); an RFC, from `1.0.0`, takes the number 0002 or the next free one.
 

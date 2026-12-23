@@ -112,8 +112,8 @@ element builders a `view { … }` calls), `import ui::router` (`Router`,
 `HistoryRouter`, `link` and `navigate`) and, natively, `import ui::ssr`
 (`serve`, `page` and `Dist`, for the server). std's documentation site
 documents all four. `import dom`, the WASM-only layer beneath them
-(elements, listeners, `location` and `history`, timers, `fetch`), is not
-on the site: its documentation is its source, `std/dom/lib.nova`.
+(elements, listeners, `location` and `history`, timers, `fetch`), is on
+the site too, with examples built for WebAssembly.
 
 Two examples put it together: `examples/06-counter-spa`, a counter written
 as a component, runs with `nova dev` in its directory; and
