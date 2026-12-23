@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use nova_diagnostics::FileId;
-use nova_driver::{analyze_program, Analysis, Options, Probe, Program, Roots};
+use nova_driver::{analyze_program, Analysis, Options, Probe, Program, Roots, Target};
 
 use crate::workspace::{Overlay, PathKey, ProjectKey};
 
@@ -38,6 +38,7 @@ pub fn options(probe: Option<Probe>, index: bool) -> Options {
         module_only: true,
         probe,
         index,
+        target: Target::Native,
     }
 }
 

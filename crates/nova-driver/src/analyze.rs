@@ -1,7 +1,8 @@
 //! The front end for the language server (spec
 //! `docs/superpowers/specs/2026-10-08-phase-3-2-lsp-core-design.md` §3).
 //!
-//! `analyze` runs what `check_file` runs, with three differences:
+//! `analyze` runs what `check_file` runs, for the target
+//! `Options::target` names, with three differences:
 //! - its sources come through [`Sources`], so an editor's unsaved buffers
 //!   are read;
 //! - with `keep_going`, every stage runs whatever the earlier ones found;
@@ -19,6 +20,7 @@ use nova_resolver::{Definitions, ModuleSource};
 use nova_typeck::{CheckOptions, ProbePoint, ProbeResult};
 
 use crate::program::{a_dependencys_warning, load_program, registry_files, Load, Program};
+use crate::Target;
 
 /// Where `analyze` reads a module's text.
 pub trait Sources {
@@ -58,6 +60,11 @@ pub struct Options {
     /// `docs/superpowers/specs/2026-10-10-phase-3-4a-navigation-design.md`
     /// §3, §3.6). Off for every CLI command.
     pub index: bool,
+    /// What the program is analysed for: that target's std modules and
+    /// rules, and, for WASM, MIR lowered with `std/rt`, as `nova check
+    /// --target wasm` lowers it (6.7b2 spec §3.1). Native by default, as
+    /// the language server and every command but `--target wasm` check.
+    pub target: Target,
 }
 
 /// A place in one of the program's files.
@@ -157,7 +164,9 @@ pub fn analyze_program(
     }
 
     crate::strip_test_functions(&mut modules, options.tests);
-    let std_files: Vec<FileId> = nova_resolver::STD_MODULES
+    let std_files: Vec<FileId> = options
+        .target
+        .std_modules()
         .iter()
         .map(|&(name, src)| {
             let short = name.strip_prefix("$std.").unwrap_or(name);
@@ -181,7 +190,8 @@ pub fn analyze_program(
             importable: m.importable.clone(),
         })
         .collect();
-    let resolved = nova_resolver::resolve_program(&module_sources, &std_files, extra_std);
+    let resolved =
+        nova_resolver::resolve_program_for(options.target, &module_sources, &std_files, extra_std);
     diagnostics.extend(resolved.diagnostics);
     let imports = resolved.imports;
     if stop(&diagnostics) {
@@ -217,7 +227,12 @@ pub fn analyze_program(
     let mut module = checked.module;
     if !module_only && !has_error(&diagnostics) {
         crate::keep_the_entry_main(&mut module, &resolved.definitions);
-        if let Err(mir) = nova_mir::lower_module(&module) {
+        // For WASM, `std/rt`'s functions, as `check_program_counted_for`
+        // lowers it; natively none, which is `lower_module`.
+        let runtime = (options.target == Target::Wasm)
+            .then(|| crate::runtime_impls(&module, &resolved.definitions));
+        let lowered = nova_mir::lower_module_with(&module, &crate::mir_options(runtime.as_ref()));
+        if let Err(mir) = lowered {
             diagnostics.extend(mir);
         }
     }
