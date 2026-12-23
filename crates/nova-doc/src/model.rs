@@ -14,7 +14,7 @@ use nova_driver::{analyze_program, Analysis, DiskSources, Options, Program, Root
 use nova_lexer::Token;
 use nova_pm::PackageId;
 use nova_resolver::index::rank;
-use nova_resolver::{Builtin, DefKind, Definitions, ModuleId, Role, Target};
+use nova_resolver::{Builtin, CompileTarget, DefKind, Definitions, ModuleId, Role, Target};
 
 use crate::highlight::highlight;
 use crate::markdown::{self, Docs};
@@ -263,9 +263,8 @@ const STD_ENTRY: &str = "<nova doc>/main.nova";
 /// current directory), its dependencies and std (spec §5.1).
 pub fn document_package(root: &Path) -> Result<Documented, Failure> {
     let (analysis, library) = package_analysis(root, false)?;
-    let std = std_analysis()?;
     let mut packages = Ctx::new(&analysis, false, !library)?.packages();
-    packages.push(Ctx::new(&std, true, false)?.std_package());
+    packages.push(std_site_package()?);
     clash(&packages)?;
     let start = format!("{}/index.html", packages[0].name);
     let warnings = analysis.diagnostics.clone();
@@ -293,11 +292,24 @@ pub(crate) fn library_package(root: &Path) -> Result<Option<(Package, Analysis)>
     Ok(package.map(|p| (p, analysis)))
 }
 
-/// std's package, as its site documents it, and std's analysis.
+/// Native std's package, and its analysis: what the doc tests read.
 pub(crate) fn std_package() -> Result<(Package, Analysis), Failure> {
-    let std = std_analysis()?;
+    let std = std_analysis_for(CompileTarget::Native)?;
     let package = Ctx::new(&std, true, false)?.std_package();
     Ok((package, std))
+}
+
+/// std's package as its site shows it: native std's, and each module only
+/// WASM's std has (6.7b2 spec §3.2). The doc tests read [`std_package`],
+/// native std's alone.
+fn std_site_package() -> Result<Package, Failure> {
+    let (mut package, _) = std_package()?;
+    let wasm = std_analysis_for(CompileTarget::Wasm)?;
+    package
+        .modules
+        .extend(Ctx::new(&wasm, true, false)?.wasm_only_modules());
+    package.modules.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(package)
 }
 
 /// The analysis a package's site reads, of its library when it has one,
@@ -339,7 +351,7 @@ fn package_analysis(root: &Path, tests: bool) -> Result<(Analysis, bool), Failur
 
 /// Document std alone (spec §4.1, `--std`).
 pub fn document_std() -> Result<Documented, Failure> {
-    let (package, _) = std_package()?;
+    let package = std_site_package()?;
     Ok(Documented {
         site: Site {
             packages: vec![package],
@@ -363,12 +375,14 @@ impl Sources for StdEntry {
     }
 }
 
-/// An analysis of std alone, `std/test` included (plan decision 8).
-fn std_analysis() -> Result<Analysis, Failure> {
+/// An analysis of `target`'s std alone (plan decision 8), `std/test`
+/// included for native std, which documents it (6.7b2 spec §3.2).
+fn std_analysis_for(target: CompileTarget) -> Result<Analysis, Failure> {
     let options = Options {
-        tests: true,
+        tests: target == CompileTarget::Native,
         index: true,
         module_only: true,
+        target,
         ..Options::default()
     };
     let a = analyze_program(Program::loose(Path::new(STD_ENTRY)), &StdEntry, &options)
@@ -1315,6 +1329,24 @@ impl<'a> Ctx<'a> {
             builtins,
         }
     }
+
+    /// The modules of this analysis that only WASM's std has, as std's
+    /// site documents them (6.7b2 spec §3.2): `std/dom` today. Their impls
+    /// are placed among their own modules.
+    fn wasm_only_modules(&self) -> Vec<Module> {
+        let native = |n: &str| nova_resolver::STD_MODULES.iter().any(|(m, _)| *m == n);
+        let mut pending = Vec::new();
+        let mut modules: Vec<Module> = (self.users..self.defs.module_count())
+            .map(|i| ModuleId(i as u32))
+            .filter(|&m| {
+                let n = self.defs.module_name(m);
+                !native(n) && !nova_resolver::STD_INTERNAL.contains(&n)
+            })
+            .filter_map(|m| self.module(m, &mut pending))
+            .collect();
+        self.place(&mut modules, &mut [], pending);
+        modules
+    }
 }
 
 /// The item at `page`'s `anchor`.
@@ -1485,6 +1517,7 @@ mod tests {
                 "collections",
                 "core",
                 "crypto",
+                "dom",
                 "fmt",
                 "fs",
                 "http",
@@ -1527,6 +1560,39 @@ mod tests {
         assert_eq!(
             builtins,
             ["eprint", "eprintln", "panic", "print", "println"]
+        );
+    }
+
+    /// A module only WASM's std has, `std/dom`, is on std's site with its
+    /// signatures linked to native std's pages, and not in the package the
+    /// doc tests read (6.7b2 spec §3.2, §3.9).
+    #[test]
+    fn a_wasm_only_module_is_on_the_site_and_not_in_the_doc_tests() {
+        let Ok(d) = document_std() else {
+            panic!("std is not documented")
+        };
+        let dom = module(&d.site, "std/dom/index.html");
+        assert_eq!(dom.name, "dom");
+        let element = item(dom, "record.Element");
+        assert!(element.impls.iter().any(|i| i
+            .methods
+            .iter()
+            .any(|m| m.anchor == "record.Element.method.append_child")));
+        item(dom, "fn.fetch");
+        let query = item(dom, "fn.query_selector");
+        assert!(
+            query
+                .signature
+                .contains("<a href=\"../../std/core/index.html#type.Option\">Option</a>"),
+            "{}",
+            query.signature
+        );
+        let Ok((native, _)) = std_package() else {
+            panic!("std's doc tests have no package")
+        };
+        assert!(
+            native.modules.iter().all(|m| m.name != "dom"),
+            "dom is in the doc tests' package"
         );
     }
 

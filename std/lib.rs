@@ -21,10 +21,10 @@ pub const CORE: &str = include_str!("core/lib.nova");
 /// `std/crypto/lib.nova`.
 pub const CRYPTO: &str = include_str!("crypto/lib.nova");
 /// `std/dom/lib.nova`, the page of a WASM build, which a program imports.
-/// Not in [`ALL`]: only a WASM build compiles it, and the documentation
-/// site is native std's (spec
-/// `docs/superpowers/specs/2026-10-16-phase-4-2-std-dom-and-the-shim-design.md`
-/// §3.2).
+/// Only a WASM build compiles it; std's site documents it from a WASM
+/// analysis of std (spec
+/// `docs/superpowers/specs/2026-12-23-phase-6-7b2-std-dom-design.md` §3.2;
+/// ADR 0072).
 pub const DOM: &str = include_str!("dom/lib.nova");
 /// `std/fmt/lib.nova`.
 pub const FMT: &str = include_str!("fmt/lib.nova");
@@ -81,12 +81,14 @@ pub const UI_BACKEND_WASM: &str = include_str!("ui/backend/wasm.nova");
 pub const RT: &str = include_str!("rt/lib.nova");
 
 /// Every documented module, by its directory under `std/`: all but
-/// [`RT`], [`DOM`] and `std/ui`'s backend.
-pub const ALL: [(&str, &str); 22] = [
+/// [`RT`] and `std/ui`'s backend, which only std's modules see. [`DOM`] is
+/// WASM's alone.
+pub const ALL: [(&str, &str); 23] = [
     ("bytes", BYTES),
     ("collections", COLLECTIONS),
     ("core", CORE),
     ("crypto", CRYPTO),
+    ("dom", DOM),
     ("fmt", FMT),
     ("fs", FS),
     ("http", HTTP),
@@ -113,8 +115,8 @@ mod tests {
     use std::path::Path;
 
     /// Every `.nova` file under `std/` is embedded, and nothing else:
-    /// [`super::ALL`]'s, `std/rt`'s as [`super::RT`], `std/dom`'s as
-    /// [`super::DOM`], and `std/ui`'s backend's two sources.
+    /// [`super::ALL`]'s, `std/rt`'s as [`super::RT`], and `std/ui`'s
+    /// backend's two sources.
     #[test]
     fn every_std_module_is_embedded() {
         fn walk(dir: &Path, under: &str, out: &mut BTreeSet<String>) {
@@ -146,7 +148,6 @@ mod tests {
             .chain(
                 [
                     "rt/lib.nova",
-                    "dom/lib.nova",
                     "ui/backend/native.nova",
                     "ui/backend/wasm.nova",
                 ]
@@ -168,7 +169,6 @@ mod tests {
         }
         for (path, source) in [
             ("rt/lib.nova", super::RT),
-            ("dom/lib.nova", super::DOM),
             ("ui/backend/native.nova", super::UI_BACKEND_NATIVE),
             ("ui/backend/wasm.nova", super::UI_BACKEND_WASM),
         ] {

@@ -1,0 +1,80 @@
+---
+source: crates/nova-cli/tests/stability.rs
+description: "std::dom"
+---
+pub record Element
+  (private fields)
+  impl Element
+    pub fn add_event_listener(self, kind: String, handler: fn(Event)) -> Listener
+    pub fn append_child(self, child: Element)
+    pub fn attribute(self, name: String) -> Option<String>
+    pub fn click(self)
+    pub fn first_child(self) -> Option<Element>
+    pub fn insert_before(self, child: Element, before: Option<Element>)
+    pub fn is_same(self, other: Element) -> Bool
+    pub fn next_sibling(self) -> Option<Element>
+    pub fn parent(self) -> Option<Element>
+    pub fn property(self, name: String) -> String
+    pub fn property_bool(self, name: String) -> Bool
+    pub fn query_selector(self, selector: String) -> Option<Element>
+    pub fn remove(self)
+    pub fn remove_attribute(self, name: String)
+    pub fn remove_child(self, child: Element)
+    pub fn set_attribute(self, name: String, value: String)
+    pub fn set_property(self, name: String, value: String)
+    pub fn set_property_bool(self, name: String, value: Bool)
+    pub fn set_text(self, text: String)
+    pub fn tag(self) -> String
+    pub fn text(self) -> String
+pub record Event
+  (private fields)
+  impl Event
+    pub fn key(self) -> String
+    pub fn kind(self) -> String
+    pub fn modified(self) -> Bool
+    pub fn prevent_default(self)
+    pub fn stop_propagation(self)
+    pub fn target(self) -> Option<Element>
+pub record FetchError
+  pub message: String
+pub record FetchInit
+  pub method: String
+  pub headers: [Header]
+  pub body: String
+  impl FetchInit
+    pub fn new() -> FetchInit
+pub record Header
+  pub name: String
+  pub value: String
+pub record Listener
+  (private fields)
+  impl Listener
+    pub fn remove(mut self)
+pub record Response
+  pub status: Int
+  pub ok: Bool
+  pub body: String
+pub record Timer
+  (private fields)
+  impl Timer
+    pub fn clear(self)
+pub fn body() -> Element
+pub fn console_error(message: String)
+pub fn create_element(tag: String) -> Element
+pub fn create_text(text: String) -> Element
+pub fn element_by_id(id: String) -> Option<Element>
+pub async fn fetch(url: String) -> Result<Response, FetchError>
+pub async fn fetch_with(url: String, init: FetchInit) -> Result<Response, FetchError>
+pub fn history_back()
+pub fn history_push(url: String)
+pub fn history_replace(url: String)
+pub fn location_hash() -> String
+pub fn location_href() -> String
+pub fn location_pathname() -> String
+pub fn location_search() -> String
+pub fn query_selector(selector: String) -> Option<Element>
+pub fn query_selector_all(selector: String) -> [Element]
+pub fn set_interval(ms: Int, f: fn()) -> Timer
+pub fn set_location_hash(hash: String)
+pub fn set_timeout(ms: Int, f: fn()) -> Timer
+pub fn window_add_event_listener(kind: String, handler: fn(Event)) -> Listener

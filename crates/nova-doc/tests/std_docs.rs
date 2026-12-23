@@ -26,7 +26,9 @@ fn std_is_documented() {
     );
 }
 
-/// Each std module's `//!` docs hold an example that runs (spec 3.5b §9.2).
+/// Each std module's `//!` docs hold an example: one that runs as a doc
+/// test (spec 3.5b §9.2), or, for `std/dom`, one that `dom_docs.rs` builds
+/// for WASM (6.7b2 spec §3.3).
 #[test]
 fn every_std_module_has_an_example() {
     let mut missing = Vec::new();
