@@ -145,7 +145,7 @@ pub struct Source {
     pub all: bool,
 }
 
-/// std's 17 modules.
+/// std's documented modules, `nova_std::ALL`.
 pub fn std_sources() -> Vec<Source> {
     nova_std::ALL
         .iter()
@@ -236,6 +236,9 @@ pub fn anchors(sources: &[Source]) -> BTreeSet<(String, String)> {
             let Some(on) = type_name(&imp.ty.value) else {
                 continue;
             };
+            // The impl's type on the impl's own page first, so that two
+            // types of one name, dom's `Response` and http's, each keep
+            // their methods; then anywhere in its package (6.7b2 spec §3.4).
             for f in imp
                 .functions
                 .iter()
@@ -248,7 +251,12 @@ pub fn anchors(sources: &[Source]) -> BTreeSet<(String, String)> {
                     ));
                 } else if let Some((_, _, page, prefix)) = types
                     .iter()
-                    .find(|(p, n, _, _)| *p == s.package && *n == on)
+                    .find(|(p, n, at, _)| *p == s.package && *n == on && *at == s.page)
+                    .or_else(|| {
+                        types
+                            .iter()
+                            .find(|(p, n, _, _)| *p == s.package && *n == on)
+                    })
                 {
                     out.insert((
                         page.to_string(),
