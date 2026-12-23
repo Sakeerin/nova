@@ -6,6 +6,33 @@
 //! `import dom` for every name, or `import dom::{Element, create_element}`
 //! for some. Only a WASM build has it; natively, `import dom` is E0092.
 //!
+//! Each example here is a program, which `nova build --target wasm` builds.
+//! This one is a counter: a button, and a line that counts its clicks.
+//!
+//! ```nova
+//! import dom
+//!
+//! // What the click handler changes, in a record it shares.
+//! record Count { n: Int }
+//!
+//! fn main() {
+//!     let label = create_element("p")
+//!     label.set_text("0 clicks")
+//!     let button = create_element("button")
+//!     button.set_text("Add one")
+//!     let mut count = Count { n: 0 }
+//!     button.add_event_listener(
+//!         "click",
+//!         |e: Event| {
+//!             count.n = count.n + 1
+//!             label.set_text("${count.n} clicks")
+//!         },
+//!     )
+//!     body().append_child(label)
+//!     body().append_child(button)
+//! }
+//! ```
+//!
 //! Each `Element` holds a handle to a JS object, which a collection releases
 //! once no value holds it. Collections run at the end of a turn, so a program
 //! whose synchronous `main` adds no listener, timer or `fetch` never releases
@@ -174,6 +201,17 @@ pub fn window_add_event_listener(kind: String, handler: fn(Event)) -> Listener {
 
 /// Calls `f` once, `ms` milliseconds from now, unless the timer is cleared
 /// first.
+///
+/// ```nova
+/// import dom::{set_timeout}
+///
+/// fn main() {
+///     set_timeout(1000, || println("a second later"))
+///     // Cleared before it runs: its function never does.
+///     let never = set_timeout(2000, || println("never shown"))
+///     never.clear()
+/// }
+/// ```
 pub fn set_timeout(ms: Int, f: fn()) -> Timer {
     let mut slot = Entry { id: 0 }
     slot.id = rt_closure_register(
@@ -189,6 +227,32 @@ pub fn set_timeout(ms: Int, f: fn()) -> Timer {
 }
 
 /// Calls `f` every `ms` milliseconds until the timer is cleared.
+///
+/// ```nova
+/// import dom::{Timer, set_interval}
+///
+/// // The count, and the timer the function clears, in a record it shares.
+/// record Ticks { n: Int, timer: Option<Timer> }
+///
+/// fn main() {
+///     let mut ticks = Ticks { n: 0, timer: None }
+///     ticks.timer = Some(
+///         set_interval(
+///             1000,
+///             || {
+///                 ticks.n = ticks.n + 1
+///                 println("tick ${ticks.n}")
+///                 if ticks.n == 3 {
+///                     match ticks.timer {
+///                         Some(t) => t.clear()
+///                         None => {}
+///                     }
+///                 }
+///             },
+///         ),
+///     )
+/// }
+/// ```
 pub fn set_interval(ms: Int, f: fn()) -> Timer {
     let slot = Entry { id: rt_closure_register(closure_word(|unused: Int| f())) }
     Timer { slot: slot, js: rt_handle_box(dom_set_interval(ms, slot.id)), repeats: true }
@@ -196,12 +260,42 @@ pub fn set_interval(ms: Int, f: fn()) -> Timer {
 
 /// Sends a `GET` for `url`, relative to the page's address, and waits for
 /// the whole reply.
+///
+/// Awaiting it takes an `async fn`, here `main`.
+///
+/// ```nova
+/// import dom::{fetch}
+///
+/// async fn main() {
+///     match fetch("/api/status").await {
+///         Ok(r) => {
+///             if r.ok { println(r.body) } else { println("status ${r.status}") }
+///         }
+///         Err(e) => println("no reply: ${e.message}")
+///     }
+/// }
+/// ```
 pub async fn fetch(url: String) -> Result<Response, FetchError> {
     fetch_with(url, FetchInit::new()).await
 }
 
 /// Sends the request `init` describes to `url`, and waits for the whole
 /// reply. A reply of any status is `Ok`; `Err` is a request that got none.
+///
+/// ```nova
+/// import dom::{FetchInit, Header, fetch_with}
+///
+/// async fn main() {
+///     let mut init = FetchInit::new()
+///     init.method = "POST"
+///     init.headers = [Header { name: "Content-Type", value: "text/plain" }]
+///     init.body = "Hello"
+///     match fetch_with("/api/notes", init).await {
+///         Ok(r) => println("${r.status}: ${r.body}")
+///         Err(e) => println("no reply: ${e.message}")
+///     }
+/// }
+/// ```
 pub async fn fetch_with(url: String, init: FetchInit) -> Result<Response, FetchError> {
     let mut headers = ""
     let mut i = 0
@@ -268,20 +362,73 @@ pub fn console_error(message: String) { dom_console_error(message) }
 pub fn body() -> Element { node(dom_body()) }
 
 /// A new element named `tag`, such as `"div"`, not yet in the page.
+///
+/// ```nova
+/// import dom::{body, create_element}
+///
+/// fn main() {
+///     // A list built off the page, then added to it whole.
+///     let list = create_element("ul")
+///     list.set_attribute("class", "fruit")
+///     let item = create_element("li")
+///     item.set_text("Apple")
+///     list.append_child(item)
+///     body().append_child(list)
+/// }
+/// ```
 pub fn create_element(tag: String) -> Element { node(dom_create_element(tag)) }
 
 /// A new text node holding `text`, not yet in the page.
 pub fn create_text(text: String) -> Element { node(dom_create_text(text)) }
 
 /// The first node of the page that `selector` matches, a CSS selector.
+///
+/// ```nova
+/// import dom::{console_error, query_selector}
+///
+/// fn main() {
+///     match query_selector("#app") {
+///         Some(app) => app.set_text("Ready")
+///         None => console_error("no element matches #app")
+///     }
+/// }
+/// ```
 pub fn query_selector(selector: String) -> Option<Element> {
     maybe_node(dom_query_selector(selector))
 }
 
 /// Every node of the page that `selector` matches, in the page's order.
+///
+/// ```nova
+/// import dom::{query_selector_all}
+///
+/// fn main() {
+///     let links = query_selector_all("nav a")
+///     let mut i = 0
+///     while i < links.len() {
+///         links[i].set_attribute("class", "nav-link")
+///         i = i + 1
+///     }
+/// }
+/// ```
 pub fn query_selector_all(selector: String) -> [Element] { nodes(dom_query_all(selector)) }
 
 /// The element whose `id` attribute is `id`.
+///
+/// ```nova
+/// import dom::{element_by_id}
+///
+/// fn main() {
+///     // An `<input id="name">`: its value read, then cleared.
+///     match element_by_id("name") {
+///         Some(input) => {
+///             println("Hello, ${input.property("value")}")
+///             input.set_property("value", "")
+///         }
+///         None => {}
+///     }
+/// }
+/// ```
 pub fn element_by_id(id: String) -> Option<Element> { maybe_node(dom_element_by_id(id)) }
 
 impl Element {
@@ -372,6 +519,28 @@ impl Element {
     /// Calls `handler` with each event of kind `kind`, such as `"click"`,
     /// that reaches this node, its own or one bubbling up from inside it,
     /// until the listener is removed.
+    ///
+    /// ```nova
+    /// import dom::{Event, body, create_element, history_push}
+    ///
+    /// fn main() {
+    ///     let link = create_element("a")
+    ///     link.set_attribute("href", "/about")
+    ///     link.set_text("About")
+    ///     // A plain click moves to `/about` without loading it; one with a
+    ///     // key held, or another button, is left to the browser.
+    ///     link.add_event_listener(
+    ///         "click",
+    ///         |e: Event| {
+    ///             if !e.modified() {
+    ///                 e.prevent_default()
+    ///                 history_push("/about")
+    ///             }
+    ///         },
+    ///     )
+    ///     body().append_child(link)
+    /// }
+    /// ```
     pub fn add_event_listener(self, kind: String, handler: fn(Event)) -> Listener {
         let entry = event_entry(handler)
         let js = dom_listen(handle_of(self), kind, entry)
@@ -386,6 +555,22 @@ impl Element {
 impl Listener {
     /// Removes the listener: its handler runs no more. Removing it again
     /// does nothing.
+    ///
+    /// `remove` changes the listener, so a program holds it with `let mut`.
+    ///
+    /// ```nova
+    /// import dom::{Event, history_push, location_pathname, window_add_event_listener}
+    ///
+    /// fn main() {
+    ///     let mut listener = window_add_event_listener(
+    ///         "popstate",
+    ///         |e: Event| println("now at ${location_pathname()}"),
+    ///     )
+    ///     history_push("/settings")
+    ///     // The handler runs no more.
+    ///     listener.remove()
+    /// }
+    /// ```
     pub fn remove(mut self) {
         if self.entry == 0 { return }
         if self.target == 0 {
