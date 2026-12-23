@@ -67,9 +67,8 @@ nova run
 A program imports what it uses: `ui` (signals, effects, `mount`,
 `hydrate`), `ui::html` (the element builders `view { … }` calls),
 `ui::router` and, natively, `ui::ssr`; std's documentation site,
-attached to each GitHub release, documents them. `dom`, the WASM-only
-layer beneath them, is not on the site: read
-[`std/dom/lib.nova`](https://github.com/Sakeerin/nova/blob/main/std/dom/lib.nova).
+attached to each GitHub release, documents them, and `dom`, the WASM-only
+layer beneath them.
 The repository's
 [`examples/06-counter-spa`](https://github.com/Sakeerin/nova/tree/main/examples/06-counter-spa)
 and

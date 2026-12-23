@@ -898,6 +898,29 @@ to 2,000, with 4,236 lines of pages; ADR 0071
 records the departures and the figures, each measured in the prototype
 on Linux on 2026-12-20. This plan's `path:line`s stay `4fe11d55`'s.
 
+**Amended 2026-12-23 (6.7b2, branch `claude/loving-archimedes-frtf5q-67b2`,
+ADR 0072; spec
+`docs/superpowers/specs/2026-12-23-phase-6-7b2-std-dom-design.md`):**
+6.7b2 is done, on the user's M1 and N1 to N6: `nova_driver::Options`
+names a target; `nova doc --std` and every project's `nova doc` analyse
+std a second time for WASM and add its WASM-only module, `std/dom`, to
+std's site, `std/dom/index.html` with its 67 items' anchors and
+signatures linked to native std's pages; `nova test --doc --std` stays
+native. dom's docs hold eleven examples, one in its `//!` docs and ten on
+its main items, each built for WASM with no diagnostic by
+`every_example_in_dom_s_docs_builds_for_wasm`, never run; dom is in
+`nova_std::ALL`, so `std_is_documented`, `every_std_module_has_an_example`
+and `gate.rs` hold its docs, its `//!` example, its page, anchors and
+links; `stability__std_dom.snap` holds its signatures. So gate item 3's
+"std's documentation tests cover every public module, `std/dom`
+included" (`:54-55`) is met, by those tests rather than by `nova test
+--doc --std`, as "built for WASM, not run" (`:811-812`) has it. The
+code and tests add 404 lines and remove 29, dom's docs 185 and the
+snapshot 80; `nova doc` takes about 0.15 s more for the second analysis.
+ADR 0072
+records the departures and the figures, each measured in the prototype
+on Linux on 2026-12-23. This plan's `path:line`s stay `4fe11d55`'s.
+
 ### 6.8 — The book, and the site on GitHub Pages
 - **Goal:** the tutorial site, hosting the docs and the playground.
 - **Deliverables:** `nova-doc` renders a book from

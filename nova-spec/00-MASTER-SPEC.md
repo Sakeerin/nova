@@ -1071,6 +1071,15 @@ example; every rendered diagnostic with a code ends with a link to its
 page, and the language server sends the same address as
 `codeDescription`.
 
+**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR
+0072):** 6.7b2, `std/dom` in std's documentation
+(`docs/superpowers/specs/2026-12-23-phase-6-7b2-std-dom-design.md`), is
+done: std's documentation site holds `std/dom`, documented from a WASM
+analysis of std, with signatures linked to std's other pages; its
+examples are built for WebAssembly by a test, and its outline is among
+the stability snapshots. This meets §7's documentation of the new public
+surface for `std/dom`, which ADR 0047 left to its source.
+
 ---
 
 ## 4. Files in This Spec Bundle

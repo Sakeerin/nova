@@ -100,6 +100,11 @@ server's, with every code's entry and link; `std/dom` in std's
 documentation tests and on its site moves to 6.7b2, before 6.7c, the
 references.
 
+**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** `std/dom` in
+std's documentation is done, by 6.7b2: on std's site, from a WASM
+analysis of std; its docs and its `//!` example held by std's
+documentation tests; its examples built for WASM by a test.
+
 ### 2. The attribute and its place (L5)
 
 `#![deny(missing_docs)]` at the root of the 22 library crates: the 21

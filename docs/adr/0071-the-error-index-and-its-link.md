@@ -106,6 +106,11 @@ included" (`docs/phase-6-plan.md:54-55`) is 6.7b2's. ADR 0070 §1's
 under ADR 0062's note for 6.7a, which gave 6.7b `std/dom`; 6.7b2 and
 6.7c each have a spec of their own, on the user's word.
 
+**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** 6.7b2 is done:
+`std/dom`'s examples built for WASM, its page on std's site, its outline
+snapshot, the two READMEs' "Web" lines, and ADR 0047's and ADR 0064's
+notes, with gate item 3's `std/dom` part.
+
 ### 2. The pages (L2, M5, M6)
 
 `docs/errors/<CODE>.md` for each of the 75 emitted codes, and for E0088:

@@ -148,6 +148,10 @@ changes yet.
   https://sakeerin.github.io/nova/errors/E0010.html`, and the language
   server sends it as `codeDescription`; the link answers once the site is
   published (6.7b, ADR 0071).
+- **`std/dom` on std's documentation site:** its page in `nova doc --std`
+  and every project's `nova doc`, with signatures linked to std's other
+  pages, examples that CI builds for WebAssembly, and its outline among
+  the stability snapshots (6.7b2, ADR 0072).
 
 ### Changed
 
