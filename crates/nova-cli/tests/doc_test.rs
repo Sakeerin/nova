@@ -444,9 +444,9 @@ fn doc_std_runs_stds_doc_tests_inside_a_project_or_not() {
             );
         }
         assert!(!out.contains("calc"), "{out}");
-        // std/dom's examples are built for WASM by `dom_docs.rs`, never run
-        // here (6.7b2 spec §3.6).
-        assert!(!out.contains("\ntest std::dom "), "{out}");
+        // std/dom's examples, its `//!` block's and its items', are built
+        // for WASM by `dom_docs.rs`, never run here (6.7b2 spec §3.6).
+        assert!(!out.contains("\ntest std::dom"), "{out}");
         assert_eq!(stderr(&a), "");
     }
 }

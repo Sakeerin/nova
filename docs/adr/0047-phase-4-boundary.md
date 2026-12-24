@@ -183,11 +183,11 @@ the site, and point at `std/dom/lib.nova`. `std/ui` and its modules, which
 the site documents, are the surface a program is meant to use. `std/dom`
 on the site goes to the backlog.
 
-**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** `std/dom` is
-on std's site since 6.7b2, documented from a WASM analysis of std, with
-its examples built for WASM by a test; ADR 0062's decision 6 took it off
-the backlog. This decision, the table's row (`:86`) and the backlog's line
-(`:466`) are history.
+**Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR
+0072):** `std/dom` is on std's site since 6.7b2, documented from a WASM
+analysis of std, with its examples built for WASM by a test; ADR 0062's
+decision 6 took it off the backlog. This decision, the table's row
+(`:86`) and the backlog's line (`:466`) are history.
 
 #### "Lighthouse 95+": decided, a median of 95 or more over three mobile runs
 
