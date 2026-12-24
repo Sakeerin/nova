@@ -917,8 +917,7 @@ included" (`:54-55`) is met, by those tests rather than by `nova test
 --doc --std`, as "built for WASM, not run" (`:811-812`) has it. The
 code and tests add 404 lines and remove 29, dom's docs 185 and the
 snapshot 80; `nova doc` takes about 0.15 s more for the second analysis.
-ADR 0072
-records the departures and the figures, each measured in the prototype
+ADR 0072 records the departures and the figures, each measured in the prototype
 on Linux on 2026-12-23. This plan's `path:line`s stay `4fe11d55`'s.
 
 ### 6.8 — The book, and the site on GitHub Pages

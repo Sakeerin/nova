@@ -171,10 +171,10 @@ on the page.
    is the error index, the link in each rendered diagnostic and the
    language server's; `std/dom` moves to 6.7b2, before 6.7c, the
    references.
-   **Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR 0072):** `std/dom`
-   in std's documentation is done, by 6.7b2: on std's site, from a WASM
-   analysis of std, its examples built for WASM by a test and its outline
-   among the stability snapshots.
+   **Amended 2026-12-23 (branch `claude/loving-archimedes-frtf5q-67b2`, ADR
+   0072):** `std/dom` in std's documentation is done, by 6.7b2: on std's
+   site, from a WASM analysis of std, its examples built for WASM by a
+   test and its outline among the stability snapshots.
 7. **The audit's in-repository gate is hardening** (P7): a threat model,
    the `unsafe` and dependency inventories, fuzz targets, a dependency
    check in CI and `SECURITY.md`. The external audit is the user's,

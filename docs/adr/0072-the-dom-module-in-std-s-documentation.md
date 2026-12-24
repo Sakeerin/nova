@@ -151,7 +151,7 @@ docs say "Each example here is a program, which `nova build --target
 wasm` builds", then a counter, the 4.2 gate's program shortened. Ten
 item examples: `create_element` (a list built off the page, then added),
 `query_selector` (a `match` on its `Option`, `console_error` for
-`None`), `query_selector_all` (a `while` over the matches),
+`None`), `query_selector_all` (a `for` over the matches),
 `element_by_id` (an input's `value` read and cleared), `Element`'s
 `add_event_listener` (a link's click, `modified`, `prevent_default`,
 `history_push`), `Listener`'s `remove` (`let mut`, a rule E0060 holds),
@@ -319,9 +319,9 @@ expected, naming what it should:
   way. Held by the review: every build sets `NOVA_INDEX` and `NOVA_HOME`.
 
 21 runs: the spec's sixteen mutants, its 9 and 12 in two forms each, 2
-with its probe, 7 with its probe and control, and 16 in the cut. An example or doc line that
-says what dom does not do is the review's alone (R19): the test holds
-that each example builds, not what it shows.
+with its probe, 7 with its probe and control, and 16 in the cut. An
+example or doc line that says what dom does not do is the review's alone
+(R19): the test holds that each example builds, not what it shows.
 
 ### 11. The rule
 

@@ -403,11 +403,8 @@ pub fn query_selector(selector: String) -> Option<Element> {
 /// import dom::{query_selector_all}
 ///
 /// fn main() {
-///     let links = query_selector_all("nav a")
-///     let mut i = 0
-///     while i < links.len() {
-///         links[i].set_attribute("class", "nav-link")
-///         i = i + 1
+///     for link in query_selector_all("nav a").iter() {
+///         link.set_attribute("class", "nav-link")
 ///     }
 /// }
 /// ```
@@ -559,14 +556,13 @@ impl Listener {
     /// `remove` changes the listener, so a program holds it with `let mut`.
     ///
     /// ```nova
-    /// import dom::{Event, history_push, location_pathname, window_add_event_listener}
+    /// import dom::{Event, location_pathname, window_add_event_listener}
     ///
     /// fn main() {
     ///     let mut listener = window_add_event_listener(
     ///         "popstate",
     ///         |e: Event| println("now at ${location_pathname()}"),
     ///     )
-    ///     history_push("/settings")
     ///     // The handler runs no more.
     ///     listener.remove()
     /// }
