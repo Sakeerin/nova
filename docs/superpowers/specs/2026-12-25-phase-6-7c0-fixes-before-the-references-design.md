@@ -1335,3 +1335,313 @@ CI green on it and on `main`'s merged commit, and:
 6.7c then starts, on the user's word: its references state one arithmetic,
 one `main` and a grammar the parser holds to. Gate item 3's references
 (`docs/phase-6-plan.md:54-58`) are 6.7c's and 6.7c2's.
+
+## Amendment (2026-12-31)
+
+What the prototype (local, from 2026-12-25 to 2026-12-29) found where this
+spec is wrong, incomplete or departed from, section by section, and one
+section it did not have, "What never returns", which the user asked for on
+2026-12-26. The text above stays as the user approved it. The plan,
+`docs/superpowers/plans/2026-12-25-phase-6-7c0-fixes-before-the-references.md`,
+carries each item out; ADR 0073 has the reasons, the rejected alternatives
+and the figures. Every figure is local, from one Linux machine with four
+CPUs; "before" is `f42ebda2`.
+
+1. **LLVM does not always drop a shift's `and`** (§3.2, marked there as
+   general knowledge). It does where the amount can be any value. In a loop
+   that it unrolls on x86-64, where it knows the amount's low bits, it keeps
+   a smaller mask, one instruction. An amount written as a literal costs
+   nothing, so §6's stop is not touched.
+2. **The documentation examples' check is in another place** (§3.3). By the
+   time `build_test_program_with` runs, every `main` but the first example's
+   has been renamed, so only the first would be refused. The check is
+   `doc_mains_that_return`, in the driver's `FrontendContext::check`, just
+   before that renaming.
+3. **`main` has two forms §3.3 does not name.** `async fn main() ->
+   Future<()>` is E0601, with the note on `eprintln` and `exit(1)`.
+   `component main()` is E0601 with a note of its own, a third beside
+   §3.3's two: give the component another name, and mount it from `fn
+   main()`. For it `hir::Function` has a new field, `is_component`, in both
+   compilers and in neither HIR dump.
+4. **E0403's message does not say what to write** (§12, "each message saying
+   what to write"). §3.4 gives its words, "no note and no fix", and they are
+   those: its page and the CHANGELOG say what to write. **And `_` twice can be
+   E0403** (§3.4, "`_` is never a duplicate"). That holds for parameters and
+   in a pattern, where `_` binds nothing. As a field or an `impl`'s method `_`
+   is a name like any other, which `r._` reads, so twice there is E0403, as it
+   was for a generic parameter.
+5. **A file with a P0001 does reach the checker in an editor** (§3.5, "does
+   not reach the checker in any command"): the language server goes on. So
+   a method's second `self`, the parser's error already, is left out of
+   E0403's check.
+6. **A negative upper end has a message of its own** (§3.6, one message for
+   whatever follows the `..`). "Write `1..=9`" does not help whoever wrote
+   `1..-1`. At the `-` it is P0001: "a pattern has no negative numbers: use
+   a guard, such as `n if n >= -5 && n <= -1`". In a `match` and in a `let`
+   it is the one error; `let 1..-1 = n` gave no syntax error before, and
+   `nova fmt` split it in two. `for 1..-1 in xs` gives it and then, as
+   before, errors for what follows the loop. The other forms §3.6 lists keep
+   its words, but its rule, "a literal is followed by `..` or `..=`", is too
+   wide: it holds for an integer, and for a character before `..=` alone. As
+   in the grammar, a character before `..`, and a `Float` or a string before
+   either, begins no range, so `'a'..`, `'a'..'c'` and `'a'..-1` in a `match`
+   are "expected `=>` (in match arm), found `..`", as before.
+7. **One mistake, one error, needs more than §3.7 designs.** The parser gives
+   no second "expected ..." error at a token where it has said that a `>`, a
+   `)`, a trait, a type or a name is missing (forms 1 to 5 and 7), or at item
+   6's `-`. `1..N` in a `match` keeps the two errors that §3.6 gives it. The
+   count of open lists (form 6) starts again at 0 inside `(...)`, `[...]` and
+   the parameters of a `fn(...)` type. An `impl` left out of the tree (form 9)
+   no longer makes the parser skip what follows. Text left after the place is
+   still read and can give more: `Vec::<Int>::new()` has the two errors it had
+   beside the new one. A `>>` after an expression's `as` may be a shift, so
+   there it closes no list alone: `x as Int < b >> 1` is a comparison with a
+   shift, refused only for its `as` (E0900). Form 8's message names the trait
+   and the type as they are written, and a type that is not a plain name is `…`
+   in it: "write `impl A for …`". §3.7's last sentence, that `nova fmt`
+   silently rewrote each of these files, holds for `impl [A] for B` only with
+   no closing `}`, when the `impl` was dropped; a closed one was refused
+   already, at its `}`. Mended beside them: `Vec<Vec<Int>>?`, whose `?` went to
+   the inner list, so that `nova fmt` wrote another type.
+8. **Five points on numbers and carriage returns** (§3.8). `1.0e1_0` is an
+   invalid number: `_` is one of a number's digits only before the exponent.
+   The number that stays a token has the value of what came before the word, or
+   the largest `Int`, or infinity. After a `.` the parser does give a second
+   error, where §3.8 has none: `t.5x` gives its words on a tuple index too. A
+   lone carriage return in a block comment counts too. And a diagnostic of
+   S0's that shows a line holding one draws it as a space, where it sent a
+   terminal back over the line. That is S0's renderer alone, one more beside
+   §3.11's list and outside §1's "each change in both": N shows no line of
+   the source.
+9. **Five pages change, not four** (§1, §3.9). E0020's says that guarded
+   arms alone cover nothing. `nova-spec/12-TYPESYSTEM.md` has notes in
+   §4.3, §4.5 and §6.2 beside the one in §8.
+10. **N changes in eleven files more** (§3.11). For what never returns:
+    `infer.nova`, `lower.nova`, `typeck_body.nova`, `typeck_call.nova`,
+    `typeck_expr.nova` and `typeck_method.nova`. For the parser's errors:
+    `parse_expr.nova` and `parse_stmt.nova`. For a name twice in a `for`'s
+    pattern: `typeck_for.nova`; in a `let`'s, `typeck_body.nova` again. For
+    `component main()`'s note: `hir.nova` and `splice.nova`, and
+    `typeck_body.nova` again.
+11. **Two departures more** (§3.12). ADR 0005's reason for scanning every
+    parameter for `self`, that the parser accepts a misplaced one, no longer
+    holds; the scan stays. And what never returns, below, is no part of
+    §3's design.
+12. **More tests than §4 and §5 estimate.** The suite grows by 85 tests
+    (§4: about 30), to 3,111 passed and 9 ignored in the same 121 binaries
+    and doc-test sets, with one IPv6 test that fails on this machine alone,
+    before too; the differential by 69 cases (§4: about 55); N's own tests
+    from 124 to 156. Nine more golden programs change two counts in
+    `crates/nova-driver/tests/index_complete.rs`, which §5 does not name.
+13. **The differential's limit on a child is 300 s, where it was 120 s**
+    (`CHILD_LIMIT` in `crates/nova-cli/tests/selfhost.rs`; no section names
+    it), by the user's word of 2026-12-26: "ขยาย CHILD_LIMIT เป็น 300
+    วินาทีได้เลย" ("go ahead and extend `CHILD_LIMIT` to 300 seconds"). The
+    HIR dumps' test took longer than 120 s on the prototype's machine, where
+    N as it was before comes near that too; no dump differed (ADR 0073 §12).
+14. **§5.3's rows marked "both" were not all run in both.** Of the 24, nine
+    were run with the check removed from both compilers at once: 1 to 4, 6,
+    8 to 10 and 12. The other 15 were run in S0 alone and in N alone: 5, 11
+    and 15 to 27, that is the literal rule dropped, `main`'s check, and the
+    refusals of the checker, the parser and the lexer. S0's own tests catch
+    each of them in S0 alone, so they would catch it in both. Every run of
+    §5.3's 28 is caught; those of a lone carriage return accepted in a block
+    comment (row 25), only since a test was added for it in each compiler.
+    With those of the reviews' fixes and of what never returns there are 117
+    mutants in 259 runs. Ten runs found a gap in the tests, each now closed
+    by a test. Two mutants are not caught, and change nothing that can be
+    seen (ADR 0073 §14).
+15. **§6's results, in short;** ADR 0073 §13 has them all. Nothing in `std/`,
+    `examples/`, `selfhost/` or `docs/` had to change for a refusal, and the
+    programs of §2.1 give one answer on every route. N executes 0.22% more
+    instructions to check its own source (the stop is 3%). Loops whose
+    divisor or amount is a literal compile to the same bytes. Hello world on
+    WASM is 5.3 KB gzipped (the stop is 8), so the literal rule does not look
+    through a constant (R4). Size alone decided that: the WASM suite's time,
+    which §9 risk 8 says §6 measures, is not in §6's list and was not
+    compared. A loop of nothing but remainders by a variable, the worst case,
+    executes 23% more.
+
+    **One stop was reached:** "the lexer is over 5% slower", by the measure
+    §6 item 7 names: `cargo bench -p nova-lexer` is 46% to 59% slower. The
+    user, on 2026-12-29: "ยอมรับ และบันทึกเหตุผล (แนะนำ)" ("accept it, and
+    record the reason"). The reason: S0's lexer takes 2% to 3% longer on real
+    files, which is under 5%, and is what decides. The benchmark lexes a Rust
+    text that gives a hundred errors, in a loop whose time is as much the
+    allocator's as the lexer's: the old lexer alone goes from 262 to 377 µs
+    by where the heap's blocks lie. No code changes for it, and the
+    benchmark goes to the backlog.
+16. **The cut is twelve tasks, and the review's halves follow it** (§5.4, §7,
+    R22, R23). One reader has the parsers, the lexers, `main` and names twice,
+    the other the arithmetic, what never returns, guarded arms and the
+    records; each reads S0 against N. It is still one pull request, by the
+    user's word of 2026-12-29, given with item 17's size: "PR เดียว แยก commit
+    (แนะนำ)" ("one pull request, separate commits"). Each task is a commit
+    that is green by itself. In place of §7's items 3 to 10:
+    1. `test: the differential's children may run for 300 seconds` (item
+       13);
+    2. `fix: integer division by zero panics on every backend` (§3.1);
+    3. `fix: a shift's amount is taken modulo 64 in a release build`
+       (§3.2);
+    4. `main returns nothing, and is not a constant (E0601)` (§3.3, with
+       the documentation tests, `component main()`'s note and the page);
+    5. `A name declared twice in one list is E0403` (§3.4, with its page);
+    6. `The parser refuses malformed text and half-open ranges` (§3.6,
+       §3.7, `<>`, the negative end, `>>` after `as`, `Vec<Vec<Int>>?`,
+       with P0001's page);
+    7. `self comes first, once and untyped, and pub goes where it means
+       something` (§3.5, §3.8's `pub`);
+    8. `The lexer refuses a number run into a word, one too large, and a
+       lone CR` (§3.8, with the CR drawn as a space and L0001's page);
+    9. `fix: an operation or a call with an operand that never returns`
+       (below: what MIR leaves out);
+    10. `fix: a value whose type is not yet known is a value` (below: the
+        rule of `!`, and patterns against what never returns);
+    11. `fix: guarded arms alone cover no value (E0020)` (below, with
+        E0020's page);
+    12. `docs: ADR 0073, and the notes for 6.7c0` (§8).
+
+    They are made in this order, in place of "Tasks 3 to 9 do not need one
+    another": task 3 extends task 2's golden program, 6 and 7 both add to
+    P0001's page, and 2, 9 and 10 each move the counts of
+    `index_complete.rs`.
+
+    This spec and the plan come before them, and the review's fixes after:
+    fifteen commits, where R22 has eleven. The bootstrap runs after task 8,
+    after task 11, and again after the review's fixes.
+17. **The size is four to five times the estimate** (§3.12 item 5, §7: 1,400
+    to 1,700 lines in all). The code, tests and pages alone, with no
+    records, add 6,949 lines and remove 732: S0's sources, with their unit
+    tests, 1,828 added, N's 768, the pages 79, and the other tests, the
+    cases and the golden programs 4,274, for which §7 has 400 to 600.
+18. **The records say more** (§8, and §3.1 on traps). The CHANGELOG also has
+    the refusals of the section below, and under Fixed the values that were
+    lost, what broke a build, and the programs now accepted. The faults found
+    and left are in ADR 0073 §10. One must be settled before 6.7c2 describes
+    the order of evaluation: a local is read in place, not copied, so with `a`
+    1, `a + { a = 5; a }` is 10. By the same fault a guard that assigns the
+    local being matched can leave a `match` with no arm to run: `match o {
+    Some(v) => 1, None if { o = Some(3); false } => 2, None => 3 }` on `None`
+    dies of an illegal instruction in a native build, and in WebAssembly with
+    `nova: trap: unreachable`. So §3.1's "No Nova program is known to reach"
+    the shim's trap path does not hold. That path's test runs a module written
+    by hand, whose `main` is `unreachable`, where §3.1 has it give `fail` an
+    error.
+19. **The gate has one point more** (§12): the program that opens the next
+    section prints 4 under `nova run`, `nova build`, `nova build --release`
+    and `--target wasm`, and both compilers refuse what that section says
+    they refuse. "Or the user has accepted it" is met by item 15.
+
+### What never returns
+
+**Asked for by the user.** The prototype's reviews found that an operation
+with an operand that never returns, `a * panic("no")`, broke a build, and
+then the cause beneath it, older than this change, which could lose a value
+with no message. The user, on 2026-12-26: "แก้ต้นเหตุใน 6.7c0 (แนะนำ)" ("mend
+the cause in 6.7c0"). As the option read: the type inference is mended in
+both compilers, with tests on every backend, in this pull request, which
+grows by it, and this spec gets one more section. What MIR leaves out,
+below, is not in that option: the operation was mended by the review, before
+the answer, and the call in the commit that mended the cause.
+
+**The fault.** `!` is the type of `panic("x")` and of `return`. A value
+whose type was not yet known could be taken for one that never comes, and
+what read it was compiled as code that is never reached:
+
+```nova
+fn main() {
+    let mut prev = None
+    let mut last = 0
+    for x in [1, 4, 6].iter() {
+        if prev.is_some() {
+            last = match prev { Some(p) => p, None => panic("none") }
+        }
+        prev = Some(x)
+    }
+    println("${last}")
+}
+```
+
+This printed 0 in every build; it prints 4. A `match` had the type `!` when
+no arm had yet shown another type, though an arm gave a value; and a variable
+of inference that met `!` first kept it for good. Other programs of the same
+causes died of an illegal instruction, or did not build. A binding in a
+pattern against `panic("x")` could lose a later value in the same way; that
+the user's answer covers it was a reading of it, not a further word.
+
+**The rule,** built alike in S0 and N (ADR 0073 §9 has it in full):
+- a `match` is `!` only when every arm diverges. An arm that diverges has no
+  part in the others' type, and the arms' order says nothing;
+- `!` binds no variable. It marks one that is wholly unsolved, and the value
+  that comes later gives that one its type;
+- at the function's end a marked variable that nothing solved is `!`, and so
+  is each unsolved part of what a marked one was solved to. A variable that
+  `!` never met is E0011, as before;
+- a pattern against what never returns takes it for a value of the
+  pattern's own type. No arm is missed, since there is no value;
+- a closure literal that never returns, with no return type of its own,
+  bound by a `let` with no `mut` and no type, stands where any type is
+  wanted when it is called by its name, as before. Any other has one type;
+- MIR leaves out a binary operation with an operand that never returns, and
+  a call with such an argument;
+- **a `match` whose arms all have guards is E0020,** also when the value's
+  type is a type parameter or is not yet known. One arm with no guard
+  covers such a value, since its pattern can only be `_`, a name or an
+  or-pattern of these. A `match` on `panic("x")` itself needs no arm.
+
+**Refused now,** where `nova check` accepted it; ADR 0073 §9 has the table,
+with each code and what to write:
+- a closure that never returns, used at two types otherwise than by calls
+  by its `let`'s name (E0010);
+- a holder that only `!` had met, used at two types (E0010);
+- a branch, an operator or a missing arm that does not fit a value whose
+  type comes later (E0010, E0020, E0022). It was refused already once the
+  type was written; the error was hidden;
+- what a pattern binds in what never returns, used at two types, or used
+  where its type must be known; and two patterns of different types against
+  it, `Some(v)` and `3` (E0010, E0011, E0013 and others);
+- a `match` or a `let` that misses values, on such a binding or on a value
+  that only `!` met, once a pattern gives it a type (E0020, E0022);
+- a `match` of guarded arms alone (E0020).
+
+**The user's decisions on them:**
+- 2026-12-28, "ยอมให้ปฏิเสธ (แนะนำ)" ("let them be refused"): a closure that
+  never returns, used at two types through `let mut`, a copy, an array or
+  two arguments. It ran, with nothing wrong in it. `let die = |m| panic(m)`
+  and `fn die<T>(m: String) -> T { panic(m) }` still work.
+- 2026-12-28, "แก้ใน 6.7c0 (แนะนำ)" ("mend it in 6.7c0"): a `match` of
+  guarded arms alone on a value whose type is a type parameter or is not yet
+  known. When every guard was false, a native build died of an illegal
+  instruction, with no message. It is E0020.
+- 2026-12-29, "ยอมให้ปฏิเสธทั้งสองแบบ (แนะนำ)" ("let both kinds be refused"):
+  the same closure through a tuple, a `Some`, a block or an `if`; and a
+  `Vec`, an `Option` or a `Result` that only `panic(..)` was put in, used at
+  two types. Both ran.
+
+The other refusals follow from the rule, and were not asked about singly.
+
+**Accepted now,** where it was refused: an empty value put where only `!`
+had been, `o = Some(panic("x"))` and then `o = Some(None)`; a `match` with an
+arm that diverges whose result gets its type later, or never; `let (a, b) =
+panic("x")`; and a closure that only panics, in a `let mut`, given another
+body later.
+
+**Left as it is:**
+- a call's result that is itself a type parameter with a bound falls to `!`
+  beside an arm that diverges: E0013 at the callee's declaration, not at
+  the `match`, and no error where nothing calls the function. A type written
+  on the result mends it; mending the rule takes 25 to 35 lines a compiler;
+- guarded arms alone on a value found to be `!` only at the function's end
+  are E0020, though it has no value;
+- a unary operator, an index, the value indexed, an array's length and a
+  callee that never return still break a native build (ADR 0073 §10).
+
+**Tests:** five golden programs, run natively, with `--release` and as WASM,
+`match_before_its_type_is_known`, `never_before_a_value`,
+`operands_that_never_return`, and two that must panic, `operand_that_panics`
+and `argument_that_panics`; S0's units, most of them in
+`crates/nova-typeck/src/check/never_tests.rs`, and N's own for the same
+rules; six cases of the differential, five under `cases/check/` and one
+under `cases/mir/`; and 38 of item 14's mutants, in 93 runs. In the
+prototype alone, programs made at random put `!` where a value's type comes
+later, and their values were worked out beforehand (ADR 0073 §13).
