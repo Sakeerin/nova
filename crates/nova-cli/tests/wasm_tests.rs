@@ -1103,11 +1103,13 @@ fn a_panic_exits_134_with_its_message() {
     assert_eq!(stderr(&a), "nova: panic: boom\n");
 }
 
-/// A trap, here a division by zero, ends it with a trap's status, 132.
+/// A division by zero is a panic, as natively (6.7c0, ADR 0073), not the
+/// engine's trap, whose status is 132: `nova-codegen-wasm`'s
+/// `a_trap_exits_132_with_the_engines_words` holds that one.
 #[test]
-fn a_trap_exits_132() {
+fn a_division_by_zero_exits_134_with_its_message() {
     let Some(node) = node() else { return };
-    let dir = fresh("trap");
+    let dir = fresh("division");
     write(
         &dir,
         &[(
@@ -1116,8 +1118,8 @@ fn a_trap_exits_132() {
         )],
     );
     let dist = build_wasm(&dir, Path::new("main.nova"));
-    let a = run_wasm(node, &dist).code(132);
-    assert_eq!(stderr(&a), "nova: trap: divide by zero\n");
+    let a = run_wasm(node, &dist).code(134);
+    assert_eq!(stderr(&a), "nova: panic: divide by zero\n");
 }
 
 /// Recursion deeper than V8's stack ends as a native stack overflow does:
@@ -2212,6 +2214,7 @@ mod gate {
         // Float `%` (6.3): the `env.float_rem` import, JS's `%`, which is
         // C's `fmod`.
         float_remainder,
+        int_arithmetic_edges,
         // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
         regex_api,
         regex_errors,
@@ -2226,6 +2229,9 @@ mod gate {
     /// The programs a test of their own in this module checks, by its name.
     pub const ALSO: &[&str] = &[
         "panic_unwrap",
+        "divide_by_zero",
+        "remainder_by_zero",
+        "divide_overflow",
         "bytes_from_ints_too_high",
         "bytes_from_ints_too_low",
         "json_render_guard",
@@ -2458,6 +2464,29 @@ mod gate {
     fn panic_unwrap() {
         super::gate_panics("panic_unwrap", "nova: panic: called get on None", |out| {
             out.contains('7') && !out.contains("unreachable")
+        });
+    }
+
+    #[test]
+    fn divide_by_zero() {
+        super::gate_panics("divide_by_zero", "nova: panic: divide by zero\n", |out| {
+            out == "before\n"
+        });
+    }
+
+    #[test]
+    fn remainder_by_zero() {
+        super::gate_panics(
+            "remainder_by_zero",
+            "nova: panic: remainder by zero\n",
+            |out| out == "before\n",
+        );
+    }
+
+    #[test]
+    fn divide_overflow() {
+        super::gate_panics("divide_overflow", "nova: panic: divide overflow\n", |out| {
+            out == "before\n"
         });
     }
 
@@ -3115,7 +3144,10 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("net_refused", "std/fs, std/io, std/net"),
     ("net_roundtrip", "std/fs, std/net"),
     ("net_timeout", "std/fs, std/io, std/net"),
-    ("nova_test", "E0601 (a test file, which `nova test` runs)"),
+    (
+        "nova_test",
+        "E0090 (a test file, which `nova test` runs, and which calls C's `abort`)",
+    ),
     ("process_args", "std/process"),
     ("process_env", "std/fs, std/process"),
     ("process_exit", "std/io, std/process"),

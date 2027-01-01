@@ -1,0 +1,9 @@
+// An `Int` remainder by zero is a checked panic on every backend, as a
+// division is (`divide_by_zero.nova`): `nova: panic: remainder by zero`.
+
+fn zero() -> Int { 0 }
+
+fn main() {
+    println("before")
+    println("after ${7 % zero()}")
+}

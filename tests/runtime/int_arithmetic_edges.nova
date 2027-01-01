@@ -1,0 +1,73 @@
+// `Int`'s `/` and `%` at their edges (6.7c0, ADR 0073): every backend gives
+// one answer, `nova build --release` included. `/` truncates toward zero and
+// `%` takes the left operand's sign; `MIN % -1` is 0, the mathematical
+// remainder, though the CPU's own instruction stops there and LLVM's is
+// undefined. Each is computed on constants, which an optimiser folds, on
+// values from a function, which it may or may not inline, and in an
+// `async fn` after an `.await`, where they are read back from its state.
+// The divisions that panic are in `divide_by_zero.nova`,
+// `remainder_by_zero.nova` and `divide_overflow.nova`.
+
+const MIN: Int = -9223372036854775807 - 1
+
+fn show(from: String, what: String, n: Int) { println("${from}: ${what} = ${n}") }
+
+fn constants() {
+    let at = "constants"
+    show(at, "MIN % -1", MIN % -1)
+    show(at, "MIN / 1", MIN / 1)
+    show(at, "MIN / 2", MIN / 2)
+    show(at, "MIN % 10", MIN % 10)
+    show(at, "7 / -1", 7 / -1)
+    show(at, "7 % -1", 7 % -1)
+    show(at, "-7 / 2", -7 / 2)
+    show(at, "-7 % 2", -7 % 2)
+    show(at, "7 / -2", 7 / -2)
+    show(at, "7 % -2", 7 % -2)
+}
+
+fn divided(from: String, min: Int, seven: Int, two: Int, one: Int) {
+    show(from, "MIN % -1", min % -one)
+    show(from, "MIN / 1", min / one)
+    show(from, "MIN / 2", min / two)
+    show(from, "MIN % 10", min % (seven + two + one))
+    show(from, "7 / -1", seven / -one)
+    show(from, "7 % -1", seven % -one)
+    show(from, "-7 / 2", -seven / two)
+    show(from, "-7 % 2", -seven % two)
+    show(from, "7 / -2", seven / -two)
+    show(from, "7 % -2", seven % -two)
+    let mut n = min
+    n %= -one
+    show(from, "MIN %= -1", n)
+    let mut xs = [min, seven]
+    xs[0] /= two
+    xs[1] %= two
+    show(from, "MIN /= 2, in an array", xs[0])
+    show(from, "7 %= 2, in an array", xs[1])
+}
+
+async fn give(n: Int) -> Int { n }
+
+async fn after_awaits() {
+    let at = "async"
+    let min = give(MIN).await
+    let minus_one = give(-1).await
+    show(at, "MIN % -1", min % minus_one)
+    show(at, "7 / -1", give(7).await / minus_one)
+    let mut n = min
+    n %= give(-1).await
+    show(at, "MIN %= -1", n)
+    let mut left = give(-1000).await
+    while left != 0 {
+        let by = give(10).await
+        show(at, "${left} % 10", left % by)
+        left /= by
+    }
+}
+
+fn main() {
+    constants()
+    divided("values", MIN, 7, 2, 1)
+    block_on(after_awaits())
+}

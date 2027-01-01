@@ -405,6 +405,38 @@ mod tests {
         );
     }
 
+    /// A trap ends the program with the engine's words on standard error and,
+    /// under Node, a trap's status, 132, not an abort's 134. Since a division
+    /// by zero became a panic (6.7c0, ADR 0073), it is what a compiler's bug
+    /// shows, so the module here is written by hand, a `main` that is
+    /// `unreachable`.
+    #[test]
+    fn a_trap_exits_132_with_the_engines_words() {
+        let Some(mut node) = crate::test_node() else {
+            return;
+        };
+        let module: &[u8] = &[
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // the header
+            0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // one type, () -> ()
+            0x03, 0x02, 0x01, 0x00, // one function of that type
+            0x07, 0x08, 0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x00, // exported
+            0x0a, 0x05, 0x01, 0x03, 0x00, 0x00, 0x0b, // its body: unreachable
+        ];
+        let dir = std::env::temp_dir().join("nova-codegen-wasm-trap");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let js = shim(&["println"]).expect("a shim");
+        std::fs::write(dir.join("app.wasm"), module).expect("the module");
+        std::fs::write(dir.join("app.mjs"), js).expect("the shim");
+        let out = node.arg(dir.join("app.mjs")).output().expect("node runs");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "nova: trap: unreachable\n"
+        );
+        assert_eq!(out.status.code(), Some(132), "{:?}", out.status);
+        assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+    }
+
     /// An import the shim cannot provide is refused, not left undefined.
     #[test]
     fn an_unknown_import_is_refused() {

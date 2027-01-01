@@ -2553,3 +2553,106 @@ fn ordered_map_key_without_hash_reports_e0013() {
     );
     assert!(codes.contains(&"E0013".to_string()), "codes: {codes:?}");
 }
+
+/// The messages of the panics in the function named `name`, in block order,
+/// after asserting that it holds one `Int` `op` and that every panic's block
+/// comes before that operation's.
+fn panics_before(src: &str, name: &str, op: nova_hir::BinOp) -> Vec<String> {
+    let mir = mir_for(src);
+    let instance = format!("{name}.");
+    let f = mir
+        .functions
+        .iter()
+        .find(|f| f.name == name || f.name.starts_with(&instance))
+        .unwrap_or_else(|| panic!("no function `{name}`: {:?}", function_names(&mir)));
+    let holds: Vec<usize> = (0..f.blocks.len())
+        .filter(|&i| {
+            f.blocks[i].stmts.iter().any(|s| {
+                matches!(s, nova_mir::Stmt::Bin { op: o, class: nova_mir::OperandClass::Int, .. }
+                    if *o == op)
+            })
+        })
+        .collect();
+    assert_eq!(holds.len(), 1, "one `{op:?}`: {f:?}");
+    let mut messages = Vec::new();
+    for (i, block) in f.blocks.iter().enumerate() {
+        if !matches!(block.term, nova_mir::Terminator::Trap) {
+            continue;
+        }
+        for s in &block.stmts {
+            if let nova_mir::Stmt::ConstStr(_, words) = s {
+                assert!(i < holds[0], "`{words}` comes after the `{op:?}`: {f:?}");
+                messages.push(words.clone());
+            }
+        }
+    }
+    messages
+}
+
+/// An `Int` `/` or `%` has its checks before it (6.7c0, ADR 0073): a zero
+/// divisor panics for both, and a quotient that does not fit, `MIN / -1`,
+/// for `/` alone.
+#[test]
+fn a_division_is_checked_before_it_runs() {
+    use nova_hir::BinOp::{Div, Rem};
+    let zero_and_overflow = ["divide by zero", "divide overflow"];
+    let main = "fn main() { println(\"${f(7, 2)}\") }";
+    for (body, op, want) in [
+        ("a / b", Div, &zero_and_overflow[..]),
+        ("a % b", Rem, &["remainder by zero"]),
+        // A literal divisor other than 0 needs no check; 0 needs both.
+        ("a / 3", Div, &[]),
+        ("a % 3", Rem, &[]),
+        ("a / 0", Div, &zero_and_overflow),
+        ("a % 0", Rem, &["remainder by zero"]),
+        // `-1` is a literal's negation, not a literal.
+        ("a / -1", Div, &zero_and_overflow),
+    ] {
+        let src = format!("fn f(a: Int, b: Int) -> Int {{ {body} }}\n{main}");
+        assert_eq!(panics_before(&src, "f", op), want, "{body}");
+    }
+}
+
+/// A compound assignment to a name, a field and an element divides through
+/// the same checks.
+#[test]
+fn a_compound_division_is_checked_too() {
+    use nova_hir::BinOp::{Div, Rem};
+    for (stmts, result) in [
+        ("let mut x = a\n x OP b", "x"),
+        ("let mut r = R { v: a }\n r.v OP b", "r.v"),
+    ] {
+        for (op, bin, want) in [
+            ("/=", Div, &["divide by zero", "divide overflow"][..]),
+            ("%=", Rem, &["remainder by zero"]),
+        ] {
+            let stmts = stmts.replace("OP", op);
+            let src = format!(
+                "record R {{ v: Int }}\nfn f(a: Int, b: Int) -> Int {{\n {stmts}\n {result}\n}}\n\
+                 fn main() {{ println(\"${{f(7, 2)}}\") }}"
+            );
+            assert_eq!(panics_before(&src, "f", bin), want, "{stmts}");
+        }
+    }
+    let element = "fn f(a: Int, b: Int) -> Int {\n let mut xs = [a]\n xs[0] /= b\n xs[0]\n}\n\
+                   fn main() { println(\"${f(7, 2)}\") }";
+    assert_eq!(
+        panics_before(element, "f", Div),
+        ["divide by zero", "divide overflow"]
+    );
+}
+
+/// A `Float`'s `/` and `%` are never checked: they give an infinity or a
+/// NaN.
+#[test]
+fn a_float_division_is_not_checked() {
+    let mir = mir_for(
+        "fn f(a: Float, b: Float) -> Float { a / b + a % b }\n\
+         fn main() { println(\"${f(1.0, 0.0)}\") }",
+    );
+    assert_eq!(
+        count_rt(&stmts_of(&mir, "f"), nova_mir::RtFunc::Panic),
+        0,
+        "{mir:?}"
+    );
+}

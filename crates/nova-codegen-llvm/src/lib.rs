@@ -712,6 +712,20 @@ impl<'a> FnEmit<'a> {
             (_, Shr) => "ashr",
             (_, Eq | Ne | Lt | Le | Gt | Ge) => unreachable!("handled as comparison above"),
         };
+        // `srem` is undefined for `MIN` by -1, whose remainder is 0, as it is
+        // by 1: a divisor of -1 becomes 1. MIR checked for zero, and for `/`
+        // for `MIN` by -1 too (6.7c0, ADR 0073).
+        let r = if instr == "srem" {
+            let minus = self.fresh();
+            self.line(format!("  {minus} = icmp eq {opnd} {r}, -1"));
+            let safe = self.fresh();
+            self.line(format!(
+                "  {safe} = select i1 {minus}, {opnd} 1, {opnd} {r}"
+            ));
+            safe
+        } else {
+            r.to_string()
+        };
         let d = self.fresh();
         self.line(format!("  {d} = {instr} {opnd} {l}, {r}"));
         Ok(d)

@@ -1,8 +1,9 @@
-running 4 tests
+running 5 tests
 test addition_is_correct ... ok
 test addition_is_wrong ... FAILED
     nova: panic: assertion failed: 4 != 5
 test array_out_of_bounds_panics ... ok
-test division_by_zero_traps ... TRAPPED (exit code <CODE> (<HEX>))
+test division_by_zero_panics ... ok
+test an_abort_traps ... TRAPPED (exit code <CODE> (<HEX>))
 
-test result: FAILED. 2 passed; 1 failed; 1 trapped; 4 total
+test result: FAILED. 3 passed; 1 failed; 1 trapped; 5 total

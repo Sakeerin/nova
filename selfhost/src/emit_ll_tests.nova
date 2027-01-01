@@ -42,6 +42,16 @@ fn float_bin(op: HirBinOp) -> MirModule {
     )
 }
 
+// `main` applying `op` to two integers.
+fn int_bin(op: HirBinOp) -> MirModule {
+    module_of(
+        "main",
+        [MIR_I64, MIR_I64, MIR_I64],
+        [SConstInt(0, 7), SConstInt(1, 2), SBin(2, op, OC_INT, 0, 1)],
+        [],
+    )
+}
+
 fn escaped(text: String) -> String {
     let mut out = StringBuilder::new()
     escape_bytes(out, text)
@@ -199,4 +209,21 @@ fn each_error_of_the_emitter_is_in_s0s_words() {
     // A float `%` is `frem` since 6.3, as S0's.
     let rem = ir_of(float_bin(OpRem))
     assert(rem.contains("\n  %r2 = frem double %r0, %r1\n"), rem)
+}
+
+/// An `Int` `%` takes a divisor of 1 where its divisor is -1 (6.7c0, ADR
+/// 0073), as S0's: LLVM's `srem` is undefined for `MIN` by -1. A `/` is
+/// checked in MIR alone, and a float `%` needs nothing.
+@test
+fn an_int_remainder_by_minus_one_divides_by_one() {
+    let rem = ir_of(int_bin(OpRem))
+    assert(
+        rem.contains(
+            "\n  %r2 = icmp eq i64 %r1, -1\n  %r3 = select i1 %r2, i64 1, i64 %r1\n  %r4 = srem i64 %r0, %r3\n",
+        ),
+        rem,
+    )
+    let div = ir_of(int_bin(OpDiv))
+    assert(div.contains("\n  %r2 = sdiv i64 %r0, %r1\n"), div)
+    assert(!ir_of(float_bin(OpRem)).contains(" select "), "a float `%` has no `select`")
 }

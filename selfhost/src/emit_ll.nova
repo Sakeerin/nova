@@ -630,8 +630,18 @@ impl FnEmit {
                 _ => panic("handled as comparison above")
             }
         }
+        // `srem` is undefined for `MIN` by -1, whose remainder is 0, as it is
+        // by 1: a divisor of -1 becomes 1. MIR checked for zero, and for `/`
+        // for `MIN` by -1 too (6.7c0, ADR 0073).
+        let mut by = r
+        if instr == "srem" {
+            let minus = self.fresh()
+            self.line("  ${minus} = icmp eq ${opnd} ${r}, -1")
+            by = self.fresh()
+            self.line("  ${by} = select i1 ${minus}, ${opnd} 1, ${opnd} ${r}")
+        }
         let d = self.fresh()
-        self.line("  ${d} = ${instr} ${opnd} ${l}, ${r}")
+        self.line("  ${d} = ${instr} ${opnd} ${l}, ${by}")
         Ok(d)
     }
 
