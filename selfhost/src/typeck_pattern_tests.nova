@@ -266,6 +266,32 @@ fn a_missing_nested_variant_is_the_witness() {
     assert(m == "", m)
 }
 
+// Nor do guarded arms alone cover a value whose type is a parameter, or is
+// not known where the `match` ends; one arm without a guard does.
+@test
+fn guarded_arms_alone_cover_no_value_of_a_type_not_known() {
+    let table = [
+        ("fn f<T>(x: T, c: Bool) -> Int { match x { w if c => 1 } }\n", "32..55"),
+        ("fn f<T>(x: T, c: Bool) -> Int { match x { _ | _ if c => 1, w if c => 2 } }\n", "32..72"),
+        ("fn f(c: Bool) -> Int { let g = |v| match v { w if c => 1 }\n g(5) }\n", "35..58"),
+    ]
+    let note = "  note: add the missing arms or a `_ => ...` catch-all"
+    for (source, place) in table {
+        let want = ["E0020 non-exhaustive match: pattern `_` not covered ${place} here", note]
+        let m = mismatch(check_bodies_of(source), want)
+        assert(m == "", source + m)
+    }
+    let covered = [
+        "fn f<T>(x: T, c: Bool) -> Int { match x { w if c => 1, _ => 2 } }\n",
+        "fn f(c: Bool) -> Int { let g = |v| match v { w if c => w, w => w }\n g(5) }\n",
+        "fn f(c: Bool) -> Int { match { return 1 } { w if c => 1 } }\n",
+    ]
+    for source in covered {
+        let m = mismatch(check_bodies_of(source), [""])
+        assert(m == "", source + m)
+    }
+}
+
 @test
 fn an_unreachable_arm_has_its_line_removed() {
     let c = check_bodies_of(

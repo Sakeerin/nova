@@ -646,6 +646,47 @@ fn a_guarded_arm_covers_nothing() {
     assert!(d.message.contains("`Yes(_)`"), "{d:?}");
 }
 
+/// A value whose type is a parameter, or not known where the `match` ends,
+/// is not covered by guarded arms alone either: with every guard false the
+/// program had no arm to run, and died (6.7c0).
+#[test]
+fn guarded_arms_alone_cover_no_value_of_a_type_not_known() {
+    for body in [
+        "fn f<T>(x: T, c: Bool) -> Int { match x { w if c => 1 } }",
+        "fn f<T>(x: T, c: Bool) -> Int { match x { _ | _ if c => 1, w if !c => 2 } }",
+        "fn f(c: Bool) -> Int {\n    let g = |v| match v { w if c => 1 }\n    g(5)\n}",
+        "fn f(c: Bool) {\n    let mut u = No\n    match u { Yes(v) => match v { w if c => 1 }, No => 2 }\n    u = Yes(3)\n}",
+    ] {
+        let src = with_sums(body);
+        let d = only(&src, "E0020");
+        assert_eq!(
+            d.message, "non-exhaustive match: pattern `_` not covered",
+            "{body}"
+        );
+        assert_eq!(d.notes, ["add the missing arms or a `_ => ...` catch-all"]);
+        assert!(labelled(&src, &d).starts_with("match "), "{d:?}");
+        assert!(of(&src, Severity::Warning).is_empty(), "{body}");
+    }
+}
+
+/// One arm without a guard covers every such value, since a pattern that
+/// gave the value no type matches it whatever it is; and what never returns
+/// needs no arm.
+#[test]
+fn an_unguarded_arm_covers_every_value_of_a_type_not_known() {
+    for body in [
+        "fn f<T>(x: T, c: Bool) -> Int { match x { w if c => 1, _ => 2 } }",
+        "fn f<T>(x: T, c: Bool) -> Int { match x { a | a => 1, _ if c => 2 } }",
+        "fn f(c: Bool) -> Int {\n    let g = |v| match v { w if c => w, w => w }\n    g(5)\n}",
+        "fn f(c: Bool) -> Int { match { return 1 } { w if c => 1 } }",
+    ] {
+        clean(&with_sums(body));
+    }
+    // A pattern refused says no more than that, whichever arms are guarded.
+    let src = with_sums("fn f<T>(x: T, c: Bool) -> Int { match x { w if c => 1, Yes(_) => 2 } }");
+    only(&src, "E0010");
+}
+
 #[test]
 fn literals_and_ranges_need_a_catch_all() {
     let src = with_sums("fn f(c: Char) -> Int {\n    match c {\n        'a'..='z' => 1\n        'A'..='Z' => 2\n    }\n}");
