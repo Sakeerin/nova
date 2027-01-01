@@ -35,10 +35,33 @@ pub enum LexError {
     #[error("invalid unicode escape sequence")]
     InvalidUnicodeEscape(Span),
 
-    /// A literal the lexer could not read, and its span; raised today only for
-    /// an `r` and `#`s with no `"` after them, a raw string's broken start.
-    #[error("invalid numeric literal")]
-    InvalidNumberLiteral(Span),
+    /// An `r` and `#`s with no `"` after them, a raw string's broken start,
+    /// and their span.
+    #[error("expected `\"` after the `#`s of a raw string")]
+    InvalidRawString(Span),
+
+    /// A number with a letter, a digit that is not one of its digits or a `_`
+    /// straight after it, as in `0b12` and `5i64`: the text from the number's
+    /// start to the end of that run, and its span.
+    #[error("invalid number `{0}`: it has a character that is not one of its digits")]
+    InvalidNumberLiteral(String, Span),
+
+    /// An integer past `Int`'s range: its text and span.
+    #[error("the number `{0}` is too large for an `Int`")]
+    IntTooLarge(String, Span),
+
+    /// A number with a `.` or an exponent that is past `Float`'s range: its
+    /// text and span.
+    #[error("the number `{0}` is too large for a `Float`")]
+    FloatTooLarge(String, Span),
+
+    /// The first carriage return of the file, outside a string's and a
+    /// character's text, that no line feed follows, and its span. The file's
+    /// others are not said: one from an old editor has one a line.
+    #[error(
+        "a carriage return with no line feed after it: save the file with LF or CRLF line ends"
+    )]
+    LoneCarriageReturn(Span),
 
     /// A character at which no token could be read, and its span.
     #[error("unexpected character `{0}`")]
@@ -54,7 +77,11 @@ impl LexError {
             LexError::UnterminatedBlockComment(s) => *s,
             LexError::InvalidEscapeSequence(_, s) => *s,
             LexError::InvalidUnicodeEscape(s) => *s,
-            LexError::InvalidNumberLiteral(s) => *s,
+            LexError::InvalidRawString(s) => *s,
+            LexError::InvalidNumberLiteral(_, s) => *s,
+            LexError::IntTooLarge(_, s) => *s,
+            LexError::FloatTooLarge(_, s) => *s,
+            LexError::LoneCarriageReturn(s) => *s,
             LexError::UnexpectedCharacter(_, s) => *s,
         }
     }

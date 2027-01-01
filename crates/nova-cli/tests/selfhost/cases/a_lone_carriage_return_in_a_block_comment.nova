@@ -1,0 +1,2 @@
+/* A lone carriage return:  the comment does not end at it. */
+fn main() {}

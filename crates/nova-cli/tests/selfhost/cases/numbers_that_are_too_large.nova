@@ -1,0 +1,7 @@
+// Past `Int` and past `Float`, once each, and none from the parser: in a
+// pattern, a range, a tuple's index and behind a `-` too.
+const A: Int = 9_223_372_036_854_775_808
+const B: Float = 1e400 + 1_0.0e999
+fn main() { let x = -9223372036854775808
+    match x { 1..=99999999999999999999 => t.99999999999999999999
+        0xFFFFFFFFFFFFFFFFF => 1e-400 } }

@@ -1,0 +1,7 @@
+// A letter, a digit or a `_` straight after a number: one error over the
+// whole run, one token, and none from the parser after it.
+fn f() -> Int { 0b12 + 0o78 + 0xfg + 0XFF + 1abc + 5i64 }
+fn g() -> Float { 1.5e + 1.5f64 * 1e5x }
+fn main() { f(1st, 2nd)
+    match x { 1..9z => 1
+        3k => 2 } }

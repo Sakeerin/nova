@@ -10,9 +10,9 @@
 // The Rust lexer hands most tokens to `logos` 0.14. Here `lex_logos` and
 // the functions after it are that recognizer written by hand, with logos's
 // rules: the longest match wins, a keyword beats an identifier of the same
-// text, and a match that no regex makes, or whose callback refuses it (an
-// integer that overflows), is `UnexpectedCharacter` of its first character,
-// after which lexing moves on one character.
+// text, and a match that no regex makes, or whose callback refuses it, is
+// `UnexpectedCharacter` of its first character, after which lexing moves on
+// one character.
 //
 // The source is read a byte at a time with `String.byte_at`, and every span
 // is a byte offset, as in Rust.
@@ -64,6 +64,9 @@ const LBRACE: Int = 123
 
 const RBRACE: Int = 125
 
+// The largest finite `Float`.
+const LARGEST_FLOAT: Float = 1.7976931348623157e308
+
 // ---------------------------------------------------------------------------
 // error.rs
 // ---------------------------------------------------------------------------
@@ -76,7 +79,11 @@ pub type LexError =
     | UnterminatedBlockComment(Span)
     | InvalidEscapeSequence(Char, Span)
     | InvalidUnicodeEscape(Span)
-    | InvalidNumberLiteral(Span)
+    | InvalidRawString(Span)
+    | InvalidNumberLiteral(String, Span)
+    | IntTooLarge(String, Span)
+    | FloatTooLarge(String, Span)
+    | LoneCarriageReturn(Span)
     | UnexpectedCharacter(Char, Span)
 
 impl LexError {
@@ -88,7 +95,11 @@ impl LexError {
             UnterminatedBlockComment(s) => s
             InvalidEscapeSequence(_, s) => s
             InvalidUnicodeEscape(s) => s
-            InvalidNumberLiteral(s) => s
+            InvalidRawString(s) => s
+            InvalidNumberLiteral(_, s) => s
+            IntTooLarge(_, s) => s
+            FloatTooLarge(_, s) => s
+            LoneCarriageReturn(s) => s
             UnexpectedCharacter(_, s) => s
         }
     }
@@ -105,7 +116,15 @@ impl Display for LexError {
             UnterminatedBlockComment(_) => "unterminated block comment"
             InvalidEscapeSequence(c, _) => "invalid escape sequence `\\${c}`"
             InvalidUnicodeEscape(_) => "invalid unicode escape sequence"
-            InvalidNumberLiteral(_) => "invalid numeric literal"
+            InvalidRawString(_) => "expected `\"` after the `#`s of a raw string"
+            InvalidNumberLiteral(text, _) => {
+                "invalid number `${text}`: it has a character that is not one of its digits"
+            }
+            IntTooLarge(text, _) => "the number `${text}` is too large for an `Int`"
+            FloatTooLarge(text, _) => "the number `${text}` is too large for a `Float`"
+            LoneCarriageReturn(_) => {
+                "a carriage return with no line feed after it: save the file with LF or CRLF line ends"
+            }
             UnexpectedCharacter(c, _) => "unexpected character `${c}`"
         }
     }
@@ -160,8 +179,8 @@ pub type CommentKind =
     | Block
 
 /// A comment the lexer skipped (lib.rs's `Comment`): from `//` to the end
-/// of its line, without the line break or a `\r` before it; or from `/*`
-/// through `*/`.
+/// of its line, without the line break, which is a `\n`, a `\r\n` or a lone
+/// `\r`; or from `/*` through `*/`.
 pub record Comment { pub kind: CommentKind, pub span: Span }
 
 /// The tokens of `source` and the errors found (lib.rs's `lex`).
@@ -280,6 +299,12 @@ pub record Lexer {
     in_string: Bool,
     // Every comment skipped so far, in source order.
     comments: Vec<Comment>,
+    // Every error so far, in source order but for two: an unterminated
+    // hole, which `tokenize` gives at the end, and a lone `\r` inside an
+    // unterminated block comment, which comes before the comment's own.
+    errors: Vec<LexError>,
+    // Whether the file's one error for a lone `\r` has been given.
+    cr_told: Bool,
 }
 
 /// A lexer at the start of `source` (lib.rs's `Lexer::new`).
@@ -291,6 +316,8 @@ pub fn new_lexer(source: String) -> Lexer {
         interp: Vec::new(),
         in_string: false,
         comments: Vec::new(),
+        errors: Vec::new(),
+        cr_told: false,
     }
 }
 
@@ -298,12 +325,11 @@ impl Lexer {
     /// Every token, `Eof` last, and every error (lib.rs's `tokenize`).
     pub fn tokenize(mut self) -> (Vec<Spanned<Token>>, Vec<LexError>) {
         let mut tokens: Vec<Spanned<Token>> = Vec::new()
-        let mut errors: Vec<LexError> = Vec::new()
         while self.pos < self.len {
             match self.next_token() {
                 Ok(Some(tok)) => tokens.push(tok)
                 Ok(None) => ()
-                Err(e) => errors.push(e)
+                Err(e) => self.errors.push(e)
             }
         }
         // A hole still open at the end never found its `}`: report the
@@ -311,11 +337,11 @@ impl Lexer {
         if !self.interp.is_empty() {
             let frame = self.interp.last()
             let end = min(frame.open + 2, self.len)
-            errors.push(UnterminatedInterpolation(Span { start: frame.open, end: end }))
+            self.errors.push(UnterminatedInterpolation(Span { start: frame.open, end: end }))
         }
         let mut out = self.split_tuple_indexes(tokens)
         out.push(spanned(Eof, self.len, self.len))
-        (out, errors)
+        (out, self.errors)
     }
 
     // After a `.`, a float whose text is digits, `.`, digits, both parts
@@ -375,8 +401,18 @@ impl Lexer {
         if i < self.len { self.source.byte_at(i) } else { 0 - 1 }
     }
 
+    // The `\r` at `at`, outside a string's text: an error, the file's first
+    // alone, unless a `\n` follows it (lib.rs's `carriage_return`).
+    fn carriage_return(mut self, at: Int) {
+        if !self.cr_told && self.byte_or_none(at + 1) != NEWLINE {
+            self.cr_told = true
+            self.errors.push(LoneCarriageReturn(Span { start: at, end: at + 1 }))
+        }
+    }
+
     // Advance past whitespace, `//` line comments and `/* */` block
-    // comments, recording each comment (lib.rs's `skip_trivia`). A `///` doc
+    // comments, recording each comment (lib.rs's `skip_trivia`). A line
+    // comment ends at a `\r` as at a `\n`. A `///` doc
     // comment, exactly three slashes, is left for the tokenizer; four or
     // more make a plain comment. A `/*` with no `*/` is an error.
     fn skip_trivia(mut self) -> Result<(), LexError> {
@@ -385,7 +421,10 @@ impl Lexer {
         while true {
             while self.pos < n {
                 let c = b.byte_at(self.pos)
-                if c == SPACE || c == TAB || c == NEWLINE || c == CR {
+                if c == SPACE || c == TAB || c == NEWLINE {
+                    self.pos += 1
+                } else if c == CR {
+                    self.carriage_return(self.pos)
                     self.pos += 1
                 } else {
                     break
@@ -398,13 +437,12 @@ impl Lexer {
                     && self.byte_or_none(self.pos + 3) != SLASH
                 if doc { break }
                 let start = self.pos
-                while self.pos < n && b.byte_at(self.pos) != NEWLINE { self.pos += 1 }
-                let end = if self.pos > start && b.byte_at(self.pos - 1) == CR {
-                    self.pos - 1
-                } else {
-                    self.pos
+                while self.pos < n && b.byte_at(self.pos) != NEWLINE && b.byte_at(self.pos) != CR {
+                    self.pos += 1
                 }
-                self.comments.push(Comment { kind: Line, span: Span { start: start, end: end } })
+                self.comments.push(
+                    Comment { kind: Line, span: Span { start: start, end: self.pos } },
+                )
                 continue
             }
             if self.pos + 1 < n && b.byte_at(self.pos) == SLASH && b.byte_at(self.pos + 1) == STAR {
@@ -412,6 +450,7 @@ impl Lexer {
                 self.pos += 2
                 while self.pos + 1 < n
                     && !(b.byte_at(self.pos) == STAR && b.byte_at(self.pos + 1) == SLASH) {
+                    if b.byte_at(self.pos) == CR { self.carriage_return(self.pos) }
                     self.pos += 1
                 }
                 if self.pos + 1 >= n {
@@ -553,13 +592,11 @@ impl Lexer {
         Ok(Some(spanned(StrPart(buf.to_string()), start, self.pos)))
     }
 
-    // `u32::from_str_radix(hex, 16)`: the value of the text `start..end`,
-    // an optional `+` then one or more hex digits; or -1 if it is anything
-    // else or past `u32::MAX`. `char_from_int` then refuses what
+    // The value of the text `start..end`, one or more hex digits; or -1 if
+    // it is anything else or past `u32::MAX`. `char_from_int` then refuses what
     // `char::from_u32` refuses.
     fn hex_u32(self, start: Int, end: Int) -> Int {
         let mut i = start
-        if i < end && self.source.byte_at(i) == PLUS { i += 1 }
         if i >= end { return 0 - 1 }
         let mut v = 0
         while i < end {
@@ -573,8 +610,7 @@ impl Lexer {
     }
 
     // `r"…"` and `r#"…"#`, with any number of `#`s (lib.rs's
-    // `lex_raw_string`). An `r#` with no `"` after its `#`s is the one
-    // source of `InvalidNumberLiteral`.
+    // `lex_raw_string`).
     fn lex_raw_string(mut self) -> Result<Option<Spanned<Token>>, LexError> {
         let src = self.source
         let n = self.len
@@ -586,7 +622,7 @@ impl Lexer {
             self.pos += 1
         }
         if self.pos >= n || src.byte_at(self.pos) != QUOTE {
-            return Err(InvalidNumberLiteral(Span { start: start, end: self.pos }))
+            return Err(InvalidRawString(Span { start: start, end: self.pos }))
         }
         self.pos += 1
         let content_start = self.pos
@@ -628,11 +664,39 @@ impl Lexer {
         spanned(InterpClose, start, self.pos)
     }
 
+    // A number, `tok`, ends at `end`. A letter, a digit or a `_` straight
+    // after it is part of no number: the error is over the whole run, and so
+    // is the token, so the parser gives no second one. So it is over a number
+    // past its type's range, which `too_large` says: of the two errors, the
+    // first alone (lib.rs's `number`).
+    fn number(mut self, tok: Token, start: Int, end: Int, too_large: Bool) -> Spanned<Token> {
+        let b = self.source
+        self.pos = end
+        while self.pos < self.len && is_ident_continue(b.byte_at(self.pos)) { self.pos += 1 }
+        if self.pos > end || too_large {
+            let text = b.byte_slice(start, self.pos)
+            let span = Span { start: start, end: self.pos }
+            let error = if self.pos > end {
+                InvalidNumberLiteral(text, span)
+            } else if is_float(tok) {
+                FloatTooLarge(text, span)
+            } else {
+                IntTooLarge(text, span)
+            }
+            self.errors.push(error)
+        }
+        spanned(tok, start, self.pos)
+    }
+
     // What logos recognizes, at `pos` (lib.rs's `lex_logos`). Braces are
     // the one pair that interacts with interpolation: a `{` opened inside a
     // hole must be matched before the hole's own `}`.
     fn lex_logos(mut self) -> Result<Option<Spanned<Token>>, LexError> {
         let start = self.pos
+        if is_digit(self.source.byte_at(start)) {
+            let (tok, end, too_large) = self.lex_number(start)
+            return Ok(Some(self.number(tok, start, end, too_large)))
+        }
         match self.raw_token(start) {
             Some((tok, end)) => {
                 self.pos = end
@@ -660,7 +724,7 @@ impl Lexer {
 
     // logos's longest match at `start`, after its callback: the token and
     // its end, or `None` where logos reports an error (lib.rs's `RawToken`,
-    // and `raw_to_token`).
+    // and `raw_to_token`). `lex_logos` reads a number itself.
     fn raw_token(self, start: Int) -> Option<(Token, Int)> {
         let b = self.source
         let c = b.byte_at(start)
@@ -670,17 +734,17 @@ impl Lexer {
             while i < self.len && is_ident_continue(b.byte_at(i)) { i += 1 }
             return Some((keyword_or_ident(b.byte_slice(start, i), c, i - start), i))
         }
-        if is_digit(c) { return self.lex_number(start) }
         if c == APOSTROPHE { return self.lex_char(start) }
         if c == SLASH
             && self.byte_or_none(start + 1) == SLASH
             && self.byte_or_none(start + 2) == SLASH {
-            // `///[^\n]*`. Leading whitespace kept, so indentation inside a
-            // doc's Markdown survives; trailing whitespace, `\r` included,
-            // dropped (`trim_end`).
+            // `///[^\n\r]*`, and the `\r` of a `\r\n` after it. Leading
+            // whitespace kept, so indentation inside a doc's Markdown
+            // survives; trailing whitespace dropped (`trim_end`).
             let mut i = start + 3
-            while i < self.len && b.byte_at(i) != NEWLINE { i += 1 }
+            while i < self.len && b.byte_at(i) != NEWLINE && b.byte_at(i) != CR { i += 1 }
             let text_end = self.trim_end(start + 3, i)
+            if self.byte_or_none(i) == CR && self.byte_or_none(i + 1) == NEWLINE { i += 1 }
             return Some((DocComment(b.byte_slice(start + 3, text_end)), i))
         }
         self.punct(start)
@@ -841,7 +905,9 @@ impl Lexer {
     //   `[0-9][0-9_]*[eE][+-]?[0-9]+`, floats;
     //   `[0-9][0-9_]*`, a decimal integer.
     // A prefixed integer, when its regex matches, is always the longest.
-    fn lex_number(self, start: Int) -> Option<(Token, Int)> {
+    // The token, its end, and whether it is past its type's range: an integer
+    // that is, is the largest, and a float infinite.
+    fn lex_number(self, start: Int) -> (Token, Int, Bool) {
         let b = self.source
         let n = self.len
         if b.byte_at(start) == ZERO && start + 2 < n {
@@ -855,8 +921,8 @@ impl Lexer {
                 }
                 // lex_hex_int, lex_bin_int, lex_oct_int
                 return match self.int_value(start + 2, i, radix) {
-                    Some(v) => Some((Int(v), i))
-                    None => None
+                    Some(v) => (Int(v), i, false)
+                    None => (Int(9223372036854775807), i, true)
                 }
             }
         }
@@ -871,8 +937,8 @@ impl Lexer {
         if e > i { return self.lex_float(start, e) }
         // lex_dec_int
         match self.int_value(start, i, 10) {
-            Some(v) => Some((Int(v), i))
-            None => None
+            Some(v) => (Int(v), i, false)
+            None => (Int(9223372036854775807), i, true)
         }
     }
 
@@ -895,7 +961,7 @@ impl Lexer {
 
     // lib.rs's `lex_float`: the text without its underscores, read as Rust
     // reads an `f64`.
-    fn lex_float(self, start: Int, end: Int) -> Option<(Token, Int)> {
+    fn lex_float(self, start: Int, end: Int) -> (Token, Int, Bool) {
         let mut text = StringBuilder::new()
         let mut run = start
         let mut i = start
@@ -907,10 +973,9 @@ impl Lexer {
             i += 1
         }
         text.push(self.source.byte_slice(run, end))
-        match text.to_string().parse_float() {
-            Some(f) => Some((Float(f), end))
-            None => None
-        }
+        // Digits, `.` and an exponent always read as one.
+        let f = text.to_string().parse_float().unwrap()
+        (Float(f), end, f > LARGEST_FLOAT)
     }
 
     // `'([^'\\]|\\.)'`, where `[^'\\]` is any character but those two, and

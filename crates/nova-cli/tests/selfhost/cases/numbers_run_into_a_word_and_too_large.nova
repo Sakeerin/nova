@@ -1,0 +1,2 @@
+// Both at once is the first error alone.
+fn main() { f(99999999999999999999x, 1e400x, 0xFFFFFFFFFFFFFFFFFz) }

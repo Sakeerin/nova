@@ -621,6 +621,10 @@ fn literal_edges() -> Vec<String> {
         "0x",
         "0xffffffffffffffffffff",
         "0b2",
+        "0b12",
+        "5i64",
+        "1.5e+",
+        "99999999999999999999x",
         "0o9",
         "1e999",
         "1e",
@@ -639,6 +643,8 @@ fn literal_edges() -> Vec<String> {
         "r#\"open",
         "/* open",
         "*/",
+        "// a\r// b\r",
+        "/* a\r",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -646,6 +652,7 @@ fn literal_edges() -> Vec<String> {
     edges.push(format!("'{BS}u{{110000}}'"));
     edges.push(format!("\"{BS}u{{d800}}\""));
     edges.push(format!("\"{BS}u{{}}\""));
+    edges.push(format!("\"{BS}u{{+41}}\""));
     edges
 }
 

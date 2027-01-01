@@ -1,0 +1,4 @@
+// `.` ends a number, `_` is one of its digits, and a leading 0 is one.
+fn main() { f(t.0.1, 1.max(2), 1_000, 1_, 007, 0x1_F, 1e-400)
+    for i in 1..5 { }
+    for i in 1..=5 { } }

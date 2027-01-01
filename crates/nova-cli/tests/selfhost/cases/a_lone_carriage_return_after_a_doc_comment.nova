@@ -1,0 +1,3 @@
+/// The doc comment ends at it./// So does this.fn main() {}
+/// And this.
+fn f() {}
