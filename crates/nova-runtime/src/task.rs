@@ -11,7 +11,7 @@
 //! construction rather than by convention: there is no API here for a task
 //! to migrate between threads. See ADR 0009.
 //!
-//! No wakers: a task that returns [`POLL_PENDING`](crate::task::POLL_PENDING)
+//! No wakers: a task that returns [`crate::task::POLL_PENDING`]
 //! is re-queued for another turn unless it staged a park (see `Wait`), in
 //! which case it waits in the park set instead until a deadline or another
 //! task's completion -- the executor's only two wake sources -- moves it
@@ -19,7 +19,7 @@
 //! arbitrary callback the awaited resource invokes, which is what "no
 //! wakers" still means once parking exists. That makes interleaving between
 //! ready tasks deterministic by construction, which is what lets
-//! [`nova_rt_task_block_on`](crate::task::nova_rt_task_block_on)'s
+//! [`crate::task::nova_rt_task_block_on`]'s
 //! round-robin order be pinned by a test rather than merely observed.
 
 use crate::gc;

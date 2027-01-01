@@ -8,7 +8,7 @@
 //!
 //! **Opt-in, and permanent once in.** Nothing is installed until the first
 //! call to
-//! [`nova_rt_shutdown_requested`](crate::signal::nova_rt_shutdown_requested),
+//! [`crate::signal::nova_rt_shutdown_requested`],
 //! which only `std/http`'s `Server` makes: the builtin `shutdown_requested`
 //! is `STD_ONLY`. A program that never calls it keeps every signal's
 //! default action. Once installed, the handler stays for the life of the
