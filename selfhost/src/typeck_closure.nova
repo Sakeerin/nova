@@ -139,6 +139,7 @@ impl Checker {
             ret_ty: ret_ty,
             // A lifted closure's body is never async.
             is_async: false,
+            is_component: false,
             body: body,
             span: FileSpan { file: self.cur_file, span: span },
         }
@@ -189,6 +190,7 @@ impl Checker {
             ret_ty: ret,
             // A forwarding call, never a `.await`.
             is_async: false,
+            is_component: false,
             body: body,
             span: FileSpan { file: self.cur_file, span: span },
         }

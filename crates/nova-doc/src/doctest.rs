@@ -271,7 +271,8 @@ fn module(import: Option<&str>, lines: Vec<RunLine>) -> (String, Vec<Origin>) {
     match main {
         Some(is_async) => {
             out.extend(rest.map(|l| (l.text, l.origin)));
-            // What `main` returns is dropped, as a program drops it.
+            // `main` returns nothing: the driver refuses one that returns
+            // a value, as it refuses the program (6.7c0 spec §3.3).
             let call = if is_async {
                 "let _ = block_on(main())"
             } else {
@@ -544,36 +545,38 @@ mod tests {
     }
 
     #[test]
-    fn a_main_that_returns_a_value_runs_as_a_program_would() {
-        // Spec §5.2: the test calls `main` and drops what it returns, so a
-        // `main` that returns a value checks, as it does in a program.
-        for (block, call) in [
-            ("fn main() -> Int { 1 }", "let _ = main()"),
-            ("async fn main() -> Int { 1 }", "let _ = block_on(main())"),
-            ("fn main() {}", "let _ = main()"),
+    fn a_main_is_called_and_may_return_nothing_alone() {
+        // Spec §5.2: the test calls `main` and drops what it returns; as in
+        // a program, that is nothing, or E0601 (6.7c0 spec §3.3).
+        for (block, call, errors) in [
+            ("fn main() -> Int { 1 }", "let _ = main()", &["E0601"][..]),
+            (
+                "async fn main() -> Int { 1 }",
+                "let _ = block_on(main())",
+                &["E0601"],
+            ),
+            ("fn main() {}", "let _ = main()", &[]),
+            ("async fn main() {}", "let _ = block_on(main())", &[]),
         ] {
             let (text, _) = module(None, lines(&[block]));
-            let program = nova_driver::Program::doc_tests(
-                None,
-                vec![PathBuf::from("<doc tests>").join("doc0.nova")],
-            );
-            let options = nova_driver::Options {
-                tests: true,
-                ..nova_driver::Options::default()
-            };
-            let a = nova_driver::analyze_program(program, &Memory(text.clone()), &options)
-                .expect("the module reads");
-            let errors: Vec<&str> = a
-                .diagnostics
-                .iter()
-                .filter(|d| d.severity == nova_diagnostics::Severity::Error)
-                .map(|d| d.message.as_str())
-                .collect();
-            assert_eq!(errors, Vec::<&str>::new(), "{block}");
             assert_eq!(
                 text,
                 format!("{block}\n@test fn nova_doctest() {{ {call} }}\n")
             );
+            // One path a block: the test binary's directory is named by it.
+            let path = PathBuf::from("<doc tests>")
+                .join(format!("main{}", block.len()))
+                .join("doc0.nova");
+            let program = nova_driver::Program::doc_tests(None, vec![path]);
+            let seen = std::cell::RefCell::new(Vec::new());
+            let map = |_: &mut FileDb, d: &mut nova_diagnostics::Diagnostic| {
+                seen.borrow_mut().push(d.code.clone());
+                true
+            };
+            let built =
+                nova_driver::build_test_program_with(program, &Memory(text.clone()), Some(&map));
+            assert_eq!(seen.into_inner(), errors, "{block}");
+            assert_eq!(built.is_ok(), errors.is_empty(), "{block}");
         }
     }
 

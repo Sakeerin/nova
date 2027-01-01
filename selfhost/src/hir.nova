@@ -644,6 +644,7 @@ pub record HirFunction {
     pub locals: Vec<Local>,
     pub ret_ty: Ty,
     pub is_async: Bool,
+    pub is_component: Bool,
     pub body: HirExpr,
     pub span: FileSpan,
 }

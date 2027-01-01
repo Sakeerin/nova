@@ -24,7 +24,7 @@ pub mod dump;
 mod lower;
 mod mono;
 
-pub use mono::{lower_module, lower_module_with, Options, RuntimeImpls};
+pub use mono::{lower_module, lower_module_with, main_returns_a_value, Options, RuntimeImpls};
 /// The operators of [`Stmt::Bin`], re-exported so a backend needs no
 /// dependency on `nova-hir` to name them.
 pub use nova_hir::{BinOp, ExternAbi};

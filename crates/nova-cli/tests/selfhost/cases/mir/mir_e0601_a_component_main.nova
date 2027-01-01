@@ -1,0 +1,8 @@
+import ui
+import ui::html::{div}
+
+component main() {
+    view {
+        div { text("a") }
+    }
+}

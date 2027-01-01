@@ -86,6 +86,35 @@ type JsRoot = (&'static str, DefId, String);
 /// roots, since only the shim calls them (spec 4.1 §6.3).
 const RT_EXPORTS: [(&str, &str); 1] = [("nova_alloc_leaf", "rt_alloc_leaf")];
 
+/// E0601 if `main` returns a value: what a program's `main` returned would
+/// be lost, a failure's `Err` with it (ADR 0073). What an `async fn main`
+/// returns is the type inside its `Future`. Public for the driver, which
+/// asks it of each documentation example's `main`.
+pub fn main_returns_a_value(main: &hir::Function) -> Option<Diagnostic> {
+    let (returned, note) = match &main.ret_ty {
+        ty if main.is_component => (ty, MAIN_MOUNTS),
+        Ty::Future(output) if main.is_async => (&**output, MAIN_FAILS),
+        Ty::Future(_) => (&main.ret_ty, MAIN_AWAITS),
+        ty => (ty, MAIN_FAILS),
+    };
+    (*returned != Ty::Unit).then(|| {
+        Diagnostic::error("E0601", "`main` cannot return a value")
+            .with_primary_label(main.span, "invalid `main` signature")
+            .with_note(note)
+    })
+}
+
+/// How a program reports a failure, which its `main` cannot return.
+const MAIN_FAILS: &str = "when `main` returns, the program has succeeded: to report a failure, \
+                          print it with `eprintln` and call `exit(1)`";
+
+/// How a program shows the component its `main` is.
+const MAIN_MOUNTS: &str = "a component is not a program: give it another name, and mount it \
+                           from `fn main()`";
+
+/// How a program runs the future its `main` returns.
+const MAIN_AWAITS: &str = "to run a future, write `async fn main()` and `.await` it there";
+
 /// Lower a typed HIR module to monomorphized MIR.
 ///
 /// Instances are discovered from `main` outward, so unreferenced functions
@@ -112,6 +141,10 @@ pub fn lower_module_with(
             Diagnostic::error("E0601", "`main` cannot be generic or take parameters")
                 .with_primary_label(main.span, "invalid `main` signature"),
         );
+        return Err(diagnostics);
+    }
+    if let Some(value) = main_returns_a_value(main) {
+        diagnostics.push(value);
         return Err(diagnostics);
     }
 
@@ -735,6 +768,7 @@ impl Specializer<'_> {
                 .collect(),
             ret_ty: self.ty(&func.ret_ty),
             is_async: func.is_async,
+            is_component: func.is_component,
             body: self.expr(&func.body),
             span: func.span,
         }
@@ -1002,6 +1036,7 @@ mod tests {
             }],
             ret_ty: Ty::Unit,
             is_async: false,
+            is_component: false,
             body,
             span: dummy_span(),
         };
@@ -1016,6 +1051,7 @@ mod tests {
             locals: Vec::new(),
             ret_ty: Ty::Unit,
             is_async: false,
+            is_component: false,
             body: expr(
                 K::Block {
                     stmts: vec![expr(

@@ -126,6 +126,34 @@ fn mir_runs_on_a_clean_program_unless_module_only() {
     assert!(a.diagnostics.is_empty(), "{:?}", codes(&a));
 }
 
+/// A constant named `main` is not the program (6.7c0 spec §3.3): not the
+/// entry's own, whatever its type, nor an imported module's.
+#[test]
+fn a_constant_named_main_is_not_the_program() {
+    for (entry, other) in [
+        ("const main: Int = 3\n", ""),
+        ("const main: () = ()\n", ""),
+        ("import other\n", "const main: Int = 3\n"),
+        ("import other\n", "pub const main: () = ()\n"),
+    ] {
+        let files = mem(&[("c/main.nova", entry), ("c/other.nova", other)]);
+        let a = analyze(Path::new("c/main.nova"), &files, &Options::default()).unwrap();
+        let errors: Vec<&str> = a.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(
+            errors,
+            ["no `main` function found; `nova run` needs a `fn main()` entry point"],
+            "{entry:?} {other:?}"
+        );
+    }
+    // The entry's `fn main` is found past another module's constant.
+    let files = mem(&[
+        ("c/main.nova", "import other\nfn main() {}\n"),
+        ("c/other.nova", "const main: Int = 3\n"),
+    ]);
+    let a = analyze(Path::new("c/main.nova"), &files, &Options::default()).unwrap();
+    assert!(a.diagnostics.is_empty(), "{:?}", codes(&a));
+}
+
 const DOM_MAIN: &str =
     "import dom\n\nfn main() {\n    body().append_child(create_element(\"p\"))\n}\n";
 

@@ -67,6 +67,13 @@ pub fn lower_module_with(
         )
         return Err(diagnostics)
     }
+    match main_returns_a_value(main) {
+        Some(value) => {
+            diagnostics.push(value)
+            return Err(diagnostics)
+        }
+        None => ()
+    }
     let entry = main.def_id
     let mut functions: Vec<MirFunction> = Vec::new()
     let mut externs: Vec<ExternDecl> = Vec::new()
@@ -437,6 +444,7 @@ impl Specializer {
             locals: locals,
             ret_ty: ret_ty,
             is_async: func.is_async,
+            is_component: func.is_component,
             body: body,
             span: func.span,
         }
@@ -562,13 +570,47 @@ impl Specializer {
     }
 }
 
+/// E0601 if `main` returns a value: what a program's `main` returned would
+/// be lost, a failure's `Err` with it (ADR 0073). What an `async fn main`
+/// returns is the type inside its `Future`.
+fn main_returns_a_value(main: HirFunction) -> Option<Diagnostic> {
+    let fails = "when `main` returns, the program has succeeded: to report a failure, print it with `eprintln` and call `exit(1)`"
+    let (returned, note) = match main.ret_ty {
+        ty if main.is_component => (
+            ty,
+            "a component is not a program: give it another name, and mount it from `fn main()`",
+        )
+        TyFuture(output) => if main.is_async {
+            (output, fails)
+        } else {
+            (main.ret_ty, "to run a future, write `async fn main()` and `.await` it there")
+        }
+        ty => (ty, fails)
+    }
+    match returned {
+        TyUnit => None
+        _ => {
+            let mut d = error_at(
+                "E0601",
+                "`main` cannot return a value",
+                main.span.file,
+                main.span.span,
+                "invalid `main` signature",
+            )
+            d.add_note(note)
+            Some(d)
+        }
+    }
+}
+
 /// The name a `main` declared outside the entry module takes
 /// (`NOT_THE_ENTRY_MAIN`).
 pub const NOT_THE_ENTRY_MAIN: String = "main.not_the_entry"
 
-/// Rename every `main` declared outside the entry module, module 0, so
-/// that `lower_module_with`'s search by name finds the entry's own `main`
-/// or reports E0601 (the driver's `keep_the_entry_main`). A call reaches
+/// Rename every `main` declared outside the entry module, module 0, and
+/// every constant named `main`, the entry's too, so that
+/// `lower_module_with`'s search by name finds the entry's own `fn main` or
+/// reports E0601 (the driver's `keep_the_entry_main`). A call reaches
 /// its function by id, so the rename breaks no call. The renamed function
 /// is a new record, in the old one's place.
 pub fn keep_the_entry_main(mut program: HirModule, definitions: Definitions) {
@@ -576,16 +618,14 @@ pub fn keep_the_entry_main(mut program: HirModule, definitions: Definitions) {
         let f = program.functions.at(i)
         if f.name != "main" { continue }
         if f.def_id < 0 || f.def_id >= definitions.defs.len() { continue }
-        let item = match definitions.defs.at(f.def_id).kind {
-            DefKindFn(item) => item
-            _ => continue
+        let the_entrys = match definitions.defs.at(f.def_id).kind {
+            DefKindFn(item) => item < 0
+                || item >= definitions.item_module.len()
+                || definitions.item_module.at(item) == 0
+            DefKindConst(_) => false
+            _ => true
         }
-        let m = if item >= 0 && item < definitions.item_module.len() {
-            definitions.item_module.at(item)
-        } else {
-            0
-        }
-        if m != 0 {
+        if !the_entrys {
             program.functions.set(
                 i,
                 HirFunction {
@@ -599,6 +639,7 @@ pub fn keep_the_entry_main(mut program: HirModule, definitions: Definitions) {
                     locals: f.locals,
                     ret_ty: f.ret_ty,
                     is_async: f.is_async,
+                    is_component: f.is_component,
                     body: f.body,
                     span: f.span,
                 },

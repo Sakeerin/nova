@@ -326,6 +326,7 @@ impl Shift {
             locals,
             ret_ty,
             is_async: f.is_async,
+            is_component: f.is_component,
             body,
             span: f.span,
         }

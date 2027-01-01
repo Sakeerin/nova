@@ -942,8 +942,8 @@ pub fn build_program_release(program: Program, output: &Path) -> Result<Outcome<
 /// source declares one, so it cannot be mistaken for the synthesized one.
 const SHADOWED_USER_MAIN_NAME: &str = "main.shadowed_by_nova_test";
 
-/// What every function called `main` outside the entry module is renamed
-/// to (spec
+/// What every function called `main` outside the entry module, and every
+/// constant named `main`, the entry's own too, is renamed to (spec
 /// `docs/superpowers/specs/2026-10-08-phase-3-3a-local-packages-design.md`
 /// §4.6): a name the lexer cannot produce, like
 /// [`SHADOWED_USER_MAIN_NAME`].
@@ -986,25 +986,50 @@ fn mir_options(runtime: Option<&nova_mir::RuntimeImpls>) -> nova_mir::Options<'_
 }
 
 /// Rename every `main` declared outside the entry module, `ModuleId(0)`,
-/// so that `nova_mir::lower_module`'s search by name finds the entry's own
-/// `main`, or reports E0601 (spec 3.3a §4.6). A call reaches its function
-/// by `DefId`, so the rename breaks no call.
+/// and every constant named `main`, the entry's too (6.7c0 spec §3.3), so
+/// that `nova_mir::lower_module`'s search by name finds the entry's own
+/// `fn main`, or reports E0601 (spec 3.3a §4.6). A call reaches its
+/// function by `DefId`, so the rename breaks no call.
 fn keep_the_entry_main(module: &mut hir::Module, definitions: &Definitions) {
     for function in &mut module.functions {
         if function.name != "main" {
             continue;
         }
         let def = definitions.defs().get(function.def_id.0 as usize);
-        if let Some(Def {
-            kind: DefKind::Fn { item_index },
-            ..
-        }) = def
-        {
-            if definitions.module_of(*item_index) != ModuleId(0) {
-                function.name = NOT_THE_ENTRY_MAIN.to_string();
-            }
+        let the_entrys = match def.map(|def| &def.kind) {
+            Some(DefKind::Fn { item_index }) => definitions.module_of(*item_index) == ModuleId(0),
+            Some(DefKind::Const { .. }) => false,
+            _ => true,
+        };
+        if !the_entrys {
+            function.name = NOT_THE_ENTRY_MAIN.to_string();
         }
     }
+}
+
+/// E0601 for each documentation example whose `main` returns a value: an
+/// example is a program (6.7c0 spec §3.3). Every example's `main`, so
+/// before [`keep_the_entry_main`] renames all but the first root's.
+fn doc_mains_that_return(
+    module: &hir::Module,
+    definitions: &Definitions,
+    modules: &[Loaded],
+) -> Vec<Diagnostic> {
+    let an_examples = |f: &hir::Function| match definitions.defs().get(f.def_id.0 as usize) {
+        Some(Def {
+            kind: DefKind::Fn { item_index },
+            ..
+        }) => modules
+            .get(definitions.module_of(*item_index).0 as usize)
+            .is_some_and(|m| m.doc),
+        _ => false,
+    };
+    module
+        .functions
+        .iter()
+        .filter(|f| f.name == "main" && an_examples(f))
+        .filter_map(nova_mir::main_returns_a_value)
+        .collect()
 }
 
 /// Name each test of a `tests/` file `<file stem>::<function>` (spec 3.3a
@@ -1312,6 +1337,7 @@ fn synthesize_test_main(main_id: DefId, tests: &[TestFn]) -> hir::Function {
         // dispatch code (a chain of `if sel == i { test_i() }`), never a
         // user-written `async fn` — so it is never async.
         is_async: false,
+        is_component: false,
         body: expr(
             hir::ExprKind::Block {
                 stmts,
@@ -1592,6 +1618,11 @@ impl<'a> FrontendContext<'a> {
             return Ok(None);
         }
         let mut module = checked.module;
+        let returning = doc_mains_that_return(&module, &resolved.definitions, &modules);
+        self.render(&returning);
+        if self.errors > 0 {
+            return Ok(None);
+        }
         keep_the_entry_main(&mut module, &resolved.definitions);
         if self.target == Target::Wasm {
             self.runtime = Some(runtime_impls(&module, &resolved.definitions));

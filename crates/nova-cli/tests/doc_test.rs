@@ -353,21 +353,35 @@ fn a_helper_that_asserts_breaks_neither_section() {
 }
 
 #[test]
-fn an_example_whose_main_returns_a_value_passes() {
-    // Spec §5.2: a block that declares `fn main` runs as a program would,
-    // whatever `main` returns.
+fn an_example_whose_main_returns_a_value_is_refused() {
+    // 6.7c0 spec §3.3: an example is a program, so its `main` returns
+    // nothing, and the error is at the example's own line. The second
+    // example, whose module is not the first root, is refused alike.
     let lib = "/// Twice `x`.\n///\n/// ```\n/// fn main() -> Int { 1 }\n/// ```\n\
-               pub fn twice(x: Int) -> Int { x * 2 }\n";
+               pub fn twice(x: Int) -> Int { x * 2 }\n\n\
+               /// Thrice `x`.\n///\n/// ```\n/// async fn main() -> Int { 1 }\n/// ```\n\
+               pub fn thrice(x: Int) -> Int { x * 3 }\n";
     let dir = package("main-value", &[("src/lib.nova", lib)]);
-    let a = nova_test(&dir, &["--doc"]).success();
+    let a = nova_test(&dir, &["--doc"]).failure();
+    assert_eq!(stdout(&a), "");
+    let err = stderr(&a);
     assert_eq!(
-        stdout(&a),
-        "running 1 doc test\n\
-         test calc::twice (src/lib.nova:3) ... ok\n\
-         \n\
-         test result: ok. 1 passed; 0 failed; 0 trapped; 1 total\n"
+        err.matches("error[E0601]: `main` cannot return a value")
+            .count(),
+        2,
+        "{err}"
     );
-    assert_eq!(stderr(&a), "");
+    for (place, line) in [
+        ("lib.nova:4:8", "4 │ /// fn main() -> Int { 1 }"),
+        ("lib.nova:11:14", "11 │ /// async fn main() -> Int { 1 }"),
+    ] {
+        assert!(err.contains(place), "{err}");
+        assert!(err.contains(line), "{err}");
+    }
+    assert!(
+        err.contains("could not compile due to 2 previous errors"),
+        "{err}"
+    );
 }
 
 #[test]

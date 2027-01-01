@@ -285,8 +285,9 @@ fn register_std(db: &mut FileDb) -> Vec<FileId> {
         .collect()
 }
 
-/// What every function called `main` outside the entry module is renamed
-/// to: a name the lexer cannot produce. Copied verbatim from `nova-driver`'s
+/// What every function called `main` outside the entry module, and every
+/// constant named `main`, the entry's own too, is renamed to: a name the
+/// lexer cannot produce. Copied verbatim from `nova-driver`'s
 /// `NOT_THE_ENTRY_MAIN`.
 const NOT_THE_ENTRY_MAIN: &str = "main.not_the_entry";
 
@@ -321,23 +322,23 @@ fn mir_options(runtime: Option<&nova_mir::RuntimeImpls>) -> nova_mir::Options<'_
 }
 
 /// Rename every `main` declared outside the entry module, `ModuleId(0)`,
-/// so that MIR's search by name finds the entry's own `main`, or reports
-/// E0601. A call reaches its function by `DefId`, so the rename breaks no
-/// call. Copied verbatim from `nova-driver`'s `keep_the_entry_main`.
+/// and every constant named `main`, so that MIR's search by name finds the
+/// entry's own `fn main`, or reports E0601. A call reaches its function by
+/// `DefId`, so the rename breaks no call. Copied verbatim from
+/// `nova-driver`'s `keep_the_entry_main`.
 fn keep_the_entry_main(module: &mut nova_hir::Module, definitions: &Definitions) {
     for function in &mut module.functions {
         if function.name != "main" {
             continue;
         }
         let def = definitions.defs().get(function.def_id.0 as usize);
-        if let Some(Def {
-            kind: DefKind::Fn { item_index },
-            ..
-        }) = def
-        {
-            if definitions.module_of(*item_index) != ModuleId(0) {
-                function.name = NOT_THE_ENTRY_MAIN.to_string();
-            }
+        let the_entrys = match def.map(|def| &def.kind) {
+            Some(DefKind::Fn { item_index }) => definitions.module_of(*item_index) == ModuleId(0),
+            Some(DefKind::Const { .. }) => false,
+            _ => true,
+        };
+        if !the_entrys {
+            function.name = NOT_THE_ENTRY_MAIN.to_string();
         }
     }
 }
@@ -417,5 +418,21 @@ mod tests {
         let (text, errors) = failed("");
         assert_eq!(errors, 1, "{text}");
         assert!(text.starts_with("error[E0601]: "), "{text}");
+    }
+
+    /// `main` returns nothing, and is not a constant (6.7c0 spec §3.3).
+    #[test]
+    fn a_main_that_is_a_constant_or_returns_a_value_fails() {
+        for (source, words) in [
+            ("const main: Int = 3\n", "no `main` function found"),
+            ("fn main() -> Int { 1 }\n", "`main` cannot return a value"),
+        ] {
+            let (text, errors) = failed(source);
+            assert_eq!(errors, 1, "{text}");
+            assert!(
+                text.starts_with(&format!("error[E0601]: {words}")),
+                "{text}"
+            );
+        }
     }
 }

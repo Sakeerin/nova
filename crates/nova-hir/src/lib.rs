@@ -1091,6 +1091,10 @@ pub struct Function {
     /// (`nova-mir/src/async_lower.rs`), not restated here, for the reason
     /// [`ExprKind::Await`]'s doc gives.
     pub is_async: bool,
+    /// Whether this function was declared with `component`, whose return
+    /// type, a view, is not written: a `main` that is one has words of its
+    /// own (E0601).
+    pub is_component: bool,
     /// The function's body.
     pub body: Expr,
     /// Where the function is in the source; a declared function's is its name's.
