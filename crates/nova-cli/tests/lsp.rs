@@ -73,6 +73,41 @@ fn a_planted_error_gets_its_diagnostic_with_an_exact_utf16_range() {
     assert_eq!(client.shutdown_and_exit().code(), Some(0));
 }
 
+/// The checker reads a file the parser refused: a method's second `self` is
+/// the parser's error alone, not a parameter's name used twice as well.
+#[test]
+fn a_second_self_is_one_error() {
+    let dir = fresh_dir("second-self");
+    let file = dir.join("main.nova");
+    let text = "record R { v: Int }\nimpl R { fn m(self, self, a: Int, a: Int) -> Int { a } }\n\
+                trait T { fn n(self, x: Int, self) -> Int { x } }\nfn main() {}\n";
+    std::fs::write(&file, text).unwrap();
+    let uri = file_uri(&file);
+    let mut client = Client::start(&dir, false);
+    open(&mut client, &uri, text);
+    let params = client.diagnostics(&uri, nonempty);
+    let mut got: Vec<(u64, u64, &str)> = params["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let at = &d["range"]["start"];
+            let place = (at["line"].as_u64(), at["character"].as_u64());
+            (
+                place.0.unwrap(),
+                place.1.unwrap(),
+                d["code"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [(1, 20, "P0001"), (1, 34, "E0403"), (2, 29, "P0001")],
+        "{params}"
+    );
+}
+
 #[test]
 fn a_crlf_document_gets_exact_ranges() {
     let dir = fresh_dir("crlf");

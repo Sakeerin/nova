@@ -1,0 +1,9 @@
+// A method has one `self`: an error at each later one.
+record P { v: Int }
+impl P {
+    fn a(self, self) -> Int { 1 }
+    fn b(self, x: Int, mut self, self) {}
+}
+trait A { fn c(self, self)
+    fn d(self, self) {} }
+fn main() {}

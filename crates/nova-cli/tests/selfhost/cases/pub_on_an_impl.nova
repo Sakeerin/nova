@@ -1,0 +1,8 @@
+// `pub` on an `impl`, at the top and in a block, with docs and an attribute.
+record R { a: Int }
+pub impl R { pub fn m(self) {} }
+/// Said.
+@a
+pub impl A for R {}
+fn main() { pub impl R { fn n(self) {} }
+    let x = 1 }

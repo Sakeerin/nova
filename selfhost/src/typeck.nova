@@ -633,10 +633,15 @@ impl Checker {
     }
 
     /// E0403 for each parameter whose name repeats in one list; `_` binds
-    /// nothing, so it may (`check_duplicate_params`).
+    /// nothing, so it may, and a method's second `self` is the parser's
+    /// error already (`check_duplicate_params`).
     pub fn check_duplicate_params(mut self, params: Vec<Param>, owner: String) {
         let mut names: Vec<Spanned<String>> = Vec::new()
-        for p in params.iter() { if p.name.value != "_" { names.push(p.name) } }
+        for p in params.iter() {
+            let name = p.name.value
+            let exempt = name == "_" || (owner == "method" && name == "self")
+            if !exempt { names.push(p.name) }
+        }
         self.check_duplicate_names(names, "a parameter of this ${owner}")
     }
 
