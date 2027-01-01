@@ -1,0 +1,34 @@
+// The methods of one `impl`, on the name alone: `fn a()` beside
+// `fn a(self)` would make `a` two things by how it is called.
+record R { v: Int }
+
+impl R {
+    fn a(self) -> Int { 1 }
+
+    fn a(self) -> Bool { true }
+
+    fn both() -> Int { 1 }
+
+    fn both(self) -> Int { 2 }
+
+    fn other(self) -> Int { self.a() }
+
+    fn other() -> Int { 3 }
+
+    fn a() {}
+}
+
+trait T {
+    fn m(self) -> Int
+}
+
+impl T for R {
+    fn m(self) -> Int { 1 }
+
+    fn m(self) -> Int { 2 }
+}
+
+fn main() {
+    let r = R { v: 1 }
+    println("${r.a()}${r.both()}${R::both()}${r.m()}${r.v}")
+}

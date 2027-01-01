@@ -74,7 +74,7 @@ how codes may change between releases.
 | [E0105](E0105.md) | A trait method hidden by one of std's inherent methods |
 | [E0106](E0106.md) | Use of a deprecated item |
 | [E0107](E0107.md) | A misplaced or malformed `@deprecated` |
-| [E0403](E0403.md) | A name declared twice among generic parameters or trait members |
+| [E0403](E0403.md) | A name declared twice in one list |
 | [E0601](E0601.md) | A missing or invalid `main` function |
 | [E0900](E0900.md) | A feature not supported yet |
 | [E0902](E0902.md) | An external symbol that cannot be found at run time |

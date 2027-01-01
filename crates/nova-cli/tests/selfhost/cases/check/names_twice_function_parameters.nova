@@ -1,0 +1,26 @@
+// A parameter's name twice in one list is E0403 at each later one, in a
+// function, a component and an `extern` function; `_` binds nothing.
+import ui
+import ui::html::{div}
+
+fn f(a: Int, a: Int, b: Int, a: Bool, b: Int) -> Int { b }
+
+fn g(_: Int, _: Int, _c: Int, _c: Int) -> Int { _c }
+
+fn not_a_method(self: Int, self: Int) -> Int { self }
+
+component Card(title: String, title: String) {
+    view {
+        div {
+            text(title)
+        }
+    }
+}
+
+extern "C" {
+    fn labs(n: Int, n: Int) -> Int
+}
+
+fn main() {
+    println("${f(1, 2, 3, true, 5)}${g(1, 2, 3, 4)}${not_a_method(1, 2)}")
+}

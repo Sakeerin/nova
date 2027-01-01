@@ -1,0 +1,14 @@
+// A record's fields: each later one is E0403. `_` is a field's name like
+// any other.
+record R { a: Int, b: Int, a: Bool, a: Int, b: Int }
+
+record U { _: Int, _: Int }
+
+record Pair<T> { left: T, right: T }
+
+fn main() {
+    let r = R { a: 1, b: 2 }
+    let u = U { _: 1 }
+    let p = Pair { left: r.a, right: r.b }
+    println("${p.left}${p.right}${u._}")
+}

@@ -1,0 +1,50 @@
+// What may be written twice: `_`, a name in each alternative, in two
+// patterns, in two lists, a pattern that shadows, a field and a method of
+// one name, and variants, which bind nothing.
+record R { a: Int }
+
+impl R {
+    fn a(self, b: Int) -> Int { self.a + b }
+
+    fn new(a: Int) -> R { R { a: a } }
+}
+
+record S { a: Int }
+
+impl S {
+    fn a(self, b: Int) -> Int { self.a + b }
+}
+
+trait T {
+    fn m(self, _: Int, _: Int) -> Int { 1 }
+}
+
+impl T for R {}
+
+fn f(_: Int, _: Int, _: Int) -> Int { 1 }
+
+fn shadow(a: Int) -> Int {
+    let g = |a: Int| a
+    let (a, b) = (g(a), a)
+    let (b, a) = (a, b)
+    a + b
+}
+
+fn main() {
+    let (_, _) = (1, 2)
+    match (1, 2) {
+        (a, 1) | (1, a) => println("${a}")
+        (a, _) => println("${a}")
+    }
+    match ((1, 2), 3) {
+        ((a, 1) | (1, a), b) => println("${a}${b}")
+        ((_, _), a) => println("${a}")
+    }
+    let p: (Option<Int>, Option<Int>) = (None, None)
+    match p {
+        (None, None) => println("none")
+        (Some(a), None) | (None, Some(a)) => println("${a}")
+        (Some(a), Some(b)) => println("${a}${b}")
+    }
+    println("${R::new(1).a(2)}${S { a: 1 }.a(2)}${R::new(1).m(1, 2)}${f(1, 2, 3)}${shadow(4)}")
+}

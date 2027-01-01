@@ -191,6 +191,37 @@ fn generic_parameters_named_self_or_twice_are_reported_by_pass() {
 }
 
 @test
+fn a_name_twice_in_one_declaration_is_e0403_at_each_later_one() {
+    // Every list's own words, each error before its declaration's types
+    // are read; `_` binds nothing, so parameters may repeat it.
+    let c = check_sources(
+        [
+            (
+                "main",
+                "record R { a: Int, a: Nope }\nimpl R {\n    fn m(self, x: Int, x: Int) {}\n    fn m() {}\n}\ntrait T { fn n(self, y: Int, y: Int) }\nfn f(z: Nope, z: Int, z: Int, _: Int, _: Int) {}\nextern \"C\" { fn labs(n: Int, n: Int) -> Int }\nfn main() {}\n",
+            ),
+        ],
+    )
+    assert_eq(
+        messages(c),
+        lines(
+            [
+                "E0403 the name `a` is already used for a field of this record",
+                "E0001 cannot find type `Nope`",
+                "E0403 the name `y` is already used for a parameter of this method",
+                "E0403 the name `x` is already used for a parameter of this method",
+                "E0403 the name `m` is already used for a method of this impl",
+                "E0403 the name `z` is already used for a parameter of this function",
+                "E0403 the name `z` is already used for a parameter of this function",
+                "E0001 cannot find type `Nope`",
+                "E0403 the name `n` is already used for a parameter of this function",
+            ],
+        ),
+    )
+    assert_eq(c.diagnostics.at(0).labels.at(0).span.start, 19)
+}
+
+@test
 fn a_types_arguments_are_counted() {
     let c = check_sources(
         [

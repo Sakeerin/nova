@@ -1,0 +1,34 @@
+// Names are read before types: E0403 comes after the generic parameters'
+// and before the E0001 of the same declaration.
+record R<T, T> { a: Nope, a: Int, b: Gone }
+
+record S {}
+
+impl S {
+    fn m(self) {}
+
+    fn m<U, U>(self, a: Nope, a: U) -> Gone {}
+}
+
+trait T {
+    fn n<U, U>(self, a: Nope, a: U) -> Gone
+
+    async fn w(self, a: Nope, a: Int)
+}
+
+fn f<T, T>(a: Nope, a: T) -> Gone {}
+
+extern "C" {
+    fn labs(n: Nope, n: String) -> Int
+    fn nova_x(n: Int, n: Int)
+    fn generic<T>(n: Int, n: Int)
+}
+
+fn main() {
+    let g = |a: Nope, a: Gone| 1
+    let (x, x) = (1, 2, 3)
+    match (1, true) {
+        (y, 1) | (y, y) => println("${y}")
+        (Nome, Nome) => ()
+    }
+}

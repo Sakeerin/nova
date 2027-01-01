@@ -1058,7 +1058,7 @@ const TYPE_REPLACEMENTS: [&str; 10] = [
 /// Items [`type_mutate`] appends, `{n}` replaced by a number of the
 /// input's own so that no name repeats, each aimed at an item code: the
 /// code it gives, then the text; `{chain}` is [`binding_chain`]'s.
-pub const TYPE_ITEMS: [(&str, &str); 24] = [
+pub const TYPE_ITEMS: [(&str, &str); 26] = [
     ("E0001", "fn fz_missing{n}(x: FzNowhere{n}) {}"),
     ("E0001", "impl FzNoTrait{n} for Int {}"),
     ("E0001", "fn fz_bound{n}<T: FzNoBound{n}>(x: T) {}"),
@@ -1076,6 +1076,8 @@ pub const TYPE_ITEMS: [(&str, &str); 24] = [
     ("E0077", "trait FzCyc{n} {\n    type A\n    type B\n}\nrecord FzY{n} {}\nimpl FzCyc{n} for FzY{n} {\n    type A = Self::B\n    type B = Self::A\n}"),
     ("E0078", "{chain}"),
     ("E0403", "record FzDup{n}<T, T> { t: T }"),
+    ("E0403", "record FzField{n} { a: Int, a: Bool }"),
+    ("E0403", "fn fz_param{n}(a: Int, a: Bool) {}"),
     ("E0403", "trait FzBind{n} {\n    type Item\n}\nimpl FzBind{n} for Bool {\n    type Item = Int\n    type Item = Int\n}"),
     ("E0105", "trait FzLast{n} {\n    fn last(self) -> Int\n}\nimpl<T> FzLast{n} for Vec<T> {\n    fn last(self) -> Int { 0 }\n}"),
     ("E0010", "impl (Int, Bool) {}"),
