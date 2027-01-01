@@ -1,0 +1,11 @@
+// A range pattern with one end: P0001 at the token found there. The number alone
+// is then the pattern, and what follows reads as before.
+fn f(x: Int) -> Int {
+    match x {
+        1.. => 1
+        2..= => 2
+        3.. | 5 => 3
+        6.. if true => 4
+        _ => 5
+    }
+}

@@ -1,0 +1,8 @@
+// The second `>` of a `>>` that closes one list and no other, at each place a
+// type stands, in a method that is read twice, and in the brackets of another
+// kind. The list after it is closed by its own `>`.
+fn f(x: Vec<Int>>, y: Vec<Int>, z: Vec<Vec<Int>>) -> Option<Int>> { let a: Vec<Int>> = b }
+trait A { fn m(self, x: Vec<Int>>) {}
+    fn n(self, x: Vec<Int>) {} }
+fn g(x: Vec<(Vec<Int>>, Int)>, y: Vec<fn(Vec<Int>>) -> Int>, z: Vec<[Vec<Int>>]>) {}
+fn main() {}

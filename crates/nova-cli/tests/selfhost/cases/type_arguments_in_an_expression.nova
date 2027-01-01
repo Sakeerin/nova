@@ -1,0 +1,3 @@
+// Type arguments are not written in an expression: the name after the `::` is
+// missing, and what follows reads as comparisons, as before.
+fn main() { let v = Vec::<Int>::new() }

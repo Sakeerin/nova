@@ -1,0 +1,12 @@
+// `as` is not supported yet (E0900), which is all there is to say of a
+// comparison with a shift after it.
+
+fn f(a: Bool, b: Int) {}
+
+fn main() {
+    let x = 1
+    let b = 2
+    let c = 8
+    let y = x as Int < b >> 1
+    f(x as Int < b, c >> 1)
+}

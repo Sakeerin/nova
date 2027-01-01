@@ -73,6 +73,19 @@ struct Parser<'a> {
     /// into one token, so closing an inner list splits it: one `>` closes the
     /// inner list now, the remainder is recorded here for the enclosing list.
     pending_gt: usize,
+    /// How many lists of type arguments are open around the cursor, back to
+    /// the innermost bracket of another kind: a `>>` closes two of them.
+    open_args: usize,
+    /// The type after an expression's `as` is being read, where a `<` may be
+    /// a comparison: a `>>` that would close one list and no other is then a
+    /// shift.
+    in_cast: bool,
+    /// The token at which [`Parser::expected_once`], or
+    /// [`Parser::half_open_range`] at a `-`, gave its error.
+    told: Option<usize>,
+    /// An `impl` was read to its end and left out of the tree, so there is
+    /// nothing to skip after it. The loop that reads the items takes it.
+    left_out: bool,
     /// The names of top-level items that failed to parse after their names
     /// were read: `fn f(x: Int {` drops `f` (spec
     /// `docs/superpowers/specs/2026-10-08-phase-3-2-lsp-core-design.md`
@@ -115,6 +128,10 @@ impl<'a> Parser<'a> {
             no_struct_literal: false,
             stmt_ctx: false,
             pending_gt: 0,
+            open_args: 0,
+            in_cast: false,
+            told: None,
+            left_out: false,
             dropped: Vec::new(),
             splits: Vec::new(),
             halt: None,
@@ -372,14 +389,34 @@ impl<'a> Parser<'a> {
         if std::mem::discriminant(self.peek()) == std::mem::discriminant(tok) {
             Some(self.advance())
         } else {
-            let span = self.peek_span();
-            self.errors.push(ParseError::Expected {
-                expected: format!("{} (in {})", tok.description(), ctx),
-                found: self.peek().description().to_owned(),
-                span,
-            });
+            self.expected(&format!("{} (in {})", tok.description(), ctx));
             None
         }
+    }
+
+    /// "expected `what`, found …" at the token at the cursor, unless an error
+    /// there has said so ([`Parser::expected_once`]).
+    fn expected(&mut self, what: &str) {
+        if self.told == Some(self.pos) {
+            return;
+        }
+        self.errors.push(ParseError::Expected {
+            expected: what.to_owned(),
+            found: self.peek().description().to_owned(),
+            span: self.peek_span(),
+        });
+    }
+
+    /// [`Parser::expected`] for text that the parser then reads on from as
+    /// if `what` were there: the one error of that kind at this token,
+    /// before or after (6.7c0 spec §3.7). `fn f<T: A<Int>>(x: T)` lacks a
+    /// `>` before its second `<`, and is not told that it lacks a `(` too.
+    fn expected_once(&mut self, what: &str) {
+        let here = self.peek_span();
+        if self.errors.last().map(ParseError::span) != Some(here) {
+            self.expected(what);
+        }
+        self.told = Some(self.pos);
     }
 
     fn is_at_end(&self) -> bool {
@@ -607,6 +644,7 @@ impl<'a> Parser<'a> {
             let start = self.pos;
             match self.try_parse_item() {
                 Some(item) => items.push(item),
+                None if std::mem::take(&mut self.left_out) => {}
                 None => {
                     self.note_dropped_item(start);
                     // Progress, guaranteed here rather than assumed from the
@@ -790,11 +828,7 @@ impl<'a> Parser<'a> {
                 AttrArgParse::Arg(AttrArg::Str(Spanned::new(text, start.merge(end))))
             }
             _ => {
-                self.errors.push(ParseError::Expected {
-                    expected: "identifier or string (in attribute arguments)".into(),
-                    found: self.peek().description().to_owned(),
-                    span: start,
-                });
+                self.expected("identifier or string (in attribute arguments)");
                 AttrArgParse::Missing
             }
         }
@@ -875,18 +909,14 @@ impl<'a> Parser<'a> {
                 Item::Function(func)
             }
             _ => {
-                let span = self.peek_span();
                 if let Some(first) = docs.first() {
                     // Docs with no item after them (spec §4).
                     self.misplaced_doc(first.span);
                     return None;
                 }
-                self.errors.push(ParseError::Expected {
-                    expected: "item (fn, record, type, trait, impl, const, import, module, extern)"
-                        .into(),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(
+                    "item (fn, record, type, trait, impl, const, import, module, extern)",
+                );
                 return None;
             }
         };
@@ -1044,7 +1074,8 @@ impl<'a> Parser<'a> {
         }
         self.advance(); // <
         let mut params = Vec::new();
-        while !self.check(&Token::Gt) && !self.is_at_end() {
+        // `<>` holds no name, which is an error; `<T,>` is right.
+        while params.is_empty() || (!self.check(&Token::Gt) && !self.is_at_end()) {
             let name = match self.parse_ident("type parameter") {
                 Some(n) => n,
                 None => break,
@@ -1058,22 +1089,28 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.eat(&Token::Gt);
+        if self.eat(&Token::Gt).is_none() {
+            self.expected_once("`>` (in type parameters)");
+        }
         params
     }
 
+    /// The traits after a `:`, one or more, with a `+` between them.
     fn parse_trait_bounds(&mut self) -> Vec<Spanned<Path>> {
         let mut bounds = Vec::new();
+        let mut after = "`:`";
         loop {
             let span = self.peek_span();
-            if let Some(path) = self.try_parse_path() {
+            if let Some(path) = self.try_parse_path(false) {
                 bounds.push(Spanned::new(path, span));
             } else {
+                self.expected_once(&format!("a trait (after {after})"));
                 break;
             }
             if self.eat(&Token::Plus).is_none() {
                 break;
             }
+            after = "`+`";
         }
         bounds
     }
@@ -1192,7 +1229,9 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    self.eat(&Token::RParen);
+                    if self.eat(&Token::RParen).is_none() {
+                        self.expected_once("`)` (in variant fields)");
+                    }
                 }
                 variants.push(Variant {
                     docs,
@@ -1271,6 +1310,7 @@ impl<'a> Parser<'a> {
                     // Roll back and parse as full function.
                     self.pos = saved_pos;
                     self.errors.truncate(saved_errors_len);
+                    self.told = None;
                     let func_vis = Visibility::Private;
                     if let Some(mut func) = self.parse_function(func_vis) {
                         func.docs = docs;
@@ -1309,12 +1349,37 @@ impl<'a> Parser<'a> {
         // We need lookahead to distinguish. Try to parse a type; if followed
         // by `for`, treat it as the trait path.
         let first_ty = self.parse_type("impl target")?;
+        let mut named = true;
         let (trait_, ty) = if self.eat(&Token::For).is_some() {
             let for_ty = self.parse_type("impl target type")?;
             // Convert first_ty (Type) to a path for the trait
-            let trait_path = type_to_path(&first_ty)?;
             let trait_span = first_ty.span;
-            (Some(Spanned::new(trait_path, trait_span)), for_ty)
+            match first_ty.value {
+                Type::Path { path, args } => {
+                    if !args.is_empty() {
+                        let message = format!(
+                            "a trait takes no type arguments: write `impl {} for {}`",
+                            path_text(&path),
+                            type_text(&for_ty.value),
+                        );
+                        self.errors.push(ParseError::Custom {
+                            message,
+                            span: trait_span,
+                        });
+                    }
+                    (Some(Spanned::new(path, trait_span)), for_ty)
+                }
+                _ => {
+                    // The body is read all the same, for its own errors, and
+                    // the `impl` is then left out of the tree.
+                    self.errors.push(ParseError::Custom {
+                        message: "expected a trait's name before `for`".into(),
+                        span: trait_span,
+                    });
+                    named = false;
+                    (None, for_ty)
+                }
+            }
         } else {
             (None, first_ty)
         };
@@ -1342,12 +1407,7 @@ impl<'a> Parser<'a> {
                     // Attributes with no member after them: the error the
                     // fallthrough arm below gives, without consuming the
                     // `}` that closes the impl.
-                    let span = self.peek_span();
-                    self.errors.push(ParseError::Expected {
-                        expected: "fn or const inside impl".into(),
-                        found: self.peek().description().to_owned(),
-                        span,
-                    });
+                    self.expected("fn or const inside impl");
                 }
                 continue;
             }
@@ -1409,12 +1469,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 _ => {
-                    let span = self.peek_span();
-                    self.errors.push(ParseError::Expected {
-                        expected: "fn or const inside impl".into(),
-                        found: self.peek().description().to_owned(),
-                        span,
-                    });
+                    self.expected("fn or const inside impl");
                     // Consume the offending token before syncing. This is the
                     // arm's half of the loop invariant above, and it is not
                     // optional: `sync_to_item_boundary` breaks at any of ten
@@ -1433,6 +1488,10 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(&Token::RBrace, "impl block")?;
+        if !named {
+            self.left_out = true;
+            return None;
+        }
         Some(ImplBlock {
             docs: Vec::new(),
             attrs: Vec::new(),
@@ -1465,7 +1524,7 @@ impl<'a> Parser<'a> {
 
     fn parse_import(&mut self) -> Option<Import> {
         let start = self.peek_span();
-        let path = self.parse_path("import path")?;
+        let path = self.parse_path("import path", true)?;
         let path_span = start.merge(
             self.tokens
                 .get(self.pos.saturating_sub(1))
@@ -1503,7 +1562,7 @@ impl<'a> Parser<'a> {
 
     fn parse_module(&mut self) -> Option<Module> {
         let start = self.peek_span();
-        let path = self.parse_path("module path")?;
+        let path = self.parse_path("module path", false)?;
         let span = start.merge(
             self.tokens
                 .get(self.pos.saturating_sub(1))
@@ -1589,7 +1648,8 @@ impl<'a> Parser<'a> {
     fn parse_optional_chain(&mut self, start: Span, ctx: &str) -> Option<Spanned<Type>> {
         let mut ty = self.parse_type_atom(ctx)?;
         let mut first = true;
-        while self.eat(&Token::Question).is_some() {
+        // After a split `>>`, the `?` is of the list its other `>` closes.
+        while self.pending_gt == 0 && self.eat(&Token::Question).is_some() {
             if !first && !self.deeper() {
                 return None;
             }
@@ -1602,6 +1662,15 @@ impl<'a> Parser<'a> {
             ty = Spanned::new(Type::Optional(Box::new(ty)), start.merge(end));
         }
         Some(ty)
+    }
+
+    /// `parse_type` between brackets that are not `<` and `>`, where no list
+    /// of type arguments around them can close.
+    fn parse_type_in_brackets(&mut self, ctx: &str) -> Option<Spanned<Type>> {
+        let open_args = std::mem::take(&mut self.open_args);
+        let ty = self.parse_type(ctx);
+        self.open_args = open_args;
+        ty
     }
 
     fn parse_type_atom(&mut self, ctx: &str) -> Option<Spanned<Type>> {
@@ -1635,7 +1704,7 @@ impl<'a> Parser<'a> {
             }
             Token::LBracket => {
                 self.advance();
-                let inner = self.parse_type(ctx)?;
+                let inner = self.parse_type_in_brackets(ctx)?;
                 self.expect(&Token::RBracket, "array type")?;
                 let end = self
                     .tokens
@@ -1655,7 +1724,7 @@ impl<'a> Parser<'a> {
                         .unwrap_or(start);
                     return Some(Spanned::new(Type::Tuple(vec![]), start.merge(end)));
                 }
-                let first = self.parse_type(ctx)?;
+                let first = self.parse_type_in_brackets(ctx)?;
                 if self.eat(&Token::RParen).is_some() {
                     // Single-element paren — not a tuple, just the type
                     let end = self
@@ -1668,7 +1737,7 @@ impl<'a> Parser<'a> {
                 // Tuple
                 let mut elems = vec![first];
                 while self.eat(&Token::Comma).is_some() && !self.check(&Token::RParen) {
-                    if let Some(t) = self.parse_type(ctx) {
+                    if let Some(t) = self.parse_type_in_brackets(ctx) {
                         elems.push(t);
                     }
                 }
@@ -1685,7 +1754,7 @@ impl<'a> Parser<'a> {
                 self.expect(&Token::LParen, "fn type params")?;
                 let mut params = Vec::new();
                 while !self.check(&Token::RParen) && !self.is_at_end() {
-                    if let Some(t) = self.parse_type(ctx) {
+                    if let Some(t) = self.parse_type_in_brackets(ctx) {
                         params.push(t);
                     }
                     if self.eat(&Token::Comma).is_none() {
@@ -1709,7 +1778,7 @@ impl<'a> Parser<'a> {
                 ))
             }
             Token::Ident(_) | Token::SelfUpper => {
-                let path = self.parse_path(ctx)?;
+                let path = self.parse_path(ctx, false)?;
                 // Generic args `<T, U>`
                 let args = self.parse_generic_args_opt(ctx);
                 let end = self
@@ -1720,12 +1789,7 @@ impl<'a> Parser<'a> {
                 Some(Spanned::new(Type::Path { path, args }, start.merge(end)))
             }
             _ => {
-                let span = self.peek_span();
-                self.errors.push(ParseError::Expected {
-                    expected: format!("type (in {})", ctx),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(&format!("type (in {})", ctx));
                 None
             }
         }
@@ -1739,7 +1803,8 @@ impl<'a> Parser<'a> {
 
     /// Consume one closing `>`. A glued `>>` token yields one `>` now and
     /// records the other in `pending_gt` for the enclosing list, so
-    /// `Option<Option<Int>>` closes correctly. Returns false if not at a `>`.
+    /// `Option<Option<Int>>` closes correctly; with no enclosing list open,
+    /// the other is an error. Returns false if not at a `>` that closes one.
     fn eat_generic_close(&mut self) -> bool {
         if self.pending_gt > 0 {
             self.pending_gt -= 1;
@@ -1750,9 +1815,18 @@ impl<'a> Parser<'a> {
                 self.advance();
                 true
             }
+            // After an expression's `as`, a shift, and the `<` a comparison.
+            Token::GtGt if self.in_cast && self.open_args == 1 => false,
             Token::GtGt => {
-                self.advance();
-                self.pending_gt += 1;
+                let span = self.advance().span;
+                if self.open_args > 1 {
+                    self.pending_gt += 1;
+                } else {
+                    self.errors.push(ParseError::Custom {
+                        message: "this `>` closes no list of type arguments".into(),
+                        span: Span::new(span.start + 1, span.end, span.file),
+                    });
+                }
                 true
             }
             _ => false,
@@ -1769,6 +1843,7 @@ impl<'a> Parser<'a> {
     fn roll_back(&mut self, pos: usize, pending_gt: usize, too_deep: Option<(usize, Span)>) {
         if let (None, Some((errors, span))) = (too_deep, self.too_deep) {
             self.errors.truncate(errors);
+            self.told = None;
             self.rolled_back = Some((errors, span, self.pos));
         }
         self.pos = pos;
@@ -1780,6 +1855,15 @@ impl<'a> Parser<'a> {
         if !self.check(&Token::Lt) {
             return Vec::new();
         }
+        self.open_args += 1;
+        let args = self.parse_generic_args(ctx);
+        self.open_args -= 1;
+        args
+    }
+
+    /// The type arguments from the `<` at the cursor; none, with the cursor
+    /// still there, if they do not parse as such.
+    fn parse_generic_args(&mut self, ctx: &str) -> Vec<Spanned<Type>> {
         // Peek ahead: if next after `<` looks like a type, treat as generic args.
         // Otherwise this `<` might be a comparison operator.
         let saved = self.pos;
@@ -1787,6 +1871,9 @@ impl<'a> Parser<'a> {
         let saved_deep = self.too_deep;
         self.advance(); // consume `<`
         let mut args = Vec::new();
+        if self.at_generic_close() {
+            self.expected_once("a type (in type arguments)");
+        }
         while !self.at_generic_close() && !self.is_at_end() {
             if let Some(t) = self.parse_type(ctx) {
                 args.push(t);
@@ -1864,7 +1951,7 @@ impl<'a> Parser<'a> {
                         stmts.push(stmt);
                     }
                 }
-            } else {
+            } else if !std::mem::take(&mut self.left_out) {
                 self.sync_to_stmt_boundary();
             }
         }
@@ -2281,7 +2368,10 @@ impl<'a> Parser<'a> {
                 if !self.deeper() {
                     return None;
                 }
-                let ty = self.parse_type_here(ctx)?;
+                self.in_cast = true;
+                let ty = self.parse_type_here(ctx);
+                self.in_cast = false;
+                let ty = ty?;
                 let span = start.merge(ty.span);
                 expr = Spanned::new(
                     Expr::Cast {
@@ -2483,11 +2573,7 @@ impl<'a> Parser<'a> {
                         // editor can complete after the `.` (spec
                         // docs/superpowers/specs/2026-10-08-phase-3-2-lsp-core-design.md
                         // §3.4). The error is the one `parse_ident` reports.
-                        self.errors.push(ParseError::Expected {
-                            expected: "identifier (in field access)".to_owned(),
-                            found: self.peek().description().to_owned(),
-                            span: self.peek_span(),
-                        });
+                        self.expected("identifier (in field access)");
                         let dot_end = self.tokens[self.pos - 1].span.end;
                         let gap = Span::new(dot_end, dot_end, self.file);
                         expr = Spanned::new(
@@ -2657,7 +2743,7 @@ impl<'a> Parser<'a> {
 
             // Path or record literal
             Token::Ident(_) | Token::SelfLower | Token::SelfUpper => {
-                let path = self.parse_path(ctx)?;
+                let path = self.parse_path(ctx, false)?;
                 let path_end = self
                     .tokens
                     .get(self.pos.saturating_sub(1))
@@ -2674,12 +2760,7 @@ impl<'a> Parser<'a> {
             }
 
             _ => {
-                let span = self.peek_span();
-                self.errors.push(ParseError::Expected {
-                    expected: format!("expression (in {})", ctx),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(&format!("expression (in {})", ctx));
                 None
             }
         }
@@ -3211,6 +3292,29 @@ impl<'a> Parser<'a> {
         Some(pat)
     }
 
+    /// P0001 at the token where a range pattern's upper end should be; its
+    /// lower end alone is then the pattern, so what follows reads as before.
+    /// A `-` there is no end that is missing, but one no pattern can have:
+    /// it has an error of its own, the one error at the `-`. Without one,
+    /// `let 1..-1 = n` was `let 1` and `-1 = n`, and `nova fmt` wrote that.
+    fn half_open_range(&mut self) {
+        let negative = self.check(&Token::Minus);
+        let message = if negative {
+            "a pattern has no negative numbers: use a guard, such as \
+             `n if n >= -5 && n <= -1`"
+        } else {
+            "a range pattern needs a number or a character at both ends: write \
+             `1..=9`, or `n if n >= 1` for no upper end"
+        };
+        self.errors.push(ParseError::Custom {
+            message: message.into(),
+            span: self.peek_span(),
+        });
+        if negative {
+            self.told = Some(self.pos);
+        }
+    }
+
     fn parse_pattern_atom(&mut self, ctx: &str) -> Option<Spanned<Pattern>> {
         let start = self.peek_span();
         match self.peek().clone() {
@@ -3222,7 +3326,6 @@ impl<'a> Parser<'a> {
                 self.advance();
                 // Range pattern?
                 if self.eat(&Token::DotDot).is_some() {
-                    let inclusive = self.eat(&Token::Eq).is_some();
                     let hi_start = self.peek_span();
                     if let Token::Int(hi) = self.peek().clone() {
                         self.advance();
@@ -3235,11 +3338,12 @@ impl<'a> Parser<'a> {
                             Pattern::Range {
                                 lo: Box::new(Spanned::new(Pattern::Lit(Literal::Int(n)), start)),
                                 hi: Box::new(Spanned::new(Pattern::Lit(Literal::Int(hi)), end)),
-                                inclusive,
+                                inclusive: false,
                             },
                             start.merge(end),
                         ));
                     }
+                    self.half_open_range();
                 } else if self.eat(&Token::DotDotEq).is_some() {
                     let hi_start = self.peek_span();
                     if let Token::Int(hi) = self.peek().clone() {
@@ -3258,6 +3362,7 @@ impl<'a> Parser<'a> {
                             start.merge(end),
                         ));
                     }
+                    self.half_open_range();
                 }
                 Some(Spanned::new(Pattern::Lit(Literal::Int(n)), start))
             }
@@ -3286,6 +3391,7 @@ impl<'a> Parser<'a> {
                             start.merge(end),
                         ));
                     }
+                    self.half_open_range();
                 }
                 Some(Spanned::new(Pattern::Lit(Literal::Char(c)), start))
             }
@@ -3506,12 +3612,7 @@ impl<'a> Parser<'a> {
                 ))
             }
             _ => {
-                let span = self.peek_span();
-                self.errors.push(ParseError::Expected {
-                    expected: format!("pattern (in {})", ctx),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(&format!("pattern (in {})", ctx));
                 None
             }
         }
@@ -3540,17 +3641,15 @@ impl<'a> Parser<'a> {
                 Some(Spanned::new("Self".into(), span))
             }
             _ => {
-                self.errors.push(ParseError::Expected {
-                    expected: format!("identifier (in {})", ctx),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(&format!("identifier (in {})", ctx));
                 None
             }
         }
     }
 
-    fn try_parse_path(&mut self) -> Option<Path> {
+    /// A path, if a name is at the cursor. `import` says that it is an
+    /// import's, where a `{` after a `::` begins the list of names.
+    fn try_parse_path(&mut self, import: bool) -> Option<Path> {
         let span = self.peek_span();
         let first = match self.peek().clone() {
             Token::Ident(s) => {
@@ -3577,22 +3676,21 @@ impl<'a> Parser<'a> {
                     self.advance();
                     path.segments.push(Spanned::new(s, seg_span));
                 }
-                _ => break,
+                Token::LBrace if import => break,
+                _ => {
+                    self.expected_once("a name (after `::`)");
+                    break;
+                }
             }
         }
         Some(path)
     }
 
-    fn parse_path(&mut self, ctx: &str) -> Option<Path> {
-        match self.try_parse_path() {
+    fn parse_path(&mut self, ctx: &str, import: bool) -> Option<Path> {
+        match self.try_parse_path(import) {
             Some(p) => Some(p),
             None => {
-                let span = self.peek_span();
-                self.errors.push(ParseError::Expected {
-                    expected: format!("path (in {})", ctx),
-                    found: self.peek().description().to_owned(),
-                    span,
-                });
+                self.expected(&format!("path (in {})", ctx));
                 None
             }
         }
@@ -3603,11 +3701,17 @@ impl<'a> Parser<'a> {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Try to convert a `Type::Path` to a `Path` (for trait-impl disambiguation).
-fn type_to_path(ty: &Spanned<Type>) -> Option<Path> {
-    match &ty.value {
-        Type::Path { path, args: _ } => Some(path.clone()),
-        _ => None,
+/// `path` as it is written, `a::b`.
+fn path_text(path: &Path) -> String {
+    let names: Vec<&str> = path.segments.iter().map(|s| s.value.as_str()).collect();
+    names.join("::")
+}
+
+/// `ty` as an error quotes it: a type's name, or `…` for any other.
+fn type_text(ty: &Type) -> String {
+    match ty {
+        Type::Path { path, args } if args.is_empty() => path_text(path),
+        _ => "…".to_owned(),
     }
 }
 

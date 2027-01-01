@@ -32,13 +32,24 @@ impl Parser {
     pub fn parse_optional_chain(mut self, start: Span, ctx: String) -> Option<Spanned<Type>> {
         let mut ty = self.parse_type_atom(ctx)?
         let mut first = true
-        while self.eat(Question).is_some() {
+        // After a split `>>`, the `?` is of the list its other `>` closes.
+        while self.pending_gt == 0 && self.eat(Question).is_some() {
             if !first && !self.deeper() { return None }
             first = false
             let end = self.prev_span_or(start)
             ty = Spanned::new(TypeOptional(ty), start.merge(end))
         }
         Some(ty)
+    }
+
+    /// `parse_type` between brackets that are not `<` and `>`, where no list
+    /// of type arguments around them can close.
+    pub fn parse_type_in_brackets(mut self, ctx: String) -> Option<Spanned<Type>> {
+        let open_args = self.open_args
+        self.open_args = 0
+        let ty = self.parse_type(ctx)
+        self.open_args = open_args
+        ty
     }
 
     pub fn parse_type_atom(mut self, ctx: String) -> Option<Spanned<Type>> {
@@ -60,7 +71,7 @@ impl Parser {
             }
             LBracket => {
                 let _ = self.advance()
-                let inner = self.parse_type(ctx)?
+                let inner = self.parse_type_in_brackets(ctx)?
                 let _ = self.expect(RBracket, "array type")?
                 let end = self.prev_span_or(start)
                 Some(Spanned::new(TypeArray(inner), start.merge(end)))
@@ -72,7 +83,7 @@ impl Parser {
                     let end = self.prev_span_or(start)
                     return Some(Spanned::new(TypeTuple(Vec::new()), start.merge(end)))
                 }
-                let first = self.parse_type(ctx)?
+                let first = self.parse_type_in_brackets(ctx)?
                 if self.eat(RParen).is_some() {
                     // Single-element paren: not a tuple, just the type
                     let end = self.prev_span_or(start)
@@ -82,7 +93,7 @@ impl Parser {
                 let mut elems: Vec<Spanned<Type>> = Vec::new()
                 elems.push(first)
                 while self.eat(Comma).is_some() && !self.check(RParen) {
-                    match self.parse_type(ctx) {
+                    match self.parse_type_in_brackets(ctx) {
                         Some(t) => elems.push(t)
                         None => ()
                     }
@@ -96,7 +107,7 @@ impl Parser {
                 let _ = self.expect(LParen, "fn type params")?
                 let mut params: Vec<Spanned<Type>> = Vec::new()
                 while !self.check(RParen) && !self.is_at_end() {
-                    match self.parse_type(ctx) {
+                    match self.parse_type_in_brackets(ctx) {
                         Some(t) => params.push(t)
                         None => ()
                     }
@@ -113,15 +124,14 @@ impl Parser {
                 Some(Spanned::new(TypeFn(params, ret), start.merge(end)))
             }
             Ident(_) | SelfUpper => {
-                let path = self.parse_path(ctx)?
+                let path = self.parse_path(ctx, false)?
                 // Generic args `<T, U>`
                 let args = self.parse_generic_args_opt(ctx)
                 let end = self.prev_span_or(start)
                 Some(Spanned::new(TypePath(path, args), start.merge(end)))
             }
             _ => {
-                let span = self.peek_span()
-                self.errors.push(Expected("type (in ${ctx})", self.peek().description(), span))
+                self.expected("type (in ${ctx})")
                 None
             }
         }
@@ -139,8 +149,8 @@ impl Parser {
 
     /// Consume one closing `>`. A glued `>>` token yields one `>` now and
     /// records the other in `pending_gt` for the enclosing list, so
-    /// `Option<Option<Int>>` closes correctly. Returns false if not at a
-    /// `>`.
+    /// `Option<Option<Int>>` closes correctly; with no enclosing list open,
+    /// the other is an error. Returns false if not at a `>` that closes one.
     pub fn eat_generic_close(mut self) -> Bool {
         if self.pending_gt > 0 {
             self.pending_gt -= 1
@@ -151,9 +161,16 @@ impl Parser {
                 let _ = self.advance()
                 true
             }
+            // After an expression's `as`, a shift, and the `<` a comparison.
+            GtGt if self.in_cast && self.open_args == 1 => false
             GtGt => {
-                let _ = self.advance()
-                self.pending_gt += 1
+                let span = self.advance().span
+                if self.open_args > 1 {
+                    self.pending_gt += 1
+                } else {
+                    let second = Span { start: span.start + 1, end: span.end }
+                    self.errors.push(Custom("this `>` closes no list of type arguments", second))
+                }
                 true
             }
             _ => false
@@ -171,6 +188,7 @@ impl Parser {
         match (too_deep, self.too_deep) {
             (None, Some((errors, span))) => {
                 while self.errors.len() > errors { let _ = self.errors.pop() }
+                self.told = -1
                 self.rolled_back = Some((errors, span, self.pos))
             }
             _ => ()
@@ -181,8 +199,17 @@ impl Parser {
     }
 
     pub fn parse_generic_args_opt(mut self, ctx: String) -> Vec<Spanned<Type>> {
+        if !self.check(Lt) { return Vec::new() }
+        self.open_args += 1
+        let args = self.parse_generic_args(ctx)
+        self.open_args -= 1
+        args
+    }
+
+    /// The type arguments from the `<` at the cursor; none, with the cursor
+    /// still there, if they do not parse as such.
+    pub fn parse_generic_args(mut self, ctx: String) -> Vec<Spanned<Type>> {
         let mut args: Vec<Spanned<Type>> = Vec::new()
-        if !self.check(Lt) { return args }
         // Peek ahead: if next after `<` looks like a type, treat as generic
         // args. Otherwise this `<` might be a comparison operator. A rollback
         // restores the position, and keeps the errors pushed meanwhile
@@ -191,6 +218,7 @@ impl Parser {
         let saved_pending = self.pending_gt
         let saved_deep = self.too_deep
         let _ = self.advance()
+        if self.at_generic_close() { self.expected_once("a type (in type arguments)") }
         while !self.at_generic_close() && !self.is_at_end() {
             match self.parse_type(ctx) {
                 Some(t) => args.push(t)

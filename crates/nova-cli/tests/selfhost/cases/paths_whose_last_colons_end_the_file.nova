@@ -1,0 +1,2 @@
+// The file ends after a `::`.
+import a::b::

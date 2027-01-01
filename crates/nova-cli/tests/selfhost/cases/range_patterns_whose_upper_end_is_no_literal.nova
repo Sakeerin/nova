@@ -1,0 +1,5 @@
+// A name, or a literal of another kind, at the upper end: the missing `=>` is
+// then the second error.
+fn f(x: Int) -> Int { match x { 1..N => 1 } }
+fn g(x: Int) -> Int { match x { 1.. =2 => 1 } }
+fn h(x: Int) -> Int { match x { 1..='a' => 1 } }

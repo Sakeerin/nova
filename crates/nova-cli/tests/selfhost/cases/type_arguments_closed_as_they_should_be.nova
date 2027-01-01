@@ -1,0 +1,5 @@
+// Each of these closes the lists that are open.
+fn f(a: Vec<Vec<Int>>, b: Vec<Vec<Vec<Int>>>, c: Vec<fn() -> Vec<Int>>, d: Vec<(Int, Vec<Int>)>) {}
+fn g() { let a = 256 >> 2
+    let b: Vec<Vec<Int>> = c >> d
+    let e = x as Int < y }

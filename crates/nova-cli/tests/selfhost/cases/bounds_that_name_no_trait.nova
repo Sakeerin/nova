@@ -1,0 +1,2 @@
+// A bound that is a number or a tuple: one error at it.
+fn f<T: 3>(x: T) {}

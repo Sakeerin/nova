@@ -1335,3 +1335,376 @@ fn a_named_argument_outside_a_view_is_an_error() {
     let (_, errs) = parse_str("fn main() { f(a: 1) }\n");
     assert!(!errs.is_empty());
 }
+
+/// Parse `marked`, whose errors stand at the texts in `«…»`, in order, and
+/// say `messages`: those errors and no other.
+#[track_caller]
+fn assert_refused(marked: &str, messages: &[&str]) {
+    let mut source = String::new();
+    let mut want = Vec::new();
+    let mut said = messages.iter();
+    let mut rest = marked;
+    while let Some((before, after)) = rest.split_once('«') {
+        let (text, after) = after.split_once('»').expect("a closed mark");
+        source.push_str(before);
+        let start = source.len();
+        source.push_str(text);
+        let message = said.next().expect("a message for each mark");
+        want.push(((*message).to_owned(), start, source.len()));
+        rest = after;
+    }
+    source.push_str(rest);
+    assert!(said.next().is_none(), "a mark for each message");
+    let (_, errs) = parse_str(&source);
+    let got: Vec<(String, usize, usize)> = errs
+        .iter()
+        .map(|e| {
+            let span = e.span();
+            (e.to_string(), span.start as usize, span.end as usize)
+        })
+        .collect();
+    assert_eq!(got, want, "{source}");
+}
+
+#[track_caller]
+fn assert_parses(source: &str) {
+    let (_, errs) = parse_str(source);
+    assert!(errs.is_empty(), "{source}: {errs:?}");
+}
+
+#[test]
+fn a_type_parameter_list_needs_its_closing_bracket() {
+    for (source, found) in [
+        ("fn f<T«(»x: T) {}", "`(`"),
+        ("record R<T «{» a: T }", "`{`"),
+        ("type S<T «=» Int", "`=`"),
+        ("trait A<T «{» }", "`{`"),
+        ("impl<T «R»<T> {}", "identifier"),
+        ("impl R { fn m<T: A«(»self) {} }", "`(`"),
+        ("trait A { fn m<T«(»self) {} }", "`(`"),
+        ("trait A { fn m<T«(»self) }", "`(`"),
+    ] {
+        assert_refused(
+            source,
+            &[&format!("expected `>` (in type parameters), found {found}")],
+        );
+    }
+    // The token is not what the list is followed by either: said once.
+    assert_refused(
+        "fn f<T«»",
+        &["expected `>` (in type parameters), found end of file"],
+    );
+    let (_, errs) = parse_str("fn f<T: Iterator<Int>>(x: T)");
+    assert_eq!(
+        errs[0].to_string(),
+        "expected `>` (in type parameters), found `<`"
+    );
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    // A parameter's name is missing: that is the one error.
+    assert_refused(
+        "fn f<T, «(»x: T) {}",
+        &["expected identifier (in type parameter), found `(`"],
+    );
+}
+
+#[test]
+fn an_empty_type_parameter_list_is_refused() {
+    for source in [
+        "fn f<«>»() {}",
+        "record R<«>» {}",
+        "type T<«>» = Int",
+        "trait A<«>» {}",
+        "impl<«>» R {}",
+        "impl R { fn m<«>»(self) {} }",
+        "trait A { fn m<«>»(self) {} }",
+    ] {
+        assert_refused(
+            source,
+            &["expected identifier (in type parameter), found `>`"],
+        );
+    }
+    assert_parses("fn f<T,>() {}\nrecord R<A, B,> {}");
+}
+
+#[test]
+fn a_bound_needs_a_trait_after_its_colon_and_each_plus() {
+    for (source, after, found) in [
+        ("fn f<T:«>»() {}", "`:`", "`>`"),
+        ("fn f<T:«,» U>() {}", "`:`", "`,`"),
+        ("trait A: «{» }", "`:`", "`{`"),
+        ("fn f<T>() where T: «{» }", "`:`", "`{`"),
+        ("trait A { type I:«}»", "`:`", "`}`"),
+        ("trait A { type I:\n «fn» m(self) }", "`:`", "`fn`"),
+        ("fn f<T: A +«>»() {}", "`+`", "`>`"),
+        ("trait A: B + «{» }", "`+`", "`{`"),
+        ("fn f<T>() where T: A + B + «{» }", "`+`", "`{`"),
+    ] {
+        assert_refused(
+            source,
+            &[&format!("expected a trait (after {after}), found {found}")],
+        );
+    }
+    assert_parses("trait A: B + C { type I: D + E }\nfn f<T: A + B, U>() where T: A, U: B + C, {}");
+}
+
+#[test]
+fn a_path_needs_a_name_after_each_colons() {
+    for (source, found) in [
+        ("fn f() { x::«}»", "`}`"),
+        ("fn f() { g(x::«)» }", "`)`"),
+        ("fn f() { x::y::«(»1) }", "`(`"),
+        ("fn f() { let r = R:: «{» a: 1 } }", "`{`"),
+        ("fn f(x: Int::«)» {}", "`)`"),
+        ("fn f(x: Vec::«<»Int>) {}", "`<`"),
+        ("fn f<T: A::«>»() {}", "`>`"),
+        ("trait A: B:: «{» }", "`{`"),
+        ("import regex::\n«fn» f() {}", "`fn`"),
+        ("import a::b::«as» c", "`as`"),
+        ("module a::«»", "end of file"),
+        ("import a::«*»", "`*`"),
+    ] {
+        assert_refused(
+            source,
+            &[&format!("expected a name (after `::`), found {found}")],
+        );
+    }
+    assert_parses("import a::{b, c}\nimport a::b::{c}\nimport a::{}\nimport a::b as c");
+    // A line break does not end a path: the call is `x::println`'s.
+    assert_parses("fn f() { let a = x::\n println(1) }");
+}
+
+#[test]
+fn type_arguments_are_not_empty_and_close_no_other_list() {
+    assert_refused(
+        "fn f(x: Int<«>») {}",
+        &["expected a type (in type arguments), found `>`"],
+    );
+    assert_refused(
+        "fn f(x: Vec<Vec<«>>») {}",
+        &["expected a type (in type arguments), found `>>`"],
+    );
+    for source in [
+        "fn f(x: Vec<Int>«>») {}",
+        "fn f() { let x: Option<Int>«>» = None }",
+        // The next list is closed by its own `>`, not by the one too many.
+        "fn f(x: Vec<Int>«>», y: Vec<Int>, z: Vec<Vec<Int>>) {}",
+        // Brackets of another kind between the two lists.
+        "fn f(x: Vec<(Vec<Int>«>», Int)>) {}",
+        "fn f(x: Vec<fn(Vec<Int>«>») -> Int>) {}",
+        "fn f(x: Vec<[Vec<Int>«>»]>) {}",
+        // A trait's method with a body is read twice.
+        "trait A { fn m(self, x: Vec<Int>«>») {}\n fn n(self, y: Vec<Int>) {} }",
+    ] {
+        assert_refused(source, &["this `>` closes no list of type arguments"]);
+    }
+    // After an expression's `as`, a `>>` that closes one list is a shift,
+    // and the `<` before it a comparison.
+    assert_parses(
+        "fn f() { let a = x as Int < b >> 1\n g(x as Int < b, c >> 1)\n \
+         let d = x as Vec<Vec<Int>>\n let e = x as Int < b >> 1 & 3 }",
+    );
+    assert_refused(
+        "fn f() { x as Int < (b «<» c >> d) }",
+        &["expected `)` (in tuple type), found `<`"],
+    );
+    assert_parses(
+        "fn f(a: Vec<Vec<Int>>, b: Vec<Vec<Vec<Int>>>, c: Vec<Vec<Vec<Vec<Int>>>>) {}\n\
+         fn g(a: Vec<fn() -> Vec<Int>>, b: Vec<(Int, Vec<Int>)>, c: Vec<Vec<Int,>,>) {}\n\
+         fn h() { let a = 256 >> 2\n let b: Vec<Vec<Int>> = c >> d }",
+    );
+}
+
+/// The `?` after a `>>` is the whole type's, as it is after `> >`.
+#[test]
+fn a_question_mark_after_two_closed_lists_is_the_outer_types() {
+    let shape = |ty: &str| {
+        let (file, errs) = parse_str(&format!("fn f(x: {ty}) {{}}"));
+        assert!(errs.is_empty(), "{ty}: {errs:?}");
+        let nova_ast::Item::Function(f) = &file.items[0].value else {
+            panic!("a function")
+        };
+        // Which type holds the `?`, outermost first.
+        let mut words = String::new();
+        let mut at = &f.params[0].ty.value;
+        loop {
+            match at {
+                nova_ast::Type::Optional(inner) => {
+                    words.push('?');
+                    at = &inner.value;
+                }
+                nova_ast::Type::Path { args, .. } if !args.is_empty() => {
+                    words.push('<');
+                    at = &args[0].value;
+                }
+                _ => return words,
+            }
+        }
+    };
+    for (ty, want) in [
+        ("Vec<Vec<Int>>?", "?<<"),
+        ("Vec<Vec<Int> >?", "?<<"),
+        ("Vec<Vec<Int>?>", "<?<"),
+        ("Vec<Vec<Int>?>?", "?<?<"),
+        ("Vec<Vec<Vec<Int>>?>", "<?<<"),
+        ("Vec<Vec<Int?>>??", "??<<?"),
+    ] {
+        assert_eq!(shape(ty), want, "{ty}");
+    }
+}
+
+#[test]
+fn a_variants_fields_need_their_closing_parenthesis() {
+    for (source, found) in [
+        ("type T = | X(Int «|» Y", "`|`"),
+        ("type T = | X(Int\n«fn» main() {}", "`fn`"),
+        ("type T = | X(Int,«»", "end of file"),
+    ] {
+        assert_refused(
+            source,
+            &[&format!("expected `)` (in variant fields), found {found}")],
+        );
+    }
+    // A field that is no type is the one error.
+    assert_refused(
+        "type T = | X(Int, «|» Y",
+        &["expected type (in variant field type), found `|`"],
+    );
+    assert_parses("type T = | X() | Y(Int,) | Z(Int, Bool);");
+}
+
+#[test]
+fn an_impls_trait_is_a_name_with_no_type_arguments() {
+    for (source, shown) in [
+        ("impl «A<Int, String>» for Int {}", "impl A for Int"),
+        (
+            "impl «Into<String>» for Name { fn m(self) {} }",
+            "impl Into for Name",
+        ),
+        ("impl<T> «a::B<T>» for c::D {}", "impl a::B for c::D"),
+        ("impl<T> «A<T>» for Vec<T> {}", "impl A for …"),
+        ("impl «A<Int>» for (Int, Int) {}", "impl A for …"),
+    ] {
+        assert_refused(
+            source,
+            &[&format!("a trait takes no type arguments: write `{shown}`")],
+        );
+    }
+    for source in [
+        "impl «[A]» for Int {}",
+        "impl «A?» for Int {}",
+        "impl «&A» for Int {}",
+        "impl «(A, B)» for Int {}",
+        "impl «fn() -> A» for Int {}",
+        // The body is read, for its own errors, and what follows it.
+        "impl «[A]» for Int { fn m(self) -> Int { 1 } }\nfn main() {}",
+        "fn main() {\n impl «[A]» for Int { fn m(self) {} }\n let x = { 1 }\n}",
+        "fn main() { impl «[A]» for Int {} }",
+        "impl «[A]» for Int {}",
+    ] {
+        assert_refused(source, &["expected a trait's name before `for`"]);
+    }
+    assert_refused(
+        "impl «[A]» for Int { fn m(self) { «=» } }",
+        &[
+            "expected a trait's name before `for`",
+            "expected expression (in statement), found `=`",
+        ],
+    );
+    // Not closed: the text after it no longer vanishes without a word.
+    assert_refused(
+        "impl «[A]» for Int {\nfn m(self) {}\n«»",
+        &[
+            "expected a trait's name before `for`",
+            "expected `}` (in impl block), found end of file",
+        ],
+    );
+    let (file, _) = parse_str("impl [A] for Int { fn m(self) {} }\nfn main() {}");
+    assert_eq!(file.items.len(), 1);
+    assert_parses("impl A for Vec<Int> {}\nimpl Vec<Int> {}\nimpl a::A for [Int] {}");
+}
+
+#[test]
+fn a_range_pattern_has_both_its_ends() {
+    let both = "a range pattern needs a number or a character at both ends: write `1..=9`, \
+                or `n if n >= 1` for no upper end";
+    for pattern in [
+        "1.. «=>» 1",
+        "1..= «=>» 1",
+        "'a'..= «=>» 1",
+        "Some(1..«)» => 1",
+        "(1..=«,» 2) => 1",
+        "1.. «|» 2 => 1",
+        "1.. «if» true => 1",
+    ] {
+        assert_refused(&format!("fn f() {{ match x {{ {pattern} }} }}"), &[both]);
+    }
+    for (pattern, second) in [
+        ("1..«N» => 1", "identifier"),
+        ("1..=«N» => 1", "identifier"),
+        ("1.. «=»2 => 1", "`=`"),
+        ("1..«'a'» => 1", "char literal"),
+        ("'a'..=«3» => 1", "integer literal"),
+    ] {
+        let source = format!("fn f() {{ match x {{ {pattern} }} }}").replace(['«', '»'], "");
+        let (_, errs) = parse_str(&source);
+        assert_eq!(errs[0].to_string(), both, "{source}");
+        assert_eq!(
+            errs[1].to_string(),
+            format!("expected `=>` (in match arm), found {second}"),
+            "{source}"
+        );
+        assert_eq!(errs[0].span().start, errs[1].span().start);
+    }
+    // Both ends are written: what is wrong is that a pattern has no `-`,
+    // said once, and where nothing else would be too: `let 1` and `-1 = n`
+    // are two statements.
+    let negative = "a pattern has no negative numbers: use a guard, such as \
+                    `n if n >= -5 && n <= -1`";
+    for source in [
+        "fn f() { match x { 0..=«-»1 => 1 } }",
+        "fn f() { match x { 1..«-»1 => 1 } }",
+        "fn f() { match x { 'a'..=«-»1 => 1 } }",
+        "fn f() { match x { Some(1..«-»1) => 1 } }",
+        "fn f() { let 1..«-»1 = n }",
+        "fn f() { let 1..=«-»1 = n }",
+        "fn f() { let (a, 1..«-»1) = n }",
+    ] {
+        assert_refused(source, &[negative]);
+    }
+    assert_parses(
+        "fn f() { match x { 1..2 => 1\n 1..=2 | 5..=9 => 1\n 'a'..='z' => 1\n 3 => 1\n _ => 1 } }",
+    );
+}
+
+/// Each malformed form at the end of the file, nested and many times over:
+/// the parser ends, with at least one error and at most a few for each.
+#[test]
+fn malformed_text_ends_and_does_not_cascade() {
+    let forms = [
+        "fn f<T(x: T) {}\n",
+        "fn f<>() {}\n",
+        "trait A: {}\n",
+        "trait A: B + {}\n",
+        "fn f() { let a = x:: }\n",
+        "fn f(x: Int<>) {}\n",
+        "fn f(x: Vec<Int>>) {}\n",
+        "type T = | X(Int\n",
+        "impl A<Int> for Int {}\n",
+        "impl [A] for Int {}\n",
+        "fn f() { match x { 1.. => 1 } }\n",
+    ];
+    for form in forms {
+        let (_, errs) = parse_str(&form.repeat(200));
+        assert_eq!(errs.len(), 200, "{form}: {:?}", &errs[..2]);
+        // Cut off after each of its characters.
+        for (end, _) in form.char_indices() {
+            let _ = parse_str(&form[..end]);
+        }
+    }
+    let nested = format!("fn f(x: {}Int{}) {{}}", "Vec<".repeat(61), ">".repeat(62));
+    let (_, errs) = parse_str(&nested);
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    let nested = format!("fn f(x: {}{}) {{}}", "Vec<".repeat(60), ">".repeat(60));
+    let (_, errs) = parse_str(&nested);
+    assert_eq!(errs.len(), 1, "{errs:?}");
+}

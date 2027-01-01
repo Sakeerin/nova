@@ -1,0 +1,15 @@
+// After an expression's `as`, a `<` whose list only a `>>` could close is a
+// comparison, and the `>>` a shift. What the list tried first says inside
+// parentheses stands, as it always has.
+
+fn main() {
+    let x = 1
+    let b = 2
+    let c = 8
+    let y = x as Int < b >> 1
+    f(x as Int < b, c >> 1)
+    let z = x as Int < (b >> 1)
+    let w = x as Vec<Vec<Int>>
+    let v = x as Vec<(Int, Vec<Int>)>
+    x as Int < (b < c >> d)
+}

@@ -1,0 +1,5 @@
+// A trait takes no type arguments: the `impl` stays in the tree without them.
+impl A<Int, String> for Int { fn m(self) {} }
+impl<T> a::B<T> for c::D {}
+impl<T> A<T> for Vec<T> {}
+fn main() {}

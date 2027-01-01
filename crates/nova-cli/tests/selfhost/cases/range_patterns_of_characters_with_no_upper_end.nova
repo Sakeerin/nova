@@ -1,0 +1,8 @@
+// The same of a character, and inside another pattern.
+fn f(x: Char, y: Option<(Int, Int)>) -> Int {
+    match x { 'a'..= => 1
+        _ => 2 }
+    match y { Some((1..=, 2)) => 1
+        Some((_, 1..)) => 2
+        None => 3 }
+}
