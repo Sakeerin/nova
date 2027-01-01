@@ -336,7 +336,7 @@ impl Lowerer {
                 receiver,
                 args,
             ) => self.lower_trait_call(e, trait_id, method, self_ty, type_args, receiver, args)
-            EkBinary(op, lhs, rhs) => self.lower_binary(op, lhs, rhs)
+            EkBinary(op, lhs, rhs) => self.lower_binary(e, op, lhs, rhs)
             EkLogicalAnd(lhs, rhs) => self.lower_logical(lhs, rhs, true)
             EkLogicalOr(lhs, rhs) => self.lower_logical(lhs, rhs, false)
             EkUnary(op, inner) => {

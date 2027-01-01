@@ -1,0 +1,87 @@
+// A binary operation on an operand that never returns never happens: the
+// operands run in order up to the one that leaves, on every backend, and
+// the function around it builds, whether or not it is reached (6.7c0).
+
+record R { v: Int }
+
+fn seen(n: Int) -> Int {
+    println("seen ${n}")
+    n
+}
+
+fn not_reached(a: Int) -> Int {
+    if a < 0 { return a / panic("negative") }
+    a + 1
+}
+
+fn divides(a: Int) -> Int { seen(a) / { return 1 } }
+
+fn remainder(a: Int) -> Int { a % { return 2 } }
+
+fn multiplies(a: Int) -> Int { a * { return 3 } }
+
+fn on_the_left(a: Int) -> Int { { return 4 } / seen(a) }
+
+fn on_both_sides() -> Int { { return 5 } + { return 6 } }
+
+fn shifts(a: Int) -> Int { a << { return 7 } }
+
+fn floats(a: Float) -> Float { a / { return 8.5 } }
+
+fn compares(a: Int) -> Bool { a < { return true } }
+
+fn equals(a: Int) -> Bool { a == { return true } }
+
+fn units() -> Bool { () == { return true } }
+
+fn joins(a: String) -> String { a + { return "joined" } }
+
+fn equal_strings(a: String) -> Bool { a != { return true } }
+
+fn a_name(a: Int) -> Int {
+    let mut n = a
+    n /= { return n + 1 }
+    n
+}
+
+fn a_field(r: R) -> Int {
+    let mut s = r
+    s.v %= { return s.v + 2 }
+    s.v
+}
+
+fn an_element(a: Int) -> Int {
+    let mut xs = [a, a]
+    xs[1] /= { return xs[1] + 3 }
+    xs[1]
+}
+
+fn in_a_loop(a: Int) -> Int {
+    let mut n = a
+    while true {
+        n += 1
+        let _ = n * if n > 9 { break } else { continue }
+    }
+    n
+}
+
+fn on_one_path(a: Int) -> Int { 60 / if a == 0 { return -1 } else { a } }
+
+async fn give(n: Int) -> Int { n }
+
+async fn awaited(a: Int) -> Int {
+    let before = give(a).await
+    if a == 1 { return before / { return give(before + 10).await } }
+    before / { return 20 } + give(a).await
+}
+
+async fn main() {
+    println("${not_reached(1)}")
+    println("${divides(7)} ${remainder(7)} ${multiplies(7)}")
+    println("${on_the_left(7)} ${on_both_sides()} ${shifts(7)} ${floats(7.0)}")
+    println("${compares(7)} ${equals(7)} ${units()}")
+    println("${joins("a")} ${equal_strings("a")}")
+    println("${a_name(7)} ${a_field(R { v: 7 })} ${an_element(7)}")
+    println("${in_a_loop(7)} ${on_one_path(0)} ${on_one_path(6)}")
+    println("${awaited(1).await} ${awaited(2).await}")
+}

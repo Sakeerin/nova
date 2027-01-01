@@ -1122,6 +1122,38 @@ fn a_division_by_zero_exits_134_with_its_message() {
     assert_eq!(stderr(&a), "nova: panic: divide by zero\n");
 }
 
+/// An operand that never returns leaves a module the engine accepts, and
+/// the panic is the program's own (6.7c0): the division's checks once read
+/// a value nothing had made, also where the division was never reached.
+#[test]
+fn an_operand_that_panics_exits_134_with_its_message() {
+    let Some(mut node) = node() else { return };
+    let dir = fresh("operand-that-panics");
+    let forms = [
+        "println(\"${a / panic(\"no\")}\")",
+        "println(\"${a % panic(\"no\")}\")",
+        "println(\"${a * panic(\"no\")}\")",
+        "println(\"${a < panic(\"no\")}\")",
+        "println(\"${1.5 / panic(\"no\")}\")",
+        "let _x = panic(\"no\") / a",
+        "a /= panic(\"no\")",
+        "let mut xs = [a]\n    xs[0] %= panic(\"no\")",
+    ];
+    for form in forms {
+        let main = format!(
+            "fn reached(b: Int) -> Int {{\n    if b < 0 {{ return b / panic(\"negative\") }}\n    \
+             b + 1\n}}\n\nfn main() {{\n    let mut a = reached(6)\n    println(\"${{a}}\")\n    \
+             {form}\n    println(\"after ${{a}}\")\n}}\n"
+        );
+        write(&dir, &[("main.nova", main.as_str())]);
+        let dist = build_wasm(&dir, Path::new("main.nova"));
+        let a = run_wasm(node, &dist).code(134);
+        assert_eq!(stdout(&a), "7\n", "{form}");
+        assert_eq!(stderr(&a), "nova: panic: no\n", "{form}");
+        node = Command::new("node");
+    }
+}
+
 /// Recursion deeper than V8's stack ends as a native stack overflow does:
 /// the message, and an abort's status (spec §6, plan decision 17).
 #[test]
@@ -2215,6 +2247,7 @@ mod gate {
         // C's `fmod`.
         float_remainder,
         int_arithmetic_edges,
+        operands_that_never_return,
         // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
         regex_api,
         regex_errors,
@@ -2232,6 +2265,8 @@ mod gate {
         "divide_by_zero",
         "remainder_by_zero",
         "divide_overflow",
+        "operand_that_panics",
+        "argument_that_panics",
         "bytes_from_ints_too_high",
         "bytes_from_ints_too_low",
         "json_render_guard",
@@ -2486,6 +2521,20 @@ mod gate {
     #[test]
     fn divide_overflow() {
         super::gate_panics("divide_overflow", "nova: panic: divide overflow\n", |out| {
+            out == "before\n"
+        });
+    }
+
+    #[test]
+    fn operand_that_panics() {
+        super::gate_panics("operand_that_panics", "nova: panic: no\n", |out| {
+            out == "before\n"
+        });
+    }
+
+    #[test]
+    fn argument_that_panics() {
+        super::gate_panics("argument_that_panics", "nova: panic: no\n", |out| {
             out == "before\n"
         });
     }
