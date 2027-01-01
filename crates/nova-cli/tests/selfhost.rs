@@ -208,10 +208,12 @@ fn root() -> PathBuf {
 }
 
 /// How long one process a test starts may run: `nova test`, `nova build`,
-/// or one side on one batch. Each takes a second or two here, and CI's
-/// Windows runners are several times slower; a lexer that loops forever
-/// fails its test at this limit rather than holding CI for hours.
-const CHILD_LIMIT: Duration = Duration::from_secs(120);
+/// or one side on one batch. Most take a second or two here; the HIR
+/// dumps' children start together, and on a loaded machine with four CPUs
+/// take about two minutes, and CI's Windows runners are slower still. A
+/// lexer that loops forever fails its test at this limit rather than
+/// holding CI for hours.
+const CHILD_LIMIT: Duration = Duration::from_secs(300);
 
 /// `cmd`'s output, as `Command::output` gives it, if it exits and its
 /// stdout and stderr close within `limit`; otherwise an error that names it
@@ -4662,9 +4664,9 @@ fn loose_hir() -> &'static String {
 /// on a thread of its own ([`agree_in_parts`]): N's own 44 package roots,
 /// each a dump of all of N, are most of the corpus's dump. Six since 5.4,
 /// where three gave a process about 40 s alone on N's debug runtime and
-/// 103 to 111 s in a full local run, near [`CHILD_LIMIT`], before the MIR
-/// dump's N side ran beside it; eight once N's MIR dump compared both
-/// forms, when six gave 103 to 105 s.
+/// 103 to 111 s in a full local run, near [`CHILD_LIMIT`], 120 s then,
+/// before the MIR dump's N side ran beside it; eight once N's MIR dump
+/// compared both forms, when six gave 103 to 105 s.
 const HIR_PACKAGE_PARTS: usize = 8;
 
 /// How many parts the files with tests are dealt into under test mode, as
