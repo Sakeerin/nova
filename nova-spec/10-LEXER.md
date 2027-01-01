@@ -55,6 +55,16 @@ CHAR_LIT      — 'a', '\n', '\u{1F600}'
 RAW_STRING    — r"raw\nstring", r#"with "quotes""#
 ```
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** a number ends where its digits end, and a letter, a digit that is
+not one of its own or a `_` straight after it makes the whole run an
+invalid number: `0b12`, `0XFF`, `5i64`, `1.5e`. `_` may stand among an
+integer's digits and a float's before its exponent, and not in an
+exponent: `1.0e1_0` is invalid. `1..5`, `1.max(2)` and `t.0.1` are as
+before. An integer past 9223372036854775807 and a float that is not
+finite, `1e400`, are errors; `1e-400` is 0. `\u{…}` takes hex digits
+alone, one or more, which must be a character's code.
+
 ### 2.4 Identifiers
 ```
 IDENT         — [a-zA-Z_][a-zA-Z0-9_]*
@@ -157,6 +167,20 @@ Each becomes a `LexError` with span:
 the file. Until 3.1 an unterminated `/*` silently commented out the rest of
 the file (`docs/superpowers/specs/2026-10-07-phase-3-1-formatter-design.md`
 §3.3).
+
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** `InvalidNumberLiteral`, which until now meant only a raw
+string's broken start, is a number run into a word, and holds its text.
+New: `InvalidRawString`, an `r` and `#`s with no `"` after them;
+`IntTooLarge` and `FloatTooLarge`, each with its text; and
+`LoneCarriageReturn`, a carriage return with no line feed after it,
+outside a string's and a character's text, reported at the file's first
+alone. A `//` or `///` comment ends at one, so it hides no text; a
+`/* */` comment goes on to its `*/`. A number that is an error stays a
+token, so that the parser gives no second error for it but after a `.`.
+`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`
+§3.8 has the messages. `UnterminatedInterpolation`, which the list above
+never had, is older.
 
 ---
 

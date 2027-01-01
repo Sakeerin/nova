@@ -353,6 +353,37 @@ usual. A record field, a variant and an `extern` block's function take
 docs only, as before. `FunctionSig`, a trait's required method, gains
 `attrs`, which an `extern` block's function leaves empty.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** the parser holds to the grammar above where it had read text by
+guessing
+(`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`
+§3.5 to §3.8). Each of these is P0001, and most were never in the grammar:
+a list of type parameters without its `>`, or empty, `<>`; a `:` or a `+`
+with no trait after it; a path that ends in `::`, but an import's before
+its `{`; empty type arguments, `Int<>`; a `>` that closes no list; a
+variant's fields without their `)`; type arguments on an `impl`'s trait,
+whose `trait_path`, never defined above, is a `path`; anything but a name
+for that trait; and a range pattern with one end, `1..`, or with a
+negative upper end, `1..-1`, each with its message. `pub` before an
+`import`, an `impl`, a `module` or an `extern` block is P0001 too. A
+bound has no type arguments, though `trait_bound` gives it some: `<T:
+A<Int>>` is P0001, as it was. A comma after the last type parameter,
+`<T,>`, is accepted, as in `params`. The tree is as it was in every case,
+and the parser goes on from the same token, so most of these give one
+error. Text left after the place is still read, and can give more: `1..N`
+gives "expected `=>`" too, and `Vec::<Int>::new()` the two errors it had.
+`param`, as it is built, with a method's `self` first, once, and with no
+type:
+
+```ebnf
+param       = [ "mut" ] ident ":" type
+            | [ "mut" ] "self" ;     (* a method's first parameter alone *)
+```
+
+In a function, a component, an `extern` function or a closure, `self` is a
+name like any other. A `?` after a type that ends in `>>` belongs to the
+outer list: `Vec<Vec<Int>>?` is `(Vec<Vec<Int>>)?`.
+
 ---
 
 ## 3. AST Node Definitions (Rust)

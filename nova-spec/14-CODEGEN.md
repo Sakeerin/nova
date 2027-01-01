@@ -99,6 +99,19 @@ a known limit. The `.ll` dump's case is
 `cases/mir/ll_a_float_remainder.nova`, and no case of the differential's
 gives `(Ll error "…")` now.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** an `Int` operation has one result on every backend
+(`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`
+§3.1, §3.2). MIR checks each `/` and `%` whose divisor is not a literal
+other than 0: by zero, and for `/` `MIN` by -1, is `RtFunc::Panic`, before
+the operation, so Cranelift's and WebAssembly's own traps are never
+reached. Both `.ll` emitters write `icmp eq i64 …, -1` and `select i1 …,
+i64 1, i64 …` before `srem`, whose result for `MIN` by -1 LLVM leaves
+undefined and Nova has as 0, and `and i64 …, 63` before `shl` and `ashr`,
+whose amount Nova takes modulo 64, as Cranelift and WebAssembly do. A
+binary operation with an operand that never returns, and a call with such
+an argument, are not written: MIR leaves each a temp of the result's type.
+
 **Amended 2026-11-20 (branch `claude/loving-archimedes-frtf5q-55b`, ADR
 0059):** the self-hosted compiler runs `clang` as `nova build --release`
 does, on Linux and macOS: `selfhost build` writes `<out>.nova.ll` beside

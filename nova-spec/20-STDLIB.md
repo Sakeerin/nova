@@ -2433,6 +2433,13 @@ satisfy `should_panic`, which is why it replaces the earlier example above.
 See `docs/adr/0008-attributes-and-test-isolation.md` §2 for the full
 classification rule and the measurement behind it.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** an integer division by zero is a checked panic now, on every
+backend: it writes `nova: panic: divide by zero` (`remainder by zero` for
+`%`, and `divide overflow` for the smallest `Int` by -1), and satisfies
+`should_panic`. The rule is as it was; what does not satisfy it is a hard
+trap, such as C's `abort` called through an `extern` block.
+
 `assert_throws` is **not implemented, and cannot be, under this compiler's
 test isolation.** The runtime has no unwinding anywhere — a panic calls
 `std::process::abort()` directly (`nova_rt_panic_str`) — so there is no way

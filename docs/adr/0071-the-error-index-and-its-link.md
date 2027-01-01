@@ -111,6 +111,12 @@ under ADR 0062's note for 6.7a, which gave 6.7b `std/dom`; 6.7b2 and
 std's site, its outline snapshot, the two READMEs' "Web" lines, and ADR
 0047's and ADR 0064's notes, with gate item 3's `std/dom` part.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** 6.7 is six pull requests: 6.7a, 6.7b and 6.7b2, merged;
+**6.7c0,** ADR 0073, what Nova accepted or computed that a reference could
+not have described; **6.7c,** the command and `nova.toml` references; and
+**6.7c2,** the language reference, by the user's Q4 of 2026-12-24.
+
 ### 2. The pages (L2, M5, M6)
 
 `docs/errors/<CODE>.md` for each of the 75 emitted codes, and for E0088:

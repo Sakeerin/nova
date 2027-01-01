@@ -209,6 +209,74 @@ changes yet.
   versions before (6.6, ADR 0069).
 - **CI's token is read-only but where a job writes, and its actions are
   pinned by commit** (6.6, ADR 0069).
+- **An integer division by zero is a panic,** `divide by zero` or
+  `remainder by zero`, under `nova run`, `nova build`, `nova build
+  --release` and `--target wasm`, and so is the smallest `Int` divided by
+  -1, `divide overflow`. `@test(should_panic)` accepts it, where the test
+  was `TRAPPED`, and the exit status is 134 on Unix and under Node, where
+  it was 132 or 136 (6.7c0, ADR 0073).
+- **`main` returns nothing:** one that returns a value, a `Result` among
+  them, is E0601, in an example of a documentation comment too; what it
+  returned was lost. To report a failure, print it with `eprintln` and
+  call `exit(1)`; in WebAssembly, which has no `exit`, `panic`. For a
+  `Future`, write `async fn main()` and `.await` it there; for a
+  `component main()`, give the component another name and mount it from
+  `fn main()`. A constant named `main` is not a program: write `fn main()`
+  (6.7c0, ADR 0073).
+- **A name declared twice in one list is E0403:** among the parameters of
+  a function, a method, a component, an `extern` function or a closure,
+  the fields of a record, the methods of an `impl`, or the names a pattern
+  binds. Give one of them another name, or `_` to a parameter or a binding
+  that is not used. `fn a()` beside `fn a(self)` in one `impl`, which
+  worked, needs another name for one of the two (6.7c0, ADR 0073).
+- **A method's `self` comes first, once, and has no type:** write
+  `fn m(self, a: Int)` for `fn m(a: Int, self)`, whose arguments were
+  swapped, and `self` for `self: T`, whose type was ignored (6.7c0, ADR
+  0073).
+- **A range pattern has both its ends:** `1..` and `'a'..=` were the
+  pattern `1` and `'a'`. Write the upper end, `1..=9`, or a guard,
+  `n if n >= 1` (6.7c0, ADR 0073).
+- **Malformed text that was read as if it were whole is refused,** by
+  `nova fmt` too. Write the missing `>` after type parameters, `)` after a
+  variant's fields, name after `::` or trait after `:` or `+`; take out an
+  empty `<>` and a `>` too many; and give a trait no type arguments:
+  `impl A for B`, not `impl A<Int> for B` (6.7c0, ADR 0073).
+- **A number run into a word is refused:** `0b12`, `5i64` and `1.0e1_0`
+  were a number and then another number or a name. Write the number
+  alone, with its own digits: Nova has no number suffixes, and an exponent
+  takes no `_`. **A `Float` too large,** `1e400`, was infinite: write a
+  smaller one, or `1.0 / 0.0` for infinity. An `Int` too large says that
+  it is, where it was an unexpected character (6.7c0, ADR 0073).
+- **`pub` is refused where it did nothing:** on an `import`, an `impl`, a
+  `module` and an `extern` block. Take it out, and mark an `impl`'s methods
+  `pub`; for an `extern` function, write a `pub fn` that calls it (6.7c0,
+  ADR 0073).
+- **A carriage return with no line feed after it is refused** outside a
+  string's or a character's text; one after a `//` comment hid the code
+  that followed. Save the file with LF or CRLF line ends. **`\u{+41}`** is
+  refused: write `\u{41}` (6.7c0, ADR 0073).
+- **A closure that never returns has one type** unless a plain `let` binds
+  the closure itself and it is called by that name, as with
+  `let die = |m| panic(m)`. Bound by `let mut`, copied to another name,
+  put in an array, a tuple or a `Some`, given by a block or an `if`, or
+  passed to two functions, and used there as if it returned an `Int` and
+  also a `String`, it is E0010. Write a generic function in its place,
+  `fn die<T>(m: String) -> T { panic(m) }` (6.7c0, ADR 0073).
+- **A value whose type is found only later is checked as that type:** with `let
+  mut prev = None` and `prev = Some(1)` further on, `if c { match prev {
+  Some(p) => p, None => panic("none") } }` is E0010, since an `if` with no
+  `else` gives `()`. Write the type on the value, `let mut prev: Option<Int> =
+  None`, to see what does not fit it, and here `Some(_) => ()`. A `Vec`, an
+  `Option` or a `Result` that only `panic(..)` was put in, as by
+  `xs.push(panic("todo"))`, has one type too: given as a `Vec<Int>` and also as
+  a `Vec<String>`, it is E0010. Make one value for each. In code that is never
+  reached, what a pattern binds in a value that never comes, `match panic("x")
+  { Some(v) => .. }`, has one type too, and may need its arms or its type
+  (6.7c0, ADR 0073).
+- **A `match` whose arms all have guards is E0020** also when the value's
+  type is a type parameter or is not yet known. It was accepted, and the
+  program died when every guard was false, in a native build with no
+  message. Add a last arm with no guard, `_ => ..` (6.7c0, ADR 0073).
 
 ### Fixed
 
@@ -223,6 +291,34 @@ changes yet.
   compiler error on every backend (6.3, ADR 0065).
 - **`nova run` finds libm's functions on Linux,** `sqrt`, `pow`, `fmod`
   and the rest, where each was E0902. Fixes issue #3 (6.3, ADR 0065).
+- **`nova build --release` computes what `nova run` does:** a division by
+  zero and the smallest `Int` by -1 could go on with a meaningless value;
+  the smallest `Int` `%` -1, which is 0, could stop the program or be
+  wrong; and a shift by 64 bits or more, or by a negative amount, could
+  give a value that was an address of the program's memory. A shift's
+  amount is taken modulo 64, as elsewhere (6.7c0, ADR 0073).
+- **A value is no longer lost when its type is found only later.** After
+  `let mut prev = None`, `last = match prev { Some(p) => p, None =>
+  panic("none") }` left `last` as it was, with no message, in every build;
+  others of its kind stopped with an illegal instruction or did not build.
+  Such programs now compute what they say (6.7c0, ADR 0073).
+- **A binary operation with an operand that never returns, and a call with
+  such an argument,** as in `a * panic("no")`, `a + { return 1 }` or `g(1,
+  panic("no"))`, work in every build, where `nova run` and `nova build`,
+  and for some `nova build --release`, gave an internal compiler error; so
+  do a record's field and a `let` with a type whose value never returns
+  (6.7c0, ADR 0073).
+- **Programs that E0011 or E0013 refused for no fault of theirs** are
+  accepted: `match xs.pop() { Some(v) => v, None => return }` on a vector
+  that nothing is put in, `let (a, b) = panic("x")`, and a closure that
+  only panics, in a `let mut`, given another body later (6.7c0, ADR 0073).
+- **`let 1..-1 = n`** is an error at the `-` that says what to write, a
+  guard; `nova fmt` had split it into two statements. `1..-1` in a `match`
+  has the same words (6.7c0, ADR 0073).
+- **`nova fmt` keeps the `?` of `Vec<Vec<Int>>?`** on the outer type, where
+  it moved it to the inner one (6.7c0, ADR 0073).
+- **`fn m(self, self)`** no longer passes `nova check` and then breaks
+  code generation: it is refused, as above (6.7c0, ADR 0073).
 
 ### Security
 

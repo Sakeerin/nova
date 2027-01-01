@@ -1080,6 +1080,20 @@ examples are built for WebAssembly by a test, and its outline is among
 the stability snapshots. This meets §7's documentation of the new public
 surface for `std/dom`, which ADR 0047 left to its source.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** 6.7c0, fixes before the references
+(`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`),
+is done, and 6.7 is six pull requests: 6.7c is the command and
+`nova.toml` references, and 6.7c2 the language reference. In both
+compilers, integer division by zero panics on every backend, a shift's
+amount is taken modulo 64, `main` returns nothing, and text that the
+parser and the lexer read by guessing is refused, as is a name declared
+twice in one list. A value whose type is not yet known is no longer taken
+for one that never comes, and a `match` whose arms all have guards is
+refused whatever its value's type, unless the value never comes (added
+2027-01-01). The companions' notes say what each means
+for their text.
+
 ---
 
 ## 4. Files in This Spec Bundle
