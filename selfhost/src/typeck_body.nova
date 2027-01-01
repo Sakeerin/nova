@@ -483,11 +483,11 @@ impl Checker {
                             // its bindings mutable.
                             self.pats.mutable = is_mut
                             self.pats.let_head = Some(let_head(pattern.value))
-                            let errors = self.error_count()
-                            let pat = self.check_pattern(fcx, pattern, value.ty)
+                            let errors = self.pattern_errors()
+                            let pat = self.check_whole_pattern(fcx, pattern, value.ty)
                             self.pats.mutable = false
                             self.pats.let_head = None
-                            if self.error_count() == errors {
+                            if self.pattern_errors() == errors {
                                 self.require_irrefutable(fcx, pat, value.ty, pattern.span, "`let`")
                             }
                             stmts.push(let_pattern(pat, value, stmt.span))

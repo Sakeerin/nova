@@ -469,21 +469,46 @@ impl<'a> Checker<'a> {
     }
 
     fn check_duplicate_generics(&mut self, generics: &[ast::TypeParam], owner: &str) {
+        self.check_duplicate_names(
+            generics.iter().map(|g| &g.name),
+            &format!("a generic parameter of this {owner}"),
+        );
+    }
+
+    /// E0403 for each parameter whose name repeats in one list; `_` binds
+    /// nothing, so it may.
+    fn check_duplicate_params(&mut self, params: &[ast::Param], owner: &str) {
+        self.check_duplicate_names(
+            params.iter().map(|p| &p.name).filter(|n| n.value != "_"),
+            &format!("a parameter of this {owner}"),
+        );
+    }
+
+    /// E0403 at each name after the first of its spelling in one list, whose
+    /// members are each `what`. The caller goes on as if there were no error
+    /// (6.7c0 spec §3.4).
+    fn check_duplicate_names<'n>(
+        &mut self,
+        names: impl Iterator<Item = &'n Spanned<String>>,
+        what: &str,
+    ) {
         let mut seen: Vec<&str> = Vec::new();
-        for g in generics {
-            let name = g.name.value.as_str();
-            if seen.contains(&name) {
-                self.error(
-                    "E0403",
-                    format!(
-                        "the name `{name}` is already used for a generic parameter of this {owner}"
-                    ),
-                    g.name.span,
-                );
+        for name in names {
+            if seen.contains(&name.value.as_str()) {
+                self.name_used_twice(name, what);
             } else {
-                seen.push(name);
+                seen.push(&name.value);
             }
         }
+    }
+
+    /// E0403 at `name`, which its list already uses for `what`.
+    fn name_used_twice(&mut self, name: &Spanned<String>, what: &str) {
+        self.error(
+            "E0403",
+            format!("the name `{}` is already used for {what}", name.value),
+            name.span,
+        );
     }
 
     /// Reject a trait bound written on a sum type's *own* generic parameter
@@ -562,6 +587,10 @@ impl<'a> Checker<'a> {
             };
             self.cur_module = self.defs.module_of(*item_index);
             self.check_duplicate_generics(&decl.generics, "type");
+            self.check_duplicate_names(
+                decl.fields.iter().map(|f| &f.name),
+                "a field of this record",
+            );
             let generics = generic_scope(&decl.generics);
             self.enter_type_params(&[&decl.generics]);
             for (fi, field) in decl.fields.iter().enumerate() {
@@ -958,6 +987,7 @@ impl<'a> Checker<'a> {
                 }
                 self.enter_type_params(&[generics.as_slice()]);
                 self.check_duplicate_generics(generics, "method");
+                self.check_duplicate_params(params, "method");
                 // A generic trait method (`fn map<U>(self, …)`) binds `Self` at
                 // Param(0) and its own generic parameters at Param(1..).
                 let mut m_scope = self_scope.clone();
@@ -1403,6 +1433,14 @@ impl<'a> Checker<'a> {
                 let Some(def_id) = impl_methods.get(&(item_index, mi)).copied() else {
                     continue;
                 };
+                // On the name alone, as for a trait's methods: `fn a()` beside
+                // `fn a(self)` would make `a` two things by how it is called.
+                if methods
+                    .iter()
+                    .any(|(n, _): &(String, DefId)| *n == f.name.value)
+                {
+                    self.name_used_twice(&f.name, "a method of this impl");
+                }
                 self.enter_type_params(&[&block.generics, &f.generics]);
                 // The method's generic scope: the impl's parameters (`impl<T> …`)
                 // at indices [0, impl_count), then the method's own parameters
@@ -1434,6 +1472,7 @@ impl<'a> Checker<'a> {
                     seen.push(gname);
                     scope.insert(g.name.value.clone(), impl_count + j as u32);
                 }
+                self.check_duplicate_params(&f.params, "method");
                 bounds.extend(self.resolve_bounds(&f.generics));
                 let method_generic_count = f.generics.len() as u32;
                 // A method's `where` clause may constrain the impl's or its own
@@ -2454,6 +2493,12 @@ impl<'a> Checker<'a> {
             };
             self.cur_module = self.defs.module_of(item_index);
             self.check_duplicate_generics(&f.generics, "function");
+            let owner = if f.is_component {
+                "component"
+            } else {
+                "function"
+            };
+            self.check_duplicate_params(&f.params, owner);
             let generics = generic_scope(&f.generics);
             self.enter_type_params(&[&f.generics]);
             let mut bounds = self.resolve_bounds(&f.generics);
@@ -2572,6 +2617,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
 
+            self.check_duplicate_params(&sig.params, "function");
             self.enter_type_params(&[]);
             self.note_params(&sig.params);
             let empty = FxHashMap::default();
@@ -3739,11 +3785,11 @@ impl<'a> Checker<'a> {
                             // makes each of its bindings mutable.
                             self.pats.mutable = *is_mut;
                             self.pats.let_head = Some(patterns::let_head(&pattern.value));
-                            let errors = self.error_count();
-                            let pat = self.check_pattern(fcx, pattern, &value.ty);
+                            let errors = self.pattern_errors();
+                            let pat = self.check_whole_pattern(fcx, pattern, &value.ty);
                             self.pats.mutable = false;
                             self.pats.let_head = None;
-                            if self.error_count() == errors {
+                            if self.pattern_errors() == errors {
                                 self.require_irrefutable(
                                     fcx,
                                     &pat,
@@ -5646,12 +5692,16 @@ impl<'a> Checker<'a> {
         fcx.scopes.push(FxHashMap::default());
         let mut param_locals = Vec::new();
         let mut param_types = Vec::new();
-        for p in params {
+        for (i, p) in params.iter().enumerate() {
             let ty = if matches!(p.ty.value, ast::Type::Infer) {
                 fcx.icx.fresh()
             } else {
                 self.convert_ty(&p.ty, &generics_scope, &fcx.param_bounds)
             };
+            let twice = params[..i].iter().any(|q| q.name.value == p.name.value);
+            if twice && p.name.value != "_" {
+                self.name_used_twice(&p.name, "a parameter of this closure");
+            }
             let local = self.bind_local(
                 fcx,
                 p.name.value.clone(),
@@ -7812,9 +7862,9 @@ impl<'a> Checker<'a> {
         for arm in arms {
             let guarded = arm.guard.is_some();
             fcx.scopes.push(FxHashMap::default());
-            let errors = self.error_count();
-            let pattern = self.check_pattern(fcx, &arm.pattern, &scrut.ty);
-            bad_pattern |= self.error_count() > errors;
+            let errors = self.pattern_errors();
+            let pattern = self.check_whole_pattern(fcx, &arm.pattern, &scrut.ty);
+            bad_pattern |= self.pattern_errors() > errors;
             let upat = to_useful_pat(&pattern);
             let mut or_spans = Vec::new();
             patterns::or_alternative_spans(&arm.pattern, &pattern, &mut or_spans);
@@ -8047,6 +8097,17 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// A `let`'s, a `for`'s or an arm's pattern, whose names are its own.
+    fn check_whole_pattern(
+        &mut self,
+        fcx: &mut FnCtx,
+        pattern: &Spanned<ast::Pattern>,
+        scrut_ty: &Ty,
+    ) -> hir::Pattern {
+        self.pats.names.clear();
+        self.check_pattern(fcx, pattern, scrut_ty)
     }
 
     fn check_pattern(
@@ -8587,11 +8648,13 @@ impl<'a> Checker<'a> {
         display_ty(&fcx.icx.apply(ty), self.defs)
     }
 
-    /// How many errors have been reported so far.
-    fn error_count(&self) -> usize {
+    /// How many errors have been reported so far that put `_` in a
+    /// pattern's place: every one but a name bound twice in it (E0403),
+    /// which keeps the pattern whole.
+    fn pattern_errors(&self) -> usize {
         self.diagnostics
             .iter()
-            .filter(|d| d.severity == Severity::Error)
+            .filter(|d| d.severity == Severity::Error && d.code != "E0403")
             .count()
     }
 
@@ -9996,6 +10059,231 @@ mod tests {
              fn main() { }",
         );
         assert!(error_codes(&r).contains(&"E0403"), "{:?}", r.diagnostics);
+    }
+
+    /// Each error of `src`, in order: its code, its words, and the text of
+    /// `src` its label is at, with where that text starts.
+    fn errors_at(src: &str) -> Vec<(String, String, String, usize)> {
+        check_src(src)
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == nova_diagnostics::Severity::Error)
+            .map(|d| {
+                let span = d.labels[0].span;
+                let (start, end) = (span.start as usize, span.end as usize);
+                assert_eq!(d.labels.len(), 1, "{d:?}");
+                assert!(d.code != "E0403" || d.notes.is_empty(), "{d:?}");
+                let at = src[start..end].to_string();
+                (d.code.clone(), d.message.clone(), at, start)
+            })
+            .collect()
+    }
+
+    /// `src`, whose names marked `«…»` are each E0403 with these words, and
+    /// which has no other error.
+    #[track_caller]
+    fn assert_names_twice(marked: &str, words: &str) {
+        let mut src = String::new();
+        let mut want = Vec::new();
+        let mut rest = marked;
+        while let Some((before, after)) = rest.split_once('«') {
+            let (name, after) = after.split_once('»').expect("a closed mark");
+            src.push_str(before);
+            let message = words.replace("{}", name);
+            want.push(("E0403".to_string(), message, name.to_string(), src.len()));
+            src.push_str(name);
+            rest = after;
+        }
+        src.push_str(rest);
+        assert_eq!(errors_at(&src), want, "{src}");
+    }
+
+    #[test]
+    fn a_parameter_declared_twice_is_e0403() {
+        let of = |owner: &str| {
+            format!("the name `{{}}` is already used for a parameter of this {owner}")
+        };
+        let main = "\nfn main() {}";
+        for (text, owner) in [
+            ("fn f(a: Int, «a»: Int) -> Int { a }", "function"),
+            // One error for each later name, each at its own.
+            (
+                "fn f(a: Int, «a»: Int, b: Int, «a»: Bool, «b»: Int) {}",
+                "function",
+            ),
+            ("fn f(_a: Int, «_a»: Int) {}", "function"),
+            // Outside a method `self` is a name like any other.
+            ("fn f(self: Int, «self»: Int) {}", "function"),
+            (
+                "record R {}\nimpl R { fn m(self, a: Int, «a»: Int) {} }",
+                "method",
+            ),
+            (
+                "record R {}\nimpl R { fn new(a: Int, «a»: Int) -> R { R {} } }",
+                "method",
+            ),
+            ("trait T { fn m(self, a: Int, «a»: Int) }", "method"),
+            ("trait T { fn m(self, a: Int, «a»: Int) {} }", "method"),
+            (
+                "extern \"C\" { fn labs(a: Int, «a»: Int) -> Int }",
+                "function",
+            ),
+        ] {
+            assert_names_twice(&format!("{text}{main}"), &of(owner));
+        }
+        assert_names_twice(
+            "fn main() { let f = |a: Int, «a»: Int, «a»: Int| a\n println(\"${f(1, 2, 3)}\") }",
+            &of("closure"),
+        );
+    }
+
+    #[test]
+    fn a_components_parameter_declared_twice_is_e0403() {
+        assert_names_twice(
+            "import ui\nimport ui::html::{div}\n\
+             component C(a: Int, «a»: Int) { view { div { text(\"${a}\") } } }\nfn main() {}",
+            "the name `{}` is already used for a parameter of this component",
+        );
+    }
+
+    #[test]
+    fn a_field_declared_twice_is_e0403() {
+        assert_names_twice(
+            "record R { a: Int, b: Int, «a»: Bool, «a»: Int }\n\
+             fn main() { let r = R { a: 1, b: 2 }\n println(\"${r.a}\") }",
+            "the name `{}` is already used for a field of this record",
+        );
+        // `_` names a field, which `r._` reads.
+        assert_names_twice(
+            "record R { _: Int, «_»: Int }\nfn main() { println(\"${R { _: 1 }._}\") }",
+            "the name `{}` is already used for a field of this record",
+        );
+    }
+
+    #[test]
+    fn a_method_declared_twice_in_one_impl_is_e0403() {
+        let words = "the name `{}` is already used for a method of this impl";
+        for text in [
+            "record R {}\nimpl R { fn a(self) {}\n fn «a»(self) {}\n fn «a»(self) {} }",
+            // `R::a()` and `r.a()` would be two things by how they are called.
+            "record R {}\nimpl R { fn a() -> Int { 1 }\n fn «a»(self) -> Int { 2 } }",
+            "record R {}\nimpl R { fn a(self) -> Int { 1 }\n fn «a»() -> Int { 2 } }",
+            "trait T { fn a(self) }\nrecord R {}\n\
+             impl T for R { fn a(self) {}\n fn «a»(self) {} }",
+        ] {
+            assert_names_twice(&format!("{text}\nfn main() {{}}"), words);
+        }
+    }
+
+    #[test]
+    fn a_name_bound_twice_in_one_pattern_is_e0403() {
+        let words = "the name `{}` is already bound in this pattern";
+        for body in [
+            "let (a, «a») = (1, 2)\n println(\"${a}\")",
+            "let (a, («a», «a»)) = (1, (2, 3))\n println(\"${a}\")",
+            "for (a, «a») in [(1, 2)] { println(\"${a}\") }",
+            "match (1, 2) { (a, «a») => println(\"${a}\") }",
+            "match Some((1, 2)) { Some((a, «a»)) => println(\"${a}\")\n None => () }",
+            // Once an alternative, and once after the or-pattern.
+            "match (1, 2) { (a, «a») | (a, «a») => println(\"${a}\") }",
+            "match ((1, 2), 3) { ((a, 1) | (1, a), «a») => println(\"${a}\")\n _ => () }",
+            "match (3, (1, 2)) { (a, («a», 1) | (1, «a»)) => println(\"${a}\")\n _ => () }",
+            "let (_a, «_a») = (1, 2)",
+        ] {
+            assert_names_twice(&format!("fn main() {{ {body} }}"), words);
+        }
+    }
+
+    /// The pattern is kept whole, so a name twice in it hides none of what
+    /// the `match`, the `let` and the `for` say of it (6.7c0 spec §3.4).
+    #[test]
+    fn a_name_twice_in_a_pattern_hides_no_other_error() {
+        let codes = |x: &str| -> Vec<(String, String)> {
+            let src = format!(
+                "type S = | V(Int, Int) | W\n\
+                 fn f(s: S) -> Int {{ match s {{ V(a, {x}) => a }} }}\n\
+                 fn g(s: S) {{ let V(a, {x}) = s }}\n\
+                 fn h(s: S) {{ for V(a, {x}) in [s] {{}} }}\n\
+                 fn i(s: S) -> Int {{ match s {{ _ => 1\n V(a, {x}) => a }} }}\nfn main() {{}}"
+            );
+            check_src(&src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code.clone(), d.message.clone()))
+                .collect()
+        };
+        let mut twice = codes("a");
+        let all = twice.len();
+        twice.retain(|(code, _)| code != "E0403");
+        assert_eq!(all - twice.len(), 4);
+        assert_eq!(twice, codes("b"));
+        let found: Vec<&str> = twice.iter().map(|(code, _)| code.as_str()).collect();
+        assert_eq!(found, ["E0020", "E0022", "E0022", "E0021"]);
+    }
+
+    #[test]
+    fn a_name_that_may_be_written_twice_is_accepted() {
+        for text in [
+            "fn f(_: Int, _: Int) {}\nfn main() { f(1, 2) }",
+            "trait T { fn m(self, _: Int, _: Int) }\nfn main() {}",
+            "fn main() { let (_, _) = (1, 2)\n let f = |_: Int, _: Int| 3\n println(\"${f(1, 2)}\") }",
+            // Every alternative binds the same names.
+            "fn main() { match (1, 2) { (a, 1) | (1, a) => println(\"${a}\")\n _ => () } }",
+            // Two patterns, and a pattern that shadows an outer name.
+            "fn main() { let (a, b) = (1, 2)\n let (b, a) = (a, b)\n println(\"${a}${b}\") }",
+            "fn main() { match (1, 2) { (a, 1) => println(\"${a}\")\n (a, b) => println(\"${a}${b}\") } }",
+            "fn f(a: Int) -> Int { let g = |a: Int| a\n g(a) }\nfn main() { println(\"${f(1)}\") }",
+            // A field and a method of one name; one name in two lists.
+            "record R { a: Int }\nimpl R { fn a(self, b: Int) -> Int { self.a + b } }\n\
+             record S { a: Int }\nimpl S { fn a(self, b: Int) -> Int { self.a + b } }\n\
+             fn main() { println(\"${R { a: 1 }.a(2)}${S { a: 1 }.a(2)}\") }",
+            // Variants, which bind nothing.
+            "fn main() { let p: (Option<Int>, Option<Int>) = (None, None)\n \
+             match p { (None, None) => println(\"n\")\n _ => () } }",
+        ] {
+            assert_eq!(errors_at(text), [], "{text}");
+        }
+    }
+
+    /// The names are read before any type is (6.7c0 spec §3.4), after the
+    /// generic parameters, and the checker goes on as if the first field and
+    /// the last parameter were alone.
+    #[test]
+    fn a_name_twice_comes_before_its_declarations_other_errors() {
+        let codes = |src: &str| -> Vec<String> {
+            errors_at(src)
+                .into_iter()
+                .map(|(c, m, _, _)| format!("{c} {m}"))
+                .collect()
+        };
+        assert_eq!(
+            codes("fn f<T, T>(a: Nope, a: T) {}\nfn main() {}"),
+            [
+                "E0403 the name `T` is already used for a generic parameter of this function",
+                "E0403 the name `a` is already used for a parameter of this function",
+                "E0001 cannot find type `Nope`",
+            ]
+        );
+        assert_eq!(
+            codes("record R<T, T> { a: Nope, a: Int }\nfn main() {}"),
+            [
+                "E0403 the name `T` is already used for a generic parameter of this type",
+                "E0403 the name `a` is already used for a field of this record",
+                "E0001 cannot find type `Nope`",
+            ]
+        );
+        assert_eq!(
+            codes(
+                "record R {}\nimpl R { fn m(self) {}\n fn m<T, T>(self, a: Nope, a: T) {} }\n\
+                 fn main() {}"
+            ),
+            [
+                "E0403 the name `m` is already used for a method of this impl",
+                "E0403 the name `T` is already used for a generic parameter of this method",
+                "E0403 the name `a` is already used for a parameter of this method",
+                "E0001 cannot find type `Nope`",
+            ]
+        );
     }
 
     #[test]

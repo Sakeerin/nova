@@ -41,7 +41,8 @@ impl Checker {
         fcx.scopes.push(Map::new())
         let mut param_count = 0
         let mut param_types: Vec<Ty> = Vec::new()
-        for p in params.iter() {
+        for i in 0..params.len() {
+            let p = params.at(i)
             let infer = match p.ty.value {
                 TypeInfer => true
                 _ => false
@@ -50,6 +51,11 @@ impl Checker {
                 fcx.icx.fresh()
             } else {
                 self.convert_ty(p.ty, generics_scope, fcx.param_bounds)
+            }
+            let mut twice = false
+            for k in 0..i { if params.at(k).name.value == p.name.value { twice = true } }
+            if twice && p.name.value != "_" {
+                self.name_used_twice(p.name, "a parameter of this closure")
             }
             let _ = self.bind_local(fcx, p.name.value, ty, p.is_mut, p.name.span, BindingParam)
             param_count += 1

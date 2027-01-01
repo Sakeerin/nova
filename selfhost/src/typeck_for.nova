@@ -342,9 +342,9 @@ impl Checker {
                 self.bind_local(fcx, "_", ty, false, pattern.span, BindingOther),
             )
             _ => {
-                let errors = self.error_count()
-                let pat = self.check_pattern(fcx, pattern, ty)
-                if self.error_count() == errors {
+                let errors = self.pattern_errors()
+                let pat = self.check_whole_pattern(fcx, pattern, ty)
+                if self.pattern_errors() == errors {
                     self.require_irrefutable(fcx, pat, ty, pattern.span, "a `for` loop")
                 }
                 LoopBindPattern(pat)

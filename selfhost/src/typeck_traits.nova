@@ -147,6 +147,7 @@ impl Checker {
                     )
                 }
                 self.check_duplicate_generics(generics, "method")
+                self.check_duplicate_params(params, "method")
                 let mut m_scope = copy_scope(self_scope)
                 for j in 0..generics.len() {
                     let _ = m_scope.insert(generics.at(j).name.value, 1 + j)
@@ -418,6 +419,11 @@ impl Checker {
                     Some(d) => d
                     None => continue
                 }
+                // On the name alone, as for a trait's methods: `fn a()` beside
+                // `fn a(self)` would make `a` two things by how it is called.
+                let mut twice = false
+                for (n, _) in methods.iter() { if n == f.name.value { twice = true } }
+                if twice { self.name_used_twice(f.name, "a method of this impl") }
                 let mut scope = copy_scope(impl_generics)
                 let mut bounds = copy_bounds(impl_bounds)
                 let mut seen: Vec<String> = Vec::new()
@@ -440,6 +446,7 @@ impl Checker {
                     seen.push(gname)
                     let _ = scope.insert(gname, impl_count + j)
                 }
+                self.check_duplicate_params(f.params, "method")
                 for b in self.resolve_bounds(f.generics).iter() { bounds.push(b) }
                 let method_generic_count = f.generics.len()
                 self.apply_where(bounds, f.where_clause, scope)

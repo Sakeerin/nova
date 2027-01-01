@@ -340,6 +340,10 @@ impl Checker {
             }
             self.enter_item(item_index)
             self.check_duplicate_generics(f.generics, "function")
+            self.check_duplicate_params(
+                f.params,
+                if f.is_component { "component" } else { "function" },
+            )
             let generics = generic_scope(f.generics)
             let bounds = self.resolve_bounds(f.generics)
             self.apply_where(bounds, f.where_clause, generics)
@@ -432,6 +436,7 @@ impl Checker {
                 self.unsupported(sig.name.span, "generic extern functions")
                 continue
             }
+            self.check_duplicate_params(sig.params, "function")
             let empty: Map<String, Int> = Map::new()
             let mut params: Vec<Ty> = Vec::new()
             for p in sig.params.iter() {

@@ -1,0 +1,30 @@
+// The parameters of an `impl`'s methods and associated functions, and of a
+// trait's, required and provided.
+record R { v: Int }
+
+impl R {
+    fn new(v: Int, v: Int) -> R { R { v: v } }
+
+    fn add(self, a: Int, a: Int) -> Int { self.v + a }
+
+    fn right(self, _: Int, _: Int) -> Int { self.v }
+}
+
+trait T {
+    fn required(self, a: Int, b: Int, a: Int) -> Int
+
+    fn provided(self, a: Int, a: Int) -> Int { a }
+
+    fn made(a: Int, a: Int) -> Int
+}
+
+impl T for R {
+    fn required(self, a: Int, b: Int, b: Int) -> Int { a + b }
+
+    fn made(b: Int, b: Int) -> Int { b }
+}
+
+fn main() {
+    let r = R::new(1, 2)
+    println("${r.add(1, 2)}${r.right(1, 2)}${r.required(1, 2, 3)}${r.provided(1, 2)}")
+}

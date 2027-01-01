@@ -23,6 +23,7 @@
 // - The language server's index (`note_use`) is not ported (decision 8).
 
 import ast
+import builtins
 import diagnostic
 import fixes
 import hir
@@ -38,12 +39,20 @@ import usefulness
 /// The checker's state while it checks one pattern (`PatState`): the
 /// or-patterns being checked, innermost last; whether every binding is
 /// mutable, for `let mut P`; and, for a destructuring `let`'s pattern, its
-/// head as E0060's note quotes it, `(…)` or `W(…)`.
-pub record PatState { pub frames: Vec<OrFrame>, pub mutable: Bool, pub let_head: Option<String> }
+/// head as E0060's note quotes it, `(…)` or `W(…)`; and the names the
+/// pattern has bound so far, for E0403. The alternatives of an or-pattern
+/// each start from the names before it, and it leaves its first
+/// alternative's.
+pub record PatState {
+    pub frames: Vec<OrFrame>,
+    pub mutable: Bool,
+    pub let_head: Option<String>,
+    pub names: Vec<String>,
+}
 
 /// No pattern being checked (`PatState::default`).
 pub fn new_pat_state() -> PatState {
-    PatState { frames: Vec::new(), mutable: false, let_head: None }
+    PatState { frames: Vec::new(), mutable: false, let_head: None, names: Vec::new() }
 }
 
 /// One or-pattern being checked (`OrFrame`): the first alternative's
@@ -86,9 +95,9 @@ impl Checker {
         for arm in arms.iter() {
             let guarded = arm.guard.is_some()
             fcx.scopes.push(Map::new())
-            let errors = self.error_count()
-            let pattern = self.check_pattern(fcx, arm.pattern, scrut.ty)
-            if self.error_count() > errors { bad_pattern = true }
+            let errors = self.pattern_errors()
+            let pattern = self.check_whole_pattern(fcx, arm.pattern, scrut.ty)
+            if self.pattern_errors() > errors { bad_pattern = true }
             let upat = to_useful_pat(pattern)
             let mut or_spans: Vec<Vec<Span>> = Vec::new()
             or_alternative_spans(arm.pattern, pattern, or_spans)
@@ -293,6 +302,18 @@ impl Checker {
     }
 
     // --- Patterns ---
+
+    /// A `let`'s, a `for`'s or an arm's pattern, whose names are its own
+    /// (`check_whole_pattern`).
+    pub fn check_whole_pattern(
+        mut self,
+        mut fcx: FnCtx,
+        pattern: Spanned<Pattern>,
+        scrut_ty: Ty,
+    ) -> HirPattern {
+        self.pats.names = Vec::new()
+        self.check_pattern(fcx, pattern, scrut_ty)
+    }
 
     /// A pattern against a value of type `scrut_ty` (`check_pattern`).
     pub fn check_pattern(
@@ -587,10 +608,12 @@ impl Checker {
         }
     }
 
-    /// How many errors have been reported so far (`error_count`).
-    pub fn error_count(self) -> Int {
+    /// How many errors have been reported so far that put `_` in a
+    /// pattern's place: every one but a name bound twice in it (E0403),
+    /// which keeps the pattern whole (`pattern_errors`).
+    pub fn pattern_errors(self) -> Int {
         let mut n = 0
-        for d in self.diagnostics.iter() { if d.is_error() { n += 1 } }
+        for d in self.diagnostics.iter() { if d.is_error() && d.code != "E0403" { n += 1 } }
         n
     }
 
@@ -606,6 +629,15 @@ impl Checker {
         ty: Ty,
         is_mut: Bool,
     ) -> HirPattern {
+        if holds(self.pats.names.to_array(), name.value) {
+            self.error(
+                "E0403",
+                "the name `${name.value}` is already bound in this pattern",
+                name.span,
+            )
+        } else {
+            self.pats.names.push(name.value)
+        }
         // The innermost or-pattern whose first alternative is checked, and
         // its binding of this name.
         let mut has_first = false
@@ -830,12 +862,16 @@ impl Checker {
         scrut_ty: Ty,
     ) -> HirPattern {
         self.pats.frames.push(OrFrame { first: None, current: Vec::new() })
+        let before = self.pats.names.to_array()
+        let mut names = self.pats.names
         let mut out: Vec<HirPattern> = Vec::new()
         for i in 0..alts.len() {
             let alt = alts.at(i)
             let mut top = self.pats.frames.last()
             top.current = Vec::new()
+            self.pats.names = Vec::from_array(before)
             out.push(self.check_pattern(fcx, alt, scrut_ty))
+            if i == 0 { names = self.pats.names }
             let mut frame = self.pats.frames.last()
             match frame.first {
                 None => {
@@ -868,6 +904,7 @@ impl Checker {
             }
         }
         let _ = self.pats.frames.pop()
+        self.pats.names = names
         PatOr(out)
     }
 

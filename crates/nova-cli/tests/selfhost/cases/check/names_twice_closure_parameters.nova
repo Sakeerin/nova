@@ -1,0 +1,12 @@
+// A closure's parameters, given at each name as it is bound.
+fn main() {
+    let f = |a: Int, a: Int, b: Int, a: Int| a + b
+    let g = |x, x| x
+    let h = |_, _| 3
+    // Two closures, and one inside the other, each with its own list.
+    let k = |a: Int| {
+        let inner = |a: Int, b: Int| a + b
+        inner(a, a)
+    }
+    println("${f(1, 2, 3, 4)}${g(1, 2)}${h(1, 2)}${k(1)}")
+}

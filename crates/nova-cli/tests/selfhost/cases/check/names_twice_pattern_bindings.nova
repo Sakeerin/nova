@@ -1,0 +1,29 @@
+// A name bound twice in one pattern: in a tuple, a variant, nested, in a
+// `let`, a `for` and an arm, once in each alternative it repeats in, and
+// after an or-pattern, whose first alternative's names stay bound.
+fn main() {
+    let (a, a) = (1, 2)
+    let (b, (b, b)) = (1, (2, 3))
+    let mut (c, c) = (1, 2)
+    for (d, d) in [(1, 2)] { println("${d}") }
+    match Some((1, 2)) {
+        Some((e, e)) => println("${e}")
+        None => ()
+    }
+    match (1, 2) {
+        (g, g) | (g, g) => println("${g}")
+    }
+    match ((1, 2), 3) {
+        ((h, 1) | (1, h), h) => println("${h}")
+        _ => ()
+    }
+    match (3, (1, 2)) {
+        (i, (i, 1) | (1, i)) => println("${i}")
+        _ => ()
+    }
+    match ((1, 2), (3, 4)) {
+        ((j, 1) | (1, j), (j, 3) | (3, j)) => println("${j}")
+        _ => ()
+    }
+    println("${a}${b}${c}")
+}

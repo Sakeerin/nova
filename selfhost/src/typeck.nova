@@ -627,19 +627,37 @@ impl Checker {
     /// E0403 for each generic parameter whose name repeats in one
     /// declaration (`check_duplicate_generics`).
     pub fn check_duplicate_generics(mut self, generics: Vec<TypeParam>, owner: String) {
+        let mut names: Vec<Spanned<String>> = Vec::new()
+        for g in generics.iter() { names.push(g.name) }
+        self.check_duplicate_names(names, "a generic parameter of this ${owner}")
+    }
+
+    /// E0403 for each parameter whose name repeats in one list; `_` binds
+    /// nothing, so it may (`check_duplicate_params`).
+    pub fn check_duplicate_params(mut self, params: Vec<Param>, owner: String) {
+        let mut names: Vec<Spanned<String>> = Vec::new()
+        for p in params.iter() { if p.name.value != "_" { names.push(p.name) } }
+        self.check_duplicate_names(names, "a parameter of this ${owner}")
+    }
+
+    // E0403 at each name after the first of its spelling in one list, whose
+    // members are each `what`; the caller goes on as if there were no error
+    // (`check_duplicate_names`).
+    fn check_duplicate_names(mut self, names: Vec<Spanned<String>>, what: String) {
         let mut seen: Vec<String> = Vec::new()
-        for g in generics.iter() {
-            let name = g.name.value
-            if holds(seen.to_array(), name) {
-                self.error(
-                    "E0403",
-                    "the name `${name}` is already used for a generic parameter of this ${owner}",
-                    g.name.span,
-                )
+        for name in names.iter() {
+            if holds(seen.to_array(), name.value) {
+                self.name_used_twice(name, what)
             } else {
-                seen.push(name)
+                seen.push(name.value)
             }
         }
+    }
+
+    /// E0403 at `name`, which its list already uses for `what`
+    /// (`name_used_twice`).
+    pub fn name_used_twice(mut self, name: Spanned<String>, what: String) {
+        self.error("E0403", "the name `${name.value}` is already used for ${what}", name.span)
     }
 
     // E0900 for a bound on a sum type's own parameter
@@ -678,6 +696,9 @@ impl Checker {
             }
             self.enter_item(item_index)
             self.check_duplicate_generics(decl.generics, "type")
+            let mut names: Vec<Spanned<String>> = Vec::new()
+            for f in decl.fields.iter() { names.push(f.name) }
+            self.check_duplicate_names(names, "a field of this record")
             let generics = generic_scope(decl.generics)
             let bounds = self.resolve_bounds(decl.generics)
             self.expand_bounds(bounds)

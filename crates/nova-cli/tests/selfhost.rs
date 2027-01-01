@@ -69,7 +69,7 @@
 //! as S0 does: the same full dump on every input set above, the cases with
 //! both line endings too, the body fuzzer's inputs, and 45 programs nested
 //! 128 levels deep, or as deep as the parser takes them, which N checks on
-//! a 1 MB main thread; each of the type checker's 38 codes occurs, and N
+//! a 1 MB main thread; each of the type checker's 39 codes occurs, and N
 //! given a std whose items or bodies give a diagnostic checks std for each
 //! program.
 //!
@@ -4075,10 +4075,10 @@ const ITEM_CODES: [&str; 17] = [
 /// The type checker's body codes (spec 5.3 §4.4), beside the item codes
 /// ([`ITEM_CODES`]): each of the 39 occurs among the HIR dumps of the
 /// cases and the corpus.
-const BODY_CODES: [&str; 23] = [
+const BODY_CODES: [&str; 24] = [
     "E0011", "E0013", "E0014", "E0016", "E0020", "E0021", "E0022", "E0060", "E0080", "E0081",
     "E0086", "E0087", "E0094", "E0095", "E0096", "E0097", "E0098", "E0099", "E0100", "E0101",
-    "E0103", "E0104", "E0106",
+    "E0103", "E0104", "E0106", "E0403",
 ];
 
 /// The type checker's cases under `mode` (5.3a): `cases/check/` under
@@ -4480,7 +4480,7 @@ fn every_run_of_a_hir_dump_settles_e0004s_paths_on_windows() {
 /// most reach the type checker; every form the dump prints is listed,
 /// every listed form of the item part and of the functions occurs, and
 /// none of [`nova_driver::hir_dump::LATER_KINDS`]; std's parts each hold
-/// their functions and name no program's id; and each of the 38 codes
+/// their functions and name no program's id; and each of the 39 codes
 /// occurs, the item passes' E0092 only for the WASM target.
 #[test]
 fn the_hir_dumps_agree_on_std_the_corpus_and_the_cases() {

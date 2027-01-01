@@ -29,6 +29,10 @@ pub(super) struct PatState {
     /// can make mutable (E0060's note says so): its head as E0060's note
     /// quotes it, `(…)` or `W(…)`.
     pub(super) let_head: Option<String>,
+    /// The names the pattern has bound so far, for E0403. The alternatives
+    /// of an or-pattern each start from the names before it, and it leaves
+    /// its first alternative's.
+    pub(super) names: Vec<String>,
 }
 
 /// One or-pattern being checked.
@@ -131,6 +135,15 @@ impl<'a> Checker<'a> {
         ty: &Ty,
         is_mut: bool,
     ) -> hir::Pattern {
+        if self.pats.names.contains(&name.value) {
+            self.error(
+                "E0403",
+                format!("the name `{}` is already bound in this pattern", name.value),
+                name.span,
+            );
+        } else {
+            self.pats.names.push(name.value.clone());
+        }
         let first = self
             .pats
             .frames
@@ -358,10 +371,16 @@ impl<'a> Checker<'a> {
         scrut_ty: &Ty,
     ) -> hir::Pattern {
         self.pats.frames.push(OrFrame::default());
+        let before = self.pats.names.len();
+        let mut names = Vec::new();
         let mut out = Vec::new();
         for (i, alt) in alts.iter().enumerate() {
             self.pats.frames.last_mut().expect("pushed").current.clear();
+            self.pats.names.truncate(before);
             out.push(self.check_pattern(fcx, alt, scrut_ty));
+            if i == 0 {
+                names = self.pats.names.clone();
+            }
             let frame = self.pats.frames.last_mut().expect("pushed");
             match &frame.first {
                 None if i == 0 => frame.first = Some(frame.current.clone()),
@@ -389,6 +408,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.pats.frames.pop();
+        self.pats.names = names;
         hir::Pattern::Or(out)
     }
 
@@ -520,9 +540,9 @@ impl<'a> Checker<'a> {
                 Binding::Other,
             )),
             _ => {
-                let errors = self.error_count();
-                let pat = self.check_pattern(fcx, pattern, ty);
-                if self.error_count() == errors {
+                let errors = self.pattern_errors();
+                let pat = self.check_whole_pattern(fcx, pattern, ty);
+                if self.pattern_errors() == errors {
                     self.require_irrefutable(fcx, &pat, ty, pattern.span, "a `for` loop");
                 }
                 LoopBind::Pattern(pat)

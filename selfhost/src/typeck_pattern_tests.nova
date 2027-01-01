@@ -336,6 +336,37 @@ fn alternatives_bind_the_same_names_and_a_range_is_not_empty() {
 }
 
 @test
+fn a_name_bound_twice_in_one_pattern_is_e0403_once_an_alternative() {
+    let c = check_bodies_of(
+        "fn f(p: (Int, Int), q: ((Int, Int), Int)) -> Int {\n    let (a, a) = p\n    let (_, _) = p\n    let g = |b: Int, b: Int, _: Int, _: Int| b\n    match p {\n        (c, 1) | (1, c) => c\n        (d, d) | (d, d) => d\n    } + match q {\n        ((e, 1) | (1, e), e) => e\n        ((a, _), _) => a\n    }\n}\n",
+    )
+    let bound = "is already bound in this pattern"
+    let m = mismatch(
+        c,
+        [
+            "E0403 the name `a` ${bound} 63..64 here",
+            "E0403 the name `b` is already used for a parameter of this closure 110..111 here",
+            "E0403 the name `d` ${bound} 191..192 here",
+            "E0403 the name `d` ${bound} 200..201 here",
+            "E0021 unreachable alternative 196..202 this alternative is never reached",
+            "  note: an earlier arm, or an earlier alternative of this or-pattern, already matches every value this one would",
+            "E0403 the name `e` ${bound} 252..253 here",
+        ],
+    )
+    assert(m == "", m)
+}
+
+@test
+fn a_name_twice_in_a_pattern_hides_no_other_error() {
+    let c = check_bodies_of(
+        "type S = | V(Int, Int) | W\nfn f(s: S) -> Int { match s { V(a, a) => a } }\nfn g(s: S) { let V(a, a) = s }\nfn h(s: S) { for V(a, a) in [s] {} }\nfn i(s: S) -> Int { match s { _ => 1\n V(a, a) => a } }\n",
+    )
+    let mut codes = StringBuilder::new()
+    for d in c.diagnostics.iter() { codes.push("${d.code} ") }
+    assert_eq(codes.to_string(), "E0403 E0020 E0403 E0022 E0403 E0022 E0403 E0021 ")
+}
+
+@test
 fn a_string_column_needs_a_catch_all() {
     let c = check_bodies_of(
         "fn f(s: String, c: Char) -> Int {\n    match (s, c) {\n        (\"\", 'a') => 0\n        (\"a\", '\\n') => 1\n    }\n}\n",
