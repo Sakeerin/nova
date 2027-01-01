@@ -277,6 +277,18 @@ that a test panics, without resuming after it and without inspecting the
 value — is what process isolation *can* support, and is the only supported
 way to assert that something panics.
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073): a division by zero is a checked panic,** by the user's decision P1,
+which reverses this section on that one point. `1 / 0`, `1 % 0` and the
+smallest `Int` divided by -1 print `nova: panic: divide by zero`,
+`remainder by zero` or `divide overflow`, then abort, on every backend, so
+each is `Panicked` and satisfies `@test(should_panic)`. The classification
+above stands as it is, with its reasons: by the line on stderr, never by
+the exit code. The figures for `1 / 0`, `132` and `0xC000001D`, are
+history, of the illegal-instruction trap it was then. The gate fixture's
+`division_by_zero_traps` is now `an_abort_traps`, which calls C's `abort`
+and is `TRAPPED`, beside a new `division_by_zero_panics`, which is `ok`.
+
 ### Residual gaps, stated plainly rather than left to be inferred
 
 - **No per-test timeout.** A test that hangs is indistinguishable from one

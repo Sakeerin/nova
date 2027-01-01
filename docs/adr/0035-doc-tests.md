@@ -49,6 +49,12 @@ held a closure, or a function passed as a value, did not build.
      `async`, so what `main` returns is dropped, as a program drops it.
      Any other block is the body of the test function, so its last line
      is no value.
+
+     **Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+     0073):** `main` returns nothing, so nothing is dropped. A block whose
+     `main` returns a value is refused with E0601, at its line in the
+     source file, as the program it shows would be. The test's body is
+     unchanged.
    - The test is `@test fn nova_doctest`. In a program of doc test
      modules only that function is collected, so a `@test` the block
      declares does not run.

@@ -67,6 +67,14 @@ place.** Concretely, in `crates/nova-typeck/src/check.rs`:
   `self` at *any* position and the parser accepts a misplaced receiver
   (`fn f(x: Int, mut self)`). Two predicates that disagree about the same
   parameter is how `has_self` bugs happen; both scan the whole list.
+
+  **Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+  0073):** the parser no longer accepts a misplaced receiver: a method's
+  `self` that is not first, a second one, and one with a type are P0001.
+  Both still scan the whole list, since the parser keeps such a `self` in
+  the tree, which the language server has checked all the same; a program
+  with one is never built.
+
 - `hir::TraitMethod::mut_self` is the trait-side counterpart, populated in
   `collect_traits` with the identical scan. It has to be a flag on the trait
   rather than a lookup into `mut_self`, because trait dispatch resolves to

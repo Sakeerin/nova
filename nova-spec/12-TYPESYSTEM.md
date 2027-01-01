@@ -151,6 +151,22 @@ Standard Robinson:
 - `Record(d, args1) = Record(d, args2)` → unify args pairwise
 - Otherwise → mismatch error
 
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** `!` unifies with every type and binds no variable. `Var(v) = !`
+leaves `v` to the value that comes later, and marks it when it is wholly
+unsolved; §4.5 says what becomes of a marked one. An element of a tuple or
+an array, or an argument of a call through a value, that never returns
+goes into the larger type as a new marked variable, so no type is built
+with `!` inside it. A `match` has the type `!` only when every arm
+diverges; an arm that diverges is left out of the arms' unification, and
+after the last arm, if any diverged, `!` meets the result once, so the
+arms' order says nothing. The patterns of a `match` and of a `let` whose
+value never returns see a marked variable too; whether they cover every
+value is still asked of `!`. A closure literal that never returns, bound by
+a `let` with neither `mut` nor a type, and given no return type by an
+annotation or a `return`, stands where any type is wanted when it is called
+by its name; any other closure has one type.
+
 ### 4.4 Generalization (limited)
 - Functions are explicitly generic (no let-polymorphism for closures)
 - Top-level fn signatures fully annotated
@@ -161,6 +177,13 @@ After unification, unresolved numeric variables default:
 - Integer literal var → `Int`
 - Float literal var → `Float`
 - Otherwise unresolved → "cannot infer type" error with annotation suggestion
+
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** before that error, at the function's end, a variable that `!` met
+(§4.3) and that nothing solved becomes `!`, and so does each unsolved part
+of what a marked variable was solved to: no value has such a type. A
+variable `!` never met is E0011 as above. A message made before the
+function's end may show an unsolved variable as `?0`.
 
 ---
 
@@ -232,6 +255,14 @@ match opt {
     // suggestion: add arm `None => /* ... */,`
 }
 ```
+
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** an arm with a guard covers nothing, whatever the value's type. A
+`match` whose arms all have guards is E0020 also on a value whose type is
+a type parameter, or is not known where the `match` ends: it was accepted,
+and a program died there when every guard was false. One arm with no guard
+covers such a value, since its pattern can only be `_`, a name or an
+or-pattern of these. What never returns needs no arm.
 
 ### 6.3 Refutability
 - `let pattern = expr` requires irrefutable pattern (or `let else` form — v2)
@@ -317,6 +348,8 @@ types differ.
 | E0105 | One of std's inherent methods hides a program's trait method of the same name; a warning (added 2026-10-29, Phase 5.0c) |
 | E0106 | A use, outside its module, of an item marked `@deprecated`, the note in the message; a warning (added 2026-12-03, Phase 6.3) |
 | E0107 | `@deprecated` where it cannot go, twice, on an item that is not public, or without one non-empty string as its note (added 2026-12-03, Phase 6.3) |
+| E0403 | A name declared twice in one list (row added 2027-01-01, Phase 6.7c0; the code is older) |
+| E0601 | A missing or invalid `main` function (row added 2027-01-01, Phase 6.7c0; the code is older) |
 | L0001 | Any lexical error: an unexpected character, an unterminated string, interpolation or block comment, an invalid escape or numeric literal (row added 2026-10-31, Phase 5.1b; the code is older) |
 | P0001 | Any syntax error but P0002: expected one thing, found another; an unexpected end of file; chained comparisons (row added 2026-10-31, Phase 5.1b; the code is older) |
 | P0002 | This is nested too deeply (more than 128 levels): a parser code, beside P0001, any other syntax error, and L0001, any lexical error (added 2026-10-31, Phase 5.1b; `11-PARSER.md` §5) |
@@ -485,6 +518,22 @@ written; the pages hold what it would have, and each rendered diagnostic
 ends with a link to its code's page. E0003, E0030, E0031, E0040 and
 E0050 in the table above were never emitted by any release, so they
 have no page.
+
+**Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+0073):** two codes older than their rows
+(`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`
+§3.3, §3.4). **E0403** was for generic parameters, a trait's members and
+an associated type bound twice; it is now for each later name of one
+spelling in any one list: the parameters of a function, a method, a
+component, an `extern` function or a closure, a record's fields, an
+`impl`'s methods (`fn a()` beside `fn a(self)` included), and the names
+one pattern binds. `_` among parameters and in a pattern binds nothing
+and is never one; the alternatives of an or-pattern are each a list of
+their own. Nothing else changes: the checker goes on with the last
+parameter and the first field. **E0601** is a program with no `fn main`, a
+constant of that name not being one; a `main` that is generic or takes
+parameters; and, new, one whose type is not `()`, an `async fn main`'s
+being the type inside its `Future`.
 
 ---
 

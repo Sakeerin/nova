@@ -91,6 +91,14 @@ program:
    zero. (Natively, `i64::MIN / -1` can end otherwise: by `SIGFPE` on
    x86-64.) Tests run WASM builds under Node, which CI installs on all
    three systems; with `NOVA_REQUIRE_NODE=1` a test fails without it.
+
+   **Amended 2027-01-01 (branch `claude/loving-archimedes-frtf5q-67c0`, ADR
+   0073):** a division by zero and `MIN / -1` are no longer traps, native
+   or WASM: each is a panic with a message, checked in MIR, and exits with
+   134 under Node. The shim's trap path stays for a compiler's bug, held by
+   a unit test. One such bug is known: a guard that assigns the local being
+   matched can leave a `match` with no arm to run (ADR 0073 §10), which
+   still ends with `nova: trap: unreachable` and 132.
 9. **WebAssembly's limits are the program's to meet:** a function needing
    more than 50,000 locals, one per value temporary, is refused when it is
    built, naming the function. Structuring recurses once per nested join

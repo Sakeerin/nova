@@ -920,6 +920,43 @@ snapshot 80; `nova doc` takes about 0.15 s more for the second analysis.
 ADR 0072 records the departures and the figures, each measured in the prototype
 on Linux on 2026-12-23. This plan's `path:line`s stay `4fe11d55`'s.
 
+**Amended 2027-01-01 (6.7c0, branch `claude/loving-archimedes-frtf5q-67c0`,
+ADR 0073; spec
+`docs/superpowers/specs/2026-12-25-phase-6-7c0-fixes-before-the-references-design.md`):**
+6.7 is six pull requests, in order: 6.7a, 6.7b and 6.7b2, as above;
+**6.7c0,** fixes before the references; **6.7c,** the command and
+`nova.toml` references; **6.7c2,** the language reference, with its
+coverage and grammar tests. 6.7c's split is the user's Q4 of 2026-12-24;
+6.7c0 is what the research for the references found, which the user's Q1,
+Q2 and P1 to P4 have mended first, since from `1.0.0` a program that one
+release accepts stays accepted. Gate item 3's references (`:54-58`) are
+6.7c's and 6.7c2's.
+
+6.7c0 is done, in both compilers: an integer division by zero and
+`MIN / -1` panic with a message, and `MIN % -1` is 0, on every backend,
+where a release build went on with a meaningless value; a shift's amount
+is taken modulo 64 in a release build too; `main` returns nothing, and is
+no constant (E0601); a name declared twice in one list is E0403; a
+method's `self` comes first, once and untyped, a range pattern has both
+its ends, and malformed text is refused (P0001); so are a number run into
+a word, one too large and a lone carriage return (L0001). Outside the
+spec's design, by the user's decisions of 2026-12-26 and 2026-12-28: a
+value whose type is not yet known is no longer taken for one that never
+comes, which could lose it with no message, and a `match` whose arms all
+have guards is E0020 whatever its value's type, unless the value never
+comes (ADR 0073 §9). No code is new. B3, B15 and B19 stay in the backlog,
+by Q3. A loop of nothing but remainders by a variable takes 23% more
+instructions, and one by a literal none.
+The compiler written in Nova checks its source as it was at `f42ebda2` in
+0.2% more instructions. The Rust compiler's lexer takes 2% to 3% longer on
+real files; its benchmark, which measures the allocator more than the
+lexer, is over the spec's stop of 5%, and the user accepted it (ADR 0073
+§13). The change adds 6,949 lines and removes 732, these records aside,
+where the spec estimated 1,400 to 1,700 in all.
+ADR 0073 records the departures, the figures and the backlog, measured in
+the prototype on Linux from 2026-12-25 to 2026-12-29. This plan's
+`path:line`s stay `4fe11d55`'s.
+
 ### 6.8 — The book, and the site on GitHub Pages
 - **Goal:** the tutorial site, hosting the docs and the playground.
 - **Deliverables:** `nova-doc` renders a book from
