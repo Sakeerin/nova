@@ -1,0 +1,12 @@
+// An operand that panics is the program's own panic on every backend, and
+// the division around it never happens, nor its checks (6.7c0).
+
+fn unless_negative(a: Int) -> Int {
+    if a < 0 { return a / panic("negative") }
+    a + 1
+}
+
+fn main() {
+    println("before")
+    println("after ${unless_negative(1) / panic("no")}")
+}

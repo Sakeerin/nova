@@ -461,7 +461,7 @@ impl<'a> Lowerer<'a> {
                 receiver.as_deref(),
                 args,
             ),
-            K::Binary { op, lhs, rhs } => self.lower_binary(*op, lhs, rhs),
+            K::Binary { op, lhs, rhs } => self.lower_binary(e, *op, lhs, rhs),
             K::LogicalAnd { lhs, rhs } => self.lower_logical(lhs, rhs, true),
             K::LogicalOr { lhs, rhs } => self.lower_logical(lhs, rhs, false),
             K::Unary { op, expr } => {
@@ -681,6 +681,16 @@ impl<'a> Lowerer<'a> {
             MirTy::Unit => None,
             other => Some(self.new_temp(other)),
         };
+        // With an argument that never returns the call never happens, and
+        // that argument's temp holds nothing a parameter could take, as with
+        // an operand in `lower_binary`. The callee is asked for all the
+        // same, so that what is wrong with that instance is still reported.
+        if args.iter().any(diverges) {
+            if let hir::Callee::Def(def) = func {
+                self.callee_name(*def, type_args);
+            }
+            return dst.unwrap_or_else(|| self.unit_temp());
+        }
         match func {
             hir::Callee::Def(def) => {
                 let callee = self.callee_name(*def, type_args);
@@ -989,17 +999,32 @@ impl<'a> Lowerer<'a> {
         // expects.
         type_args.extend(method_type_args.iter().cloned());
         let callee = self.callee_name(target, &type_args);
-        self.push(Stmt::Call {
-            dst,
-            callee,
-            args: arg_temps,
-        });
+        // Not called with an argument that never returns (`lower_call`).
+        if !receiver.into_iter().chain(args).any(diverges) {
+            self.push(Stmt::Call {
+                dst,
+                callee,
+                args: arg_temps,
+            });
+        }
         dst.unwrap_or_else(|| self.unit_temp())
     }
 
-    fn lower_binary(&mut self, op: hir::BinOp, lhs: &hir::Expr, rhs: &hir::Expr) -> Temp {
+    fn lower_binary(
+        &mut self,
+        e: &hir::Expr,
+        op: hir::BinOp,
+        lhs: &hir::Expr,
+        rhs: &hir::Expr,
+    ) -> Temp {
         let l = self.lower_expr(lhs);
         let r = self.lower_expr(rhs);
+        // The operation never happens. The operand's temp is a unit one or
+        // holds nothing, which no backend may compute on or check, so what
+        // is left of this dead path has a temp of the result's type.
+        if diverges(lhs) || diverges(rhs) {
+            return self.new_temp(mir_ty(&e.ty));
+        }
 
         // String equality is a runtime call, not a machine instruction.
         //

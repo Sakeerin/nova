@@ -2657,6 +2657,81 @@ fn a_float_division_is_not_checked() {
     );
 }
 
+/// A binary operation on an operand that never returns is not lowered: its
+/// place is a dead one, and the operand's temp holds nothing to compute on
+/// or to check (6.7c0).
+#[test]
+fn an_operand_that_never_returns_leaves_no_operation() {
+    for body in [
+        "a / panic(\"no\")",
+        "a % { return 1 }",
+        "a * panic(\"no\")",
+        "{ return 1 } / a",
+        "if a == panic(\"no\") { 1 } else { 2 }",
+        "let mut n = a\n n /= panic(\"no\")\n n",
+        "if \"s\" == panic(\"no\") { 1 } else { 2 }",
+    ] {
+        let mir = mir_for(&format!(
+            "fn f(a: Int) -> Int {{ {body} }}\nfn main() {{ println(\"${{f(7)}}\") }}"
+        ));
+        let stmts = stmts_of(&mir, "f");
+        let computes = stmts
+            .iter()
+            .any(|s| matches!(s, nova_mir::Stmt::Bin { .. }));
+        assert!(!computes, "{body}: {stmts:?}");
+        assert_eq!(count_rt(&stmts, nova_mir::RtFunc::StrEq), 0, "{body}");
+    }
+}
+
+/// Nor does a call with an argument that never returns: a function's, a
+/// builtin's, a closure's, an inherent or a trait method's. What stands
+/// before the argument is still called. MIR asks the same of a trait
+/// method's receiver, which no body here holds: no source is known to give
+/// it one that never returns.
+#[test]
+fn an_argument_that_never_returns_leaves_no_call() {
+    for body in [
+        "g(h(), panic(\"no\"))",
+        "g(h(), { return 1 })",
+        "{ let f = |x: Int, y: Int| x + y\n f(h(), panic(\"no\")) }",
+        "R { v: h() }.own(panic(\"no\"))",
+        "R { v: h() }.its(panic(\"no\"))",
+        "{ h()\n println(panic(\"no\"))\n 1 }",
+    ] {
+        let mir = mir_for(&format!(
+            "record R {{ v: Int }}\ntrait T {{ fn its(self, n: Int) -> Int }}\n\
+             impl R {{ fn own(self, n: Int) -> Int {{ self.v + n }} }}\n\
+             impl T for R {{ fn its(self, n: Int) -> Int {{ self.v - n }} }}\n\
+             fn g(a: Int, b: Int) -> Int {{ a + b }}\nfn h() -> Int {{ 3 }}\n\
+             fn f(a: Int) -> Int {{ {body} }}\nfn main() {{ println(\"${{f(7)}}\") }}"
+        ));
+        let stmts = stmts_of(&mir, "f");
+        let called: Vec<&str> = stmts
+            .iter()
+            .filter_map(|s| match s {
+                nova_mir::Stmt::Call { callee, .. } => Some(callee.as_str()),
+                nova_mir::Stmt::CallIndirect { .. } => Some("indirect"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(called.len(), 1, "{body}: {called:?}");
+        assert!(called[0].starts_with("h."), "{body}: {called:?}");
+        assert_eq!(count_rt(&stmts, nova_mir::RtFunc::Println), 0, "{body}");
+        // The function that is not called is lowered all the same.
+        let named = if body.starts_with("g(") {
+            Some("g.")
+        } else if body.contains(".own(") {
+            Some("own.")
+        } else {
+            None
+        };
+        if let Some(named) = named {
+            let names: Vec<&str> = mir.functions.iter().map(|f| f.name.as_str()).collect();
+            assert!(names.iter().any(|n| n.contains(named)), "{body}: {names:?}");
+        }
+    }
+}
+
 /// `src`'s first MIR diagnostic, as `code: message | label | notes`; empty
 /// when it lowers.
 fn first_diagnostic(src: &str) -> String {

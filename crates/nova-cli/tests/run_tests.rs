@@ -14155,7 +14155,7 @@ fn int_arithmetic_edges_runs() {
     golden_three_ways("int_arithmetic_edges", true);
 }
 
-/// `tests/runtime/<name>.nova`, then `main`s that divide as `forms` say,
+/// `tests/runtime/<name>.nova`, then `main`s that hold each of `forms`,
 /// each printing `before` first, under `nova run`, `nova build` and, with
 /// `NOVA_REQUIRE_CLANG=1`, `nova build --release`: each keeps what it
 /// printed, writes `message` alone on standard error, and fails. How it
@@ -14251,6 +14251,59 @@ fn a_division_that_overflows_panics_with_its_message() {
             "let mut n = MIN\n    n /= -1\n    println(\"${n}\")",
         ],
         "nova: panic: divide overflow",
+    );
+}
+
+/// A binary operation on an operand that never returns (6.7c0), under
+/// `nova run`, `nova build` and GC stress: the operands run in order up to
+/// the one that leaves by `return`, `break` or `continue`, and a function
+/// that holds one builds where it is not reached too, which no native
+/// backend did; `release_golden_suite` builds it with `--release`.
+#[test]
+fn operands_that_never_return_runs() {
+    golden_three_ways("operands_that_never_return", true);
+}
+
+/// The same with an operand that panics: its message alone, never the
+/// division's, for each kind of operator and place.
+#[test]
+fn an_operand_that_panics_is_the_programs_panic() {
+    a_division_panics(
+        "operand_that_panics",
+        &[
+            "let a = 7\n    println(\"${a / panic(\"no\")}\")",
+            "let a = 7\n    println(\"${a % panic(\"no\")}\")",
+            "let a = 7\n    println(\"${a * panic(\"no\")}\")",
+            "let a = 7\n    println(\"${a == panic(\"no\")}\")",
+            "let a = 7.0\n    println(\"${a / panic(\"no\")}\")",
+            "let a = 7\n    let _x = panic(\"no\") / a",
+            "let mut a = 7\n    a /= panic(\"no\")\n    println(\"${a}\")",
+            "let mut xs = [6, 7]\n    xs[1] %= panic(\"no\")\n    println(\"${xs[1]}\")",
+        ],
+        "nova: panic: no",
+    );
+}
+
+/// An argument that panics, in each kind of call, and what panics where a
+/// variant, a tuple or an array takes a value: its message alone, and
+/// nothing of what takes it.
+#[test]
+fn an_argument_that_panics_is_the_programs_panic() {
+    a_division_panics(
+        "argument_that_panics",
+        &[
+            "println(panic(\"no\"))",
+            "let f = |x: Int, y: Int| x + y\n    println(\"${f(1, panic(\"no\"))}\")",
+            "let f = |x: Int| panic(\"no\")\n    let n: Int = f(1)\n    println(\"${n}\")",
+            "println(\"${\"abc\".slice(1, panic(\"no\"))}\")",
+            "println(\"${[1, 2].iter().map(|x| panic(\"no\")).fold(0, |a, b| a + b)}\")",
+            "let b: Option<Int> = Some(panic(\"no\"))\n    println(\"${b.unwrap()}\")",
+            "let t: (Int, String) = (1, panic(\"no\"))\n    println(t.1)",
+            "let f = |x: Int| -> Int { panic(\"no\") }\n    println(\"${f(1)}\")",
+            "let f = |x: Int| -> String { panic(\"no\") }\n    println(\"${f(1).len()}\")",
+            "for x in [panic(\"no\")] { match x { Some(w) => println(\"w\"), None => println(\"n\") } }",
+        ],
+        "nova: panic: no",
     );
 }
 

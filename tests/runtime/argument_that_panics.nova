@@ -1,0 +1,18 @@
+// An argument that panics is the program's own panic on every backend, and
+// the call around it never happens (6.7c0). The type of `xs`'s elements is
+// known only after the call.
+
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn unless_negative(a: Int) -> Int {
+    if a < 0 { return add(a, panic("negative")) }
+    a + 1
+}
+
+fn main() {
+    println("before")
+    let mut xs = Vec::new()
+    if unless_negative(1) == 2 { xs.push(panic("no")) }
+    let n: Int = xs.pop().unwrap()
+    println("after ${n}")
+}

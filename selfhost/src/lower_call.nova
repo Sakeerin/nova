@@ -191,6 +191,17 @@ impl Lowerer {
         for i in 0..args.len() { arg_temps.push(self.lower_expr(args.at(i))) }
         let ret_class = mir_ty(e.ty)
         let dst = if ret_class == MIR_UNIT { -1 } else { self.new_temp(ret_class) }
+        // With an argument that never returns the call never happens, and
+        // that argument's temp holds nothing a parameter could take, as with
+        // an operand in `lower_binary`. The callee is asked for all the same,
+        // so that what is wrong with that instance is still reported.
+        if any_diverges(args) {
+            match func {
+                CalleeDef(def) => { let _ = self.callee_name(def, type_args) }
+                _ => ()
+            }
+            return if dst < 0 { self.unit_temp() } else { dst }
+        }
         match func {
             CalleeDef(def) => {
                 let callee = self.callee_name(def, type_args)
@@ -290,15 +301,24 @@ impl Lowerer {
         let mut all = type_args
         for t in method_type_args.iter() { all.push(t) }
         let callee = self.callee_name(target, all)
-        self.push(SCall(dst, callee, arg_temps))
+        // Not called with an argument that never returns (`lower_call`).
+        let mut dead = any_diverges(args)
+        match receiver {
+            Some(r) => if diverges(r) { dead = true }
+            None => ()
+        }
+        if !dead { self.push(SCall(dst, callee, arg_temps)) }
         if dst >= 0 { dst } else { self.unit_temp() }
     }
 
     /// A binary operation (`lower_binary`): string equality and `+` are
-    /// runtime calls, a unit comparison a constant, every other one `Bin`.
-    pub fn lower_binary(mut self, op: HirBinOp, lhs: HirExpr, rhs: HirExpr) -> Int {
+    /// runtime calls, a unit comparison a constant, every other one `Bin`;
+    /// with an operand that never returns there is no operation, only a temp
+    /// of the result's type for what is left of the dead path.
+    pub fn lower_binary(mut self, e: HirExpr, op: HirBinOp, lhs: HirExpr, rhs: HirExpr) -> Int {
         let l = self.lower_expr(lhs)
         let r = self.lower_expr(rhs)
+        if diverges(lhs) || diverges(rhs) { return self.new_temp(mir_ty(e.ty)) }
         let is_string = match lhs.ty {
             TyString => true
             _ => false
@@ -492,6 +512,12 @@ impl Lowerer {
         self.push(SBin(dst, op, OC_INT, lhs, rhs))
         dst
     }
+}
+
+// Whether one of `args` never returns.
+fn any_diverges(args: Vec<HirExpr>) -> Bool {
+    for a in args.iter() { if diverges(a) { return true } }
+    false
 }
 
 /// Whether `op` compares, giving a `Bool`.
