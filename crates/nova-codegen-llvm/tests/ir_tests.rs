@@ -232,6 +232,33 @@ fn an_int_remainder_by_minus_one_divides_by_one() {
     assert_well_formed(&ir);
 }
 
+/// A shift's amount is masked to its low six bits (6.7c0, ADR 0073), so
+/// modulo 64, as every other backend takes it: LLVM's `shl` and `ashr` give
+/// poison past 63.
+#[test]
+fn a_shifts_amount_is_masked() {
+    let ir = ir_for(
+        "fn left(a: Int, b: Int) -> Int { a << b }\n\
+         fn right(a: Int, b: Int) -> Int { a >> b }\n\
+         fn main() { println(\"${left(1, 65)} ${right(256, 65)}\") }",
+    );
+    for (name, instr) in [("\"left", "shl"), ("\"right", "ashr")] {
+        let body = function_body(&ir, name);
+        let lines: Vec<&str> = body.lines().map(str::trim).collect();
+        let at = lines
+            .iter()
+            .position(|l| l.contains(&format!(" = {instr} i64 ")))
+            .unwrap_or_else(|| panic!("no `{instr}`:\n{body}"));
+        let (masked, rest) = lines[at - 1]
+            .split_once(" = and i64 ")
+            .unwrap_or_else(|| panic!("no `and`:\n{body}"));
+        assert!(rest.ends_with(", 63"), "{body}");
+        assert!(lines[at].ends_with(&format!(", {masked}")), "{body}");
+    }
+    assert_eq!(ir.matches(" = and i64 ").count(), 2, "{ir}");
+    assert_well_formed(&ir);
+}
+
 /// The `.ll` emitter writes each float constant as the hex of its bits,
 /// which is what `Float.to_bits` gives at run time (5.0 spec §5.4): every
 /// literal `tests/runtime/float_bits.nova` shows is in its IR as the hex its

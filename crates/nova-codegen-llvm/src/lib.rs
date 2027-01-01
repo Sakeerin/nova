@@ -712,19 +712,27 @@ impl<'a> FnEmit<'a> {
             (_, Shr) => "ashr",
             (_, Eq | Ne | Lt | Le | Gt | Ge) => unreachable!("handled as comparison above"),
         };
-        // `srem` is undefined for `MIN` by -1, whose remainder is 0, as it is
-        // by 1: a divisor of -1 becomes 1. MIR checked for zero, and for `/`
-        // for `MIN` by -1 too (6.7c0, ADR 0073).
-        let r = if instr == "srem" {
-            let minus = self.fresh();
-            self.line(format!("  {minus} = icmp eq {opnd} {r}, -1"));
-            let safe = self.fresh();
-            self.line(format!(
-                "  {safe} = select i1 {minus}, {opnd} 1, {opnd} {r}"
-            ));
-            safe
-        } else {
-            r.to_string()
+        // Two of LLVM's operations are undefined where Nova's have an answer
+        // (6.7c0, ADR 0073). `srem` for `MIN` by -1, whose remainder is 0, as
+        // it is by 1: a divisor of -1 becomes 1; MIR checked for zero, and
+        // for `/` for `MIN` by -1 too. `shl` and `ashr` past 63: Nova takes
+        // the amount modulo 64.
+        let r = match instr {
+            "srem" => {
+                let minus = self.fresh();
+                self.line(format!("  {minus} = icmp eq {opnd} {r}, -1"));
+                let safe = self.fresh();
+                self.line(format!(
+                    "  {safe} = select i1 {minus}, {opnd} 1, {opnd} {r}"
+                ));
+                safe
+            }
+            "shl" | "ashr" => {
+                let masked = self.fresh();
+                self.line(format!("  {masked} = and {opnd} {r}, 63"));
+                masked
+            }
+            _ => r.to_string(),
         };
         let d = self.fresh();
         self.line(format!("  {d} = {instr} {opnd} {l}, {r}"));

@@ -1,0 +1,41 @@
+// `<<` and `>>` (6.7c0, ADR 0073): by names, literals past 63 and a
+// negative one, constants and calls; compound, on a name, a field and an
+// element; and in an `async fn`. The `.ll` masks each amount, and MIR is as
+// written.
+
+const BY: Int = 65
+
+record R { v: Int }
+
+fn by_names(a: Int, b: Int) -> Int { (a << b) + (a >> b) }
+
+fn by_literals(a: Int) -> Int { (a << 3) + (a << 64) + (a >> 65) + (a << -1) }
+
+fn by_a_constant(a: Int) -> Int { (a << BY) ^ (a >> BY) ^ (a << by_names(a, 1)) }
+
+fn compound(a: Int, b: Int) -> Int {
+    let mut n = a
+    n <<= b
+    n >>= 1
+    let mut r = R { v: a }
+    r.v <<= b
+    r.v >>= 70
+    let mut xs = [a, b]
+    xs[0] <<= 2
+    xs[1] >>= b
+    n + r.v + xs[0] + xs[1]
+}
+
+async fn give(n: Int) -> Int { n }
+
+async fn awaited(a: Int, b: Int) -> Int {
+    let before = a << b
+    let mut n = give(before).await >> give(b).await
+    n <<= give(65).await
+    n + (before >> b)
+}
+
+async fn main() {
+    println("${by_names(7, 2)} ${by_literals(7)} ${by_a_constant(7)}")
+    println("${compound(7, 2)} ${awaited(7, 2).await}")
+}

@@ -1,10 +1,12 @@
-// `Int`'s `/` and `%` at their edges (6.7c0, ADR 0073): every backend gives
-// one answer, `nova build --release` included. `/` truncates toward zero and
-// `%` takes the left operand's sign; `MIN % -1` is 0, the mathematical
-// remainder, though the CPU's own instruction stops there and LLVM's is
-// undefined. Each is computed on constants, which an optimiser folds, on
-// values from a function, which it may or may not inline, and in an
-// `async fn` after an `.await`, where they are read back from its state.
+// `Int`'s `/`, `%`, `<<` and `>>` at their edges (6.7c0, ADR 0073): every
+// backend gives one answer, `nova build --release` included. `/` truncates
+// toward zero and `%` takes the left operand's sign; `MIN % -1` is 0, the
+// mathematical remainder, though the CPU's own instruction stops there and
+// LLVM's is undefined. A shift's amount is taken modulo 64, a negative one
+// too, though LLVM's shifts are undefined past 63. Each is computed on
+// constants, which an optimiser folds, on values from a function, which it
+// may or may not inline, and in an `async fn` after an `.await`, where they
+// are read back from its state.
 // The divisions that panic are in `divide_by_zero.nova`,
 // `remainder_by_zero.nova` and `divide_overflow.nova`.
 
@@ -24,6 +26,14 @@ fn constants() {
     show(at, "-7 % 2", -7 % 2)
     show(at, "7 / -2", 7 / -2)
     show(at, "7 % -2", 7 % -2)
+    show(at, "1 << 63", 1 << 63)
+    show(at, "1 << 64", 1 << 64)
+    show(at, "1 << 65", 1 << 65)
+    show(at, "1 << -1", 1 << -1)
+    show(at, "MIN >> 63", MIN >> 63)
+    show(at, "256 >> 64", 256 >> 64)
+    show(at, "256 >> 65", 256 >> 65)
+    show(at, "MIN >> -1", MIN >> -1)
 }
 
 fn divided(from: String, min: Int, seven: Int, two: Int, one: Int) {
@@ -47,6 +57,25 @@ fn divided(from: String, min: Int, seven: Int, two: Int, one: Int) {
     show(from, "7 %= 2, in an array", xs[1])
 }
 
+fn shifted(from: String, one: Int, by: Int) {
+    show(from, "1 << 63", one << by)
+    show(from, "1 << 64", one << (by + 1))
+    show(from, "1 << 65", one << (by + 2))
+    show(from, "1 << -1", one << (by - 64))
+    show(from, "MIN >> 63", MIN >> by)
+    show(from, "256 >> 64", 256 >> (by + 1))
+    show(from, "256 >> 65", 256 >> (by + 2))
+    show(from, "MIN >> -1", MIN >> (by - 64))
+    let mut n = one
+    n <<= by + 3
+    show(from, "1 <<= 66", n)
+    n >>= by + 2
+    show(from, "4 >>= 65", n)
+    let mut xs = [one]
+    xs[0] <<= by + 4
+    show(from, "1 <<= 67, in an array", xs[0])
+}
+
 async fn give(n: Int) -> Int { n }
 
 async fn after_awaits() {
@@ -64,10 +93,17 @@ async fn after_awaits() {
         show(at, "${left} % 10", left % by)
         left /= by
     }
+    show(at, "1 << 65", give(1).await << give(65).await)
+    show(at, "MIN >> -1", min >> minus_one)
+    n = give(1).await
+    n <<= give(66).await
+    n >>= give(65).await
+    show(at, "1 <<= 66 >>= 65", n)
 }
 
 fn main() {
     constants()
     divided("values", MIN, 7, 2, 1)
+    shifted("values", 1, 63)
     block_on(after_awaits())
 }
