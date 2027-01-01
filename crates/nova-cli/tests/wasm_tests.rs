@@ -2248,6 +2248,8 @@ mod gate {
         float_remainder,
         int_arithmetic_edges,
         operands_that_never_return,
+        match_before_its_type_is_known,
+        never_before_a_value,
         // `std/regex` (6.4): Nova over existing MIR, so WASM needs nothing.
         regex_api,
         regex_errors,

@@ -83,6 +83,9 @@ impl Checker {
         span: Span,
     ) -> HirExpr {
         let scrut = self.check_expr(fcx, scrutinee)
+        // `!` takes any pattern and gives what it binds no type, so the arms
+        // see a variable that `!` met.
+        let matched_ty = fcx.icx.part(scrut.ty)
         let result_ty = fcx.icx.fresh()
         let mut hir_arms: Vec<HirArm> = Vec::new()
         // Each arm's normalized pattern, for the exhaustiveness and
@@ -92,11 +95,13 @@ impl Checker {
         // would report the arms after it unreachable, so the analysis is
         // skipped.
         let mut bad_pattern = false
+        let mut diverges = true
+        let mut some_diverge = false
         for arm in arms.iter() {
             let guarded = arm.guard.is_some()
             fcx.scopes.push(Map::new())
             let errors = self.pattern_errors()
-            let pattern = self.check_whole_pattern(fcx, arm.pattern, scrut.ty)
+            let pattern = self.check_whole_pattern(fcx, arm.pattern, matched_ty)
             if self.pattern_errors() > errors { bad_pattern = true }
             let upat = to_useful_pat(pattern)
             let mut or_spans: Vec<Vec<Span>> = Vec::new()
@@ -112,12 +117,14 @@ impl Checker {
             }
             let body = self.check_expr(fcx, arm.body)
             let _ = fcx.scopes.pop()
-            // A diverging arm imposes no constraint on the result type.
-            let diverges = match fcx.icx.apply(body.ty) {
+            // A diverging arm says nothing of the result type; any other
+            // gives the match a value, whether its type is known here or not.
+            let never = match fcx.icx.apply(body.ty) {
                 TyNever => true
                 _ => false
             }
-            if !diverges && !fcx.icx.unify(body.ty, result_ty) {
+            if never { some_diverge = true } else { diverges = false }
+            if !never && !fcx.icx.unify(body.ty, result_ty) {
                 self.error(
                     "E0010",
                     "match arms have incompatible types: expected `${self.show(result_ty, fcx)}`, found `${self.show(body.ty, fcx)}`",
@@ -137,13 +144,14 @@ impl Checker {
                 HirArm { pattern: pattern, guard: guard, body: body, span: arm.pattern.span },
             )
         }
+        // `!` meets the result once every arm has said its type, so that the
+        // arms' order tells nothing: only a result no arm gave a type may
+        // fall to `!`.
+        if some_diverge { let _ = fcx.icx.unify(result_ty, TyNever) }
         if !bad_pattern { self.check_match_usefulness(fcx, scrut, arm_pats, span) }
-        // If every arm diverged the result was never constrained; it is then
-        // itself `Never`.
-        let ty = match fcx.icx.apply(result_ty) {
-            TyVar(_) => TyNever
-            _ => result_ty
-        }
+        // `!` only when every arm diverges: a result that is still a variable
+        // is a value whose type comes later.
+        let ty = if diverges { TyNever } else { result_ty }
         HirExpr { kind: EkMatch(scrut, hir_arms), ty: ty, span: span }
     }
 

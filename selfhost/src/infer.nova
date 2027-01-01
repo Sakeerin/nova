@@ -13,11 +13,12 @@
 import hir
 
 /// A function body's inference variables and their solutions
-/// (`InferCtx`): `vars[v]` is what `?v` is bound to, or `None`.
-pub record InferCtx { pub vars: Vec<Option<Ty>> }
+/// (`InferCtx`): `vars[v]` is what `?v` is bound to, or `None`, and
+/// `met_never` the variables `!` met while they were unsolved.
+pub record InferCtx { pub vars: Vec<Option<Ty>>, met_never: Vec<Int> }
 
 /// No variable yet (`InferCtx::default`).
-pub fn new_infer() -> InferCtx { InferCtx { vars: Vec::new() } }
+pub fn new_infer() -> InferCtx { InferCtx { vars: Vec::new(), met_never: Vec::new() } }
 
 impl InferCtx {
     /// A new unsolved variable (`fresh`).
@@ -91,11 +92,21 @@ impl InferCtx {
 
     /// Unify `a` and `b`, binding variables; `false` on a mismatch, which
     /// the caller reports (`unify`). `!` and the error type unify with
-    /// anything; a projection only with the same projection.
+    /// anything; a projection only with the same projection. `!` binds no
+    /// variable, since what never returns says nothing of the type of the
+    /// place it stands in: the variable is remembered for `settle_never`.
     pub fn unify(mut self, a: Ty, b: Ty) -> Bool {
         let a = self.shallow_resolve(a)
         let b = self.shallow_resolve(b)
         match (a, b) {
+            (TyVar(v), TyNever) => {
+                self.met_never.push(v)
+                true
+            }
+            (TyNever, TyVar(v)) => {
+                self.met_never.push(v)
+                true
+            }
             (TyVar(v), _) => {
                 match b {
                     TyVar(w) => if v == w { return true }
@@ -148,5 +159,35 @@ impl InferCtx {
             i += 1
         }
         true
+    }
+
+    /// `ty`, an expression's type, as a part of a larger one: `!` there is a
+    /// fresh variable that `!` met, since `unify` passes over a `!` inside a
+    /// type and the type would keep it (`part`).
+    pub fn part(mut self, ty: Ty) -> Ty {
+        match self.shallow_resolve(ty) {
+            TyNever => {
+                let v = self.fresh()
+                let _ = self.unify(v, TyNever)
+                v
+            }
+            _ => ty
+        }
+    }
+
+    /// Each variable still unsolved that `!` met, or that stands in what one
+    /// it met was bound to, becomes `!`: once a function, after all of its
+    /// unification and before its types are read for the last time
+    /// (`settle_never`). No value ever came to such a variable's type, so an
+    /// expression of that type cannot return.
+    pub fn settle_never(mut self) {
+        let mut met: Vec<Ty> = Vec::new()
+        for v in self.met_never.iter() { met.push(TyVar(v)) }
+        for v in 0..self.vars.len() {
+            if self.vars.at(v).is_none() && self.occurs_any(v, met) {
+                self.vars.set(v, Some(TyNever))
+            }
+        }
+        self.met_never = Vec::new()
     }
 }

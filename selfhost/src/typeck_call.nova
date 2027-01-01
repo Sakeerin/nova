@@ -150,7 +150,7 @@ impl Checker {
         let checked = self.check_args(fcx, args)
         let ret = fcx.icx.fresh()
         let mut params: Vec<Ty> = Vec::new()
-        for a in checked.iter() { params.push(a.ty) }
+        for a in checked.iter() { params.push(fcx.icx.part(a.ty)) }
         let expected = TyFn(params, ret)
         if !fcx.icx.unify(callee_expr.ty, expected) {
             self.error(
@@ -163,10 +163,18 @@ impl Checker {
         // Through a local, or a new one bound to the callee first, which is
         // evaluated before the arguments.
         match callee_expr.kind {
-            EkLocal(local) => return HirExpr {
-                kind: EkCall(CalleeLocal(local), Vec::new(), checked),
-                ty: ret,
-                span: span,
+            EkLocal(local) => {
+                let call = HirExpr {
+                    kind: EkCall(CalleeLocal(local), Vec::new(), checked),
+                    ty: ret,
+                    span: span,
+                }
+                if !int_in(fcx.never_returning, local) { return call }
+                // `{ die("no"); }`, typed `!`: the call keeps the closure's
+                // own type, and nothing here asks what that is.
+                let mut stmts: Vec<HirExpr> = Vec::new()
+                stmts.push(call)
+                return HirExpr { kind: EkBlock(stmts, None), ty: TyNever, span: span }
             }
             _ => ()
         }

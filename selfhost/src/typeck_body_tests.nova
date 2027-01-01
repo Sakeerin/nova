@@ -54,6 +54,79 @@ fn never_unifies_with_anything() {
     assert(cx.unify(TyString, TyNever), "it unifies")
 }
 
+// `!` binds nothing, on either side: the value that comes next does.
+@test
+fn never_leaves_a_variable_to_the_next_value() {
+    let mut cx = new_infer()
+    let v = cx.fresh()
+    let w = cx.fresh()
+    assert(cx.unify(v, TyNever), "it unifies")
+    assert(cx.unify(TyNever, w), "it unifies")
+    assert(ty_eq(cx.apply(v), v), "it is not bound")
+    assert(cx.unify(v, TyInt), "it unifies")
+    assert(cx.unify(TyString, w), "it unifies")
+    cx.settle_never()
+    assert(ty_eq(cx.apply(v), TyInt), "the value's type")
+    assert(ty_eq(cx.apply(w), TyString), "the value's type")
+}
+
+// One that nothing else solves is `!` once settled, whichever of two
+// variables made one met it, and whether before or after; one that never met
+// it stays unsolved.
+@test
+fn a_variable_only_never_met_settles_to_never() {
+    for i in 0..8 {
+        let mut cx = new_infer()
+        let v = cx.fresh()
+        let w = cx.fresh()
+        let other = cx.fresh()
+        let met = if i % 2 == 0 { v } else { w }
+        let late = i >= 4
+        if !late { assert(cx.unify(met, TyNever), "it unifies") }
+        let one = if i / 2 % 2 == 0 { cx.unify(v, w) } else { cx.unify(w, v) }
+        assert(one, "it unifies")
+        if late { assert(cx.unify(met, TyNever), "it unifies") }
+        cx.settle_never()
+        assert(ty_eq(cx.apply(v), TyNever), "${i}: the first")
+        assert(ty_eq(cx.apply(w), TyNever), "${i}: the second")
+        assert(ty_eq(cx.apply(other), other), "${i}: the other")
+    }
+}
+
+// A part of a larger type that never returns is a variable, solved by the
+// part that stands in its place later; any other part is itself.
+@test
+fn never_as_a_part_is_a_variable() {
+    let mut cx = new_infer()
+    assert(ty_eq(cx.part(TyInt), TyInt), "itself")
+    let a = cx.part(TyNever)
+    let b = cx.part(TyNever)
+    let pair = TyTuple(tys([a, b]))
+    assert(cx.unify(pair, TyTuple(tys([TyInt, TyNever]))), "it unifies")
+    cx.settle_never()
+    assert(ty_eq(cx.apply(pair), TyTuple(tys([TyInt, TyNever]))), "each its own")
+}
+
+// So is each unsolved part of what one it met was solved to; a part that was
+// solved keeps its type, and what is no part of it is left.
+@test
+fn settling_reaches_the_parts_of_what_never_met() {
+    let mut cx = new_infer()
+    let v = cx.fresh()
+    let a = cx.fresh()
+    let b = cx.fresh()
+    let other = cx.fresh()
+    assert(cx.unify(v, TyNever), "it unifies")
+    let f = TyFn(tys([a, TyArray(b)]), TyTuple(tys([TyInt, a])))
+    assert(cx.unify(v, f), "it unifies")
+    assert(cx.unify(b, TyBool), "it unifies")
+    cx.settle_never()
+    assert(ty_eq(cx.apply(a), TyNever), "a part nothing solved")
+    assert(ty_eq(cx.apply(b), TyBool), "a part a value solved")
+    assert(ty_eq(cx.apply(other), other), "no part of it")
+    assert(!has_vars(cx.apply(v)), "none is left")
+}
+
 @test
 fn fn_types_unify_structurally() {
     let mut cx = new_infer()

@@ -26,6 +26,8 @@ mod items;
 #[cfg(test)]
 mod lang_tests;
 #[cfg(test)]
+mod never_tests;
+#[cfg(test)]
 mod pattern_tests;
 mod patterns;
 #[cfg(test)]
@@ -337,6 +339,9 @@ struct FnCtx {
     /// Closure / wrapper functions lifted out while checking this function's
     /// body; finalized with this context's `icx` and then emitted.
     pending_closures: Vec<hir::Function>,
+    /// The locals an immutable `let` bound to a closure that never returns,
+    /// so that calling one is an expression that never returns.
+    never_returning: Vec<LocalId>,
     /// Whether the body being checked is `main`'s or a `@test` function's,
     /// which return `()`: E0099's note says so. `false` inside a closure.
     entry: bool,
@@ -3510,6 +3515,7 @@ impl<'a> Checker<'a> {
             loop_depth: 0,
             in_async: f.is_async,
             pending_closures: Vec::new(),
+            never_returning: Vec::new(),
             entry: name == "main" || f.attrs.iter().any(|a| a.name.value == "test"),
             in_const: false,
         };
@@ -3548,24 +3554,30 @@ impl<'a> Checker<'a> {
             takes_env: false,
             capture_count: 0,
             params: f.params.len() as u32,
-            locals: fcx.locals,
+            locals: std::mem::take(&mut fcx.locals),
             ret_ty: sig.ret,
             is_async: f.is_async,
             is_component: f.is_component,
             body,
             span: f.name.span,
         };
-        self.finalize_function(&mut func, &fcx.icx);
-        self.note_local_types(&func.locals, &names);
-        // Finalize and emit any closures/wrappers lifted from this body,
-        // using the same inference context so their types resolve.
+        self.finalize_body(&mut func, fcx, &names);
+        Some(func)
+    }
+
+    /// The end of `func`'s inference: the variables only `Never` met become
+    /// `Never`, then every type of the function, and of the closures and
+    /// wrappers lifted from its body, is read for the last time.
+    fn finalize_body(&mut self, func: &mut hir::Function, mut fcx: FnCtx, names: &[String]) {
+        fcx.icx.settle_never();
+        self.finalize_function(func, &fcx.icx);
+        self.note_local_types(&func.locals, names);
         let mut closures = std::mem::take(&mut fcx.pending_closures);
         for c in &mut closures {
             self.finalize_function(c, &fcx.icx);
-            self.note_local_types(&c.locals, &names);
+            self.note_local_types(&c.locals, names);
         }
         self.extra_functions.append(&mut closures);
-        Some(func)
     }
 
     /// Allocate a fresh synthetic `DefId` for a closure/wrapper function.
@@ -3603,6 +3615,7 @@ impl<'a> Checker<'a> {
             // has no `is_async` field), so `.await` is always illegal in one.
             in_async: false,
             pending_closures: Vec::new(),
+            never_returning: Vec::new(),
             entry: false,
             in_const: true,
         };
@@ -3626,21 +3639,14 @@ impl<'a> Checker<'a> {
             takes_env: false,
             capture_count: 0,
             params: 0,
-            locals: fcx.locals,
+            locals: std::mem::take(&mut fcx.locals),
             ret_ty: sig.ret,
             is_async: false,
             is_component: false,
             body: value,
             span: value_ast.span,
         };
-        self.finalize_function(&mut func, &fcx.icx);
-        self.note_local_types(&func.locals, &[]);
-        let mut closures = std::mem::take(&mut fcx.pending_closures);
-        for cl in &mut closures {
-            self.finalize_function(cl, &fcx.icx);
-            self.note_local_types(&cl.locals, &[]);
-        }
-        self.extra_functions.append(&mut closures);
+        self.finalize_body(&mut func, fcx, &[]);
         Some(func)
     }
 
@@ -3751,15 +3757,18 @@ impl<'a> Checker<'a> {
                     };
                     let mut value = self.check_expr(fcx, init);
                     self.judge_split(fcx, &value, next);
+                    let mut bound_ty = value.ty.clone();
                     if let Some(annot) = ty {
                         let annot_ty =
                             self.convert_ty(annot, &fcx.generics.clone(), &fcx.param_bounds);
                         // Normalization seam: a projection written in a `let`
                         // annotation. Needed twice over — for the unify just
-                        // below, and because `value.ty = annot_ty` *replaces* the
-                        // initializer's type with the annotation, so an
-                        // unnormalized projection would become the binding's type
-                        // and propagate to every later use of the local.
+                        // below, and because the annotation *replaces* the
+                        // initializer's type, so an unnormalized projection would
+                        // become the binding's type and propagate to every later
+                        // use of the local. An initializer that never returns
+                        // stays `Never`: there is no value of the annotation's
+                        // type to bind.
                         let annot_ty = self.normalize(&annot_ty, annot.span);
                         if !fcx.icx.unify(&value.ty, &annot_ty) {
                             self.error(
@@ -3772,7 +3781,10 @@ impl<'a> Checker<'a> {
                                 init.span,
                             );
                         }
-                        value.ty = annot_ty;
+                        if !matches!(fcx.icx.apply(&value.ty), Ty::Never) {
+                            value.ty = annot_ty.clone();
+                        }
+                        bound_ty = annot_ty;
                     }
                     let (name, pat_mut, name_span) = match &pattern.value {
                         ast::Pattern::Ident { is_mut, name } => {
@@ -3786,14 +3798,16 @@ impl<'a> Checker<'a> {
                             self.pats.mutable = *is_mut;
                             self.pats.let_head = Some(patterns::let_head(&pattern.value));
                             let errors = self.pattern_errors();
-                            let pat = self.check_whole_pattern(fcx, pattern, &value.ty);
+                            // As a `match`'s patterns see it (`check_match`).
+                            let matched_ty = fcx.icx.part(&bound_ty);
+                            let pat = self.check_whole_pattern(fcx, pattern, &matched_ty);
                             self.pats.mutable = false;
                             self.pats.let_head = None;
                             if self.pattern_errors() == errors {
                                 self.require_irrefutable(
                                     fcx,
                                     &pat,
-                                    &value.ty,
+                                    &bound_ty,
                                     pattern.span,
                                     "`let`",
                                 );
@@ -3805,11 +3819,14 @@ impl<'a> Checker<'a> {
                     let local = self.bind_local(
                         fcx,
                         name,
-                        value.ty.clone(),
+                        bound_ty,
                         *is_mut || pat_mut,
                         name_span,
                         Binding::Let,
                     );
+                    if !*is_mut && !pat_mut && never_returns(&value, fcx) {
+                        fcx.never_returning.push(local);
+                    }
                     stmts.push(hir::Expr {
                         kind: hir::ExprKind::Let {
                             local,
@@ -4011,7 +4028,7 @@ impl<'a> Checker<'a> {
                 // A tuple literal, an anonymous record (spec §4.1): its
                 // elements left to right, its type theirs.
                 let elems: Vec<hir::Expr> = items.iter().map(|e| self.check_expr(fcx, e)).collect();
-                let ty = Ty::Tuple(elems.iter().map(|e| e.ty.clone()).collect());
+                let ty = Ty::Tuple(elems.iter().map(|e| fcx.icx.part(&e.ty)).collect());
                 hir::Expr {
                     kind: hir::ExprKind::MakeTuple { elems },
                     ty,
@@ -4540,7 +4557,7 @@ impl<'a> Checker<'a> {
         let checked: Vec<hir::Expr> = args.iter().map(|a| self.check_expr(fcx, a)).collect();
         let ret = fcx.icx.fresh();
         let expected = Ty::Fn {
-            params: checked.iter().map(|a| a.ty.clone()).collect(),
+            params: checked.iter().map(|a| fcx.icx.part(&a.ty)).collect(),
             ret: Box::new(ret.clone()),
         };
         if !fcx.icx.unify(&callee_expr.ty, &expected) {
@@ -4558,13 +4575,27 @@ impl<'a> Checker<'a> {
         // local, use it directly; otherwise bind it to a fresh local first
         // (evaluated before the arguments, preserving left-to-right order).
         if let hir::ExprKind::Local(local) = callee_expr.kind {
-            return hir::Expr {
+            let call = hir::Expr {
                 kind: hir::ExprKind::Call {
                     func: hir::Callee::Local(local),
                     type_args: Vec::new(),
                     args: checked,
                 },
                 ty: ret,
+                span,
+            };
+            if !fcx.never_returning.contains(&local) {
+                return call;
+            }
+            // `{ die("no"); }`, typed `!`: the call keeps the closure's own
+            // type, which gives it its calling convention, and nothing here
+            // asks what that type is.
+            return hir::Expr {
+                kind: hir::ExprKind::Block {
+                    stmts: vec![call],
+                    trailing: None,
+                },
+                ty: Ty::Never,
                 span,
             };
         }
@@ -4935,7 +4966,8 @@ impl<'a> Checker<'a> {
         let init_hir = self.check_expr(fcx, init);
         let len_hir = self.check_expr(fcx, len);
         self.expect_ty(fcx, &len_hir, &Ty::Int, "an array length");
-        let elem_ty = fcx.icx.apply(&init_hir.ty);
+        let elem_ty = fcx.icx.part(&init_hir.ty);
+        let elem_ty = fcx.icx.apply(&elem_ty);
         hir::Expr {
             kind: hir::ExprKind::ArrayRepeat {
                 init: Box::new(init_hir),
@@ -6117,9 +6149,16 @@ impl<'a> Checker<'a> {
             // paying a redundant call to avoid.
             let field_ty = self.instantiate(&field.ty, &type_args, &fcx.icx, span);
             if let Some(local) = provided.get(&field.name) {
+                // A value that never returns leaves its local with nothing
+                // in it, whatever the field's type: read as that type, it
+                // would be a value no backend can find.
+                let ty = match fcx.locals[local.0 as usize].ty {
+                    Ty::Never => Ty::Never,
+                    _ => field_ty,
+                };
                 ordered.push(hir::Expr {
                     kind: hir::ExprKind::Local(*local),
-                    ty: field_ty,
+                    ty,
                     span,
                 });
             } else if let Some(base_local) = base_local {
@@ -7847,6 +7886,10 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> hir::Expr {
         let scrut = self.check_expr(fcx, scrutinee);
+        // `Never` takes any pattern and gives what it binds no type: read as
+        // the error type, that then bound a variable whose value came later
+        // (6.7c0, ADR 0073). So the arms see a variable that `Never` met.
+        let matched_ty = fcx.icx.part(&scrut.ty);
         let result_ty = fcx.icx.fresh();
         let mut hir_arms = Vec::new();
         // Normalized (pattern, has-guard, its pattern's span, the whole arm's
@@ -7858,12 +7901,14 @@ impl<'a> Checker<'a> {
         // would report the arms after it unreachable, a second diagnostic
         // for one mistake, so the analysis is skipped.
         let mut bad_pattern = false;
+        let mut diverges = true;
+        let mut some_diverge = false;
 
         for arm in arms {
             let guarded = arm.guard.is_some();
             fcx.scopes.push(FxHashMap::default());
             let errors = self.pattern_errors();
-            let pattern = self.check_whole_pattern(fcx, &arm.pattern, &scrut.ty);
+            let pattern = self.check_whole_pattern(fcx, &arm.pattern, &matched_ty);
             bad_pattern |= self.pattern_errors() > errors;
             let upat = to_useful_pat(&pattern);
             let mut or_spans = Vec::new();
@@ -7877,12 +7922,13 @@ impl<'a> Checker<'a> {
             });
             let body = self.check_expr(fcx, &arm.body);
             fcx.scopes.pop();
-            // A diverging arm (`Never`) imposes no constraint on the result
-            // type; only unify arms that actually produce a value, so a
-            // `break`/`return`/`continue` arm does not pin the match to
-            // `Never`.
-            if !matches!(fcx.icx.apply(&body.ty), Ty::Never) && !fcx.icx.unify(&body.ty, &result_ty)
-            {
+            // A diverging arm (`Never`) says nothing of the result type; any
+            // other gives the match a value, whether its type is known here
+            // or not.
+            let never = matches!(fcx.icx.apply(&body.ty), Ty::Never);
+            diverges &= never;
+            some_diverge |= never;
+            if !never && !fcx.icx.unify(&body.ty, &result_ty) {
                 self.error(
                     "E0010",
                     format!(
@@ -7908,17 +7954,21 @@ impl<'a> Checker<'a> {
             });
         }
 
+        // `Never` meets the result once every arm has said its type, so that
+        // the arms' order tells nothing: only a result no arm gave a type may
+        // fall to `Never`, and `Map::new()`'s parts, say, stay to be known.
+        if some_diverge {
+            fcx.icx.unify(&result_ty, &Ty::Never);
+        }
+
         if !bad_pattern {
             self.check_match_usefulness(fcx, &scrut, &arm_pats, span);
         }
 
-        // If every arm diverged the result was never constrained; it is then
-        // itself `Never`.
-        let result_ty = if matches!(fcx.icx.apply(&result_ty), Ty::Var(_)) {
-            Ty::Never
-        } else {
-            result_ty
-        };
+        // `Never` is the match's type only when every arm diverges. A result
+        // that is still a variable is a value whose type comes later: read as
+        // `Never`, it was a value MIR left out (6.7c0, ADR 0073).
+        let result_ty = if diverges { Ty::Never } else { result_ty };
         hir::Expr {
             kind: hir::ExprKind::Match {
                 scrutinee: Box::new(scrut),
@@ -8827,6 +8877,31 @@ fn collect_captures(expr: &hir::Expr, snapshot: u32, out: &mut Vec<LocalId>) {
     for child in child_exprs(expr) {
         collect_captures(child, snapshot, out);
     }
+}
+
+/// Whether `value` is a closure literal, just checked, that never returns:
+/// nothing gave it a return type (one written on it or on its `let`, or the
+/// `()` of a bare `return`), its body is `Never`, and no `return` in it has
+/// a value to give.
+fn never_returns(value: &hir::Expr, fcx: &FnCtx) -> bool {
+    fn diverges(e: &hir::Expr, fcx: &FnCtx) -> bool {
+        matches!(fcx.icx.apply(&e.ty), Ty::Never)
+    }
+    fn returns(e: &hir::Expr, fcx: &FnCtx) -> bool {
+        match &e.kind {
+            hir::ExprKind::Return(Some(v)) if !diverges(v, fcx) => true,
+            _ => child_exprs(e).into_iter().any(|c| returns(c, fcx)),
+        }
+    }
+    let hir::ExprKind::MakeClosure { func, .. } = &value.kind else {
+        return false;
+    };
+    let mut lifted = fcx.pending_closures.iter().rev();
+    lifted.find(|c| c.def_id == *func).is_some_and(|c| {
+        matches!(fcx.icx.apply(&c.ret_ty), Ty::Var(_))
+            && diverges(&c.body, fcx)
+            && !returns(&c.body, fcx)
+    })
 }
 
 /// Rewrite every local id in a lifted closure body through `map`.
@@ -15315,6 +15390,7 @@ mod tests {
             loop_depth: 0,
             in_async: false,
             pending_closures: Vec::new(),
+            never_returning: Vec::new(),
             entry: false,
             in_const: false,
         };
@@ -15403,6 +15479,7 @@ mod tests {
             loop_depth: 0,
             in_async: false,
             pending_closures: Vec::new(),
+            never_returning: Vec::new(),
             entry: false,
             in_const: false,
         };

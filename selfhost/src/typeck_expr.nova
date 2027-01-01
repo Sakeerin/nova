@@ -82,7 +82,7 @@ impl Checker {
                 let mut elems: Vec<HirExpr> = Vec::new()
                 for e in items.iter() { elems.push(self.check_expr(fcx, e)) }
                 let mut tys: Vec<Ty> = Vec::new()
-                for e in elems.iter() { tys.push(e.ty) }
+                for e in elems.iter() { tys.push(fcx.icx.part(e.ty)) }
                 HirExpr { kind: EkMakeTuple(elems), ty: TyTuple(tys), span: span }
             }
             ExprFor(pattern, iter, body) => self.check_for(fcx, pattern, iter, body, span)
@@ -576,7 +576,7 @@ impl Checker {
         let init_hir = self.check_expr(fcx, init)
         let len_hir = self.check_expr(fcx, len)
         self.expect_ty(fcx, len_hir, TyInt, "an array length")
-        let elem_ty = fcx.icx.apply(init_hir.ty)
+        let elem_ty = fcx.icx.apply(fcx.icx.part(init_hir.ty))
         HirExpr { kind: EkArrayRepeat(init_hir, len_hir), ty: TyArray(elem_ty), span: span }
     }
 
