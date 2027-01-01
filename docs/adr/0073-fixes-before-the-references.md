@@ -80,6 +80,10 @@ words after it say what the option read:
   over 5% slower, which its benchmark reached: the time to lex real files,
   2% to 3% longer, decides, and the benchmark, which measures another
   thing, goes to the backlog (§10, §13).
+- **On the finished change's review, 2027-01-01:** "ให้ปฏิเสธ และบันทึกให้ตรง
+  (แนะนำ)" ("refuse them, and record it as it is"), on `p * p`, `p == p`
+  and `-p` over a value whose type is found later: the operand is taken
+  for an `Int`, and what comes as a `Float` or a `String` is E0010 (§9).
 
 That the first of the reviews' three covers a pattern against what never
 returns too, whose value could be lost in the same way, was a reading of it
@@ -385,8 +389,8 @@ later in the same place could be lost, silently under `--release`.
 
 Nothing is lost by the third rule: a value's own type would have solved
 the variable, so at the function's end no value of such a type exists, and
-whatever had asked for the type before then, a method, a field, an
-operator, was refused.
+whatever had asked for the type before then was refused, as a method or a
+field is, or had given it one, as an operator does.
 
 **Refused now,** where `nova check` accepted it:
 
@@ -400,6 +404,7 @@ operator, was refused.
 | on such a binding, whose type nothing gives: `"${v}"`, `v.len()`, `for i in v`, `v.a`, `v?`, `v.await` | E0013, E0011, E0900, E0014, E0098, E0087 | the type of what is matched, `let r: Option<Int> = panic("x")` |
 | a `match` or a `let` that misses values, on such a binding or on a value only `!` met, once a pattern gives it a type | E0020, E0022 | the arms it misses |
 | a `match` of guarded arms alone, below | E0020 | a last arm with no guard |
+| arithmetic or a comparison whose every operand is such a value as the second row's, `p * p`, `p + p`, `p == p`, `p < p` or `-p`, where the type that comes later is not `Int` but has the operator | E0010, at what gives the other type | the value's type, `let mut prev: Option<Float> = None` |
 
 Those of the second and third rows `f42ebda2` refuses too, once the
 value's type is written: the error was there, and hidden. The closure's
@@ -414,6 +419,16 @@ them only because `!` hid the holder's type. Without the line that puts
 `panic("x")` in, `let xs = Vec::new()`, given to a function of a
 `Vec<Int>` and to one of a `Vec<String>`, is E0010 there too. The user
 decided this kind on 2026-12-29.
+
+**The last row's have nothing wrong in them,** and are accepted once the
+value's type is written. An operand that nothing has given a type is taken
+for an `Int`, in both compilers and before this change: `|a, b| a * b` is
+a function of two `Int`s. At `f42ebda2` the operand had the type `!`, so
+`nova check` accepted such a program; but of nine, by `*`, `+`, `<`, `==`
+and the unary `-`, none built, with `--release` or without, and the four
+tried in WebAssembly did not start. Only in a function that nothing calls
+did it do no harm, and there too it is refused now. The user let them be
+refused on 2027-01-01.
 
 **Accepted now,** where it was refused:
 - an empty value, or a closure with a parameter nothing gives a type, put
@@ -494,8 +509,13 @@ on one line; a repeated bound, and `@test` twice.
   statements after the loop and the `}` that ends the function, as it did.
 - **`let v: Vec<Int>= e`,** with no space before the `=`, is refused with
   an error at the `<`: the `>=` is one token.
-- **In an editor,** a second `self` with a parameter after it takes that
-  parameter's type, so the file can show an E0014 beside the P0001. And a
+- **In an editor,** a method's body pairs its parameters with their types
+  in order, and the signature has `self` first. So a `self` that is not
+  first, or a second one with a parameter after it, can show an E0001, an
+  E0010 or an E0014 beside the P0001; these are older than it. After a lone
+  carriage return the language server counts no new line, where its protocol
+  does: what follows can be marked on the wrong line until the file has LF
+  or CRLF line ends. A
   second refused number in one `match` can show E0021, where the two keep
   one value, as `0b12` and `0b13` both keep 1.
 - **After a `.`,** a number run into a word, `t.5x`, gives a second error
@@ -799,8 +819,9 @@ identifier.
   function is what to write; a holder that only `!` had met, used at two
   types, for which two values are; a branch of the wrong type over a value
   whose type is found later; and dead code that reads what a pattern binds
-  in what never returns. A type written on the value shows the error where it
-  is.
+  in what never returns. It refuses `p * p`, `p == p` and `-p` too, where `p`
+  is found later to be no `Int`; what ran them did not build. A type written
+  on the value shows the error where it is, or mends it.
 - **`@test(should_panic)` accepts a division by zero,** for good.
 - **A division by a variable costs a compare and a branch,** beside a
   64-bit division. One by a literal other than 0 has no check; one by a

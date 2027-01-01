@@ -266,7 +266,12 @@ changes yet.
   mut prev = None` and `prev = Some(1)` further on, `if c { match prev {
   Some(p) => p, None => panic("none") } }` is E0010, since an `if` with no
   `else` gives `()`. Write the type on the value, `let mut prev: Option<Int> =
-  None`, to see what does not fit it, and here `Some(_) => ()`. A `Vec`, an
+  None`, to see what does not fit it, and here `Some(_) => ()`. Arithmetic
+  or a comparison that meets only such values takes them for `Int`s, as in
+  `|a, b| a * b`: after `let p = match prev { Some(v) => v, None =>
+  panic("none") }`, a `p * p` or a `-p` makes a later `prev = Some(1.5)`
+  E0010. `nova check` accepted it, and a program that ran it did not build.
+  Write `let mut prev: Option<Float> = None`. A `Vec`, an
   `Option` or a `Result` that only `panic(..)` was put in, as by
   `xs.push(panic("todo"))`, has one type too: given as a `Vec<Int>` and also as
   a `Vec<String>`, it is E0010. Make one value for each. In code that is never
@@ -301,7 +306,8 @@ changes yet.
   `let mut prev = None`, `last = match prev { Some(p) => p, None =>
   panic("none") }` left `last` as it was, with no message, in every build;
   others of its kind stopped with an illegal instruction or did not build.
-  Such programs now compute what they say (6.7c0, ADR 0073).
+  Such programs now compute what they say, or are refused, as above (6.7c0,
+  ADR 0073).
 - **A binary operation with an operand that never returns, and a call with
   such an argument,** as in `a * panic("no")`, `a + { return 1 }` or `g(1,
   panic("no"))`, work in every build, where `nova run` and `nova build`,

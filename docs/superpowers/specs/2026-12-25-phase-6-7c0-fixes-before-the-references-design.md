@@ -1597,6 +1597,12 @@ with each code and what to write:
 - a branch, an operator or a missing arm that does not fit a value whose
   type comes later (E0010, E0020, E0022). It was refused already once the
   type was written; the error was hidden;
+- arithmetic or a comparison whose every operand is such a value, `p * p`,
+  `p == p` or `-p`, where the type that comes is not `Int` but has the
+  operator (E0010). An operand that nothing has given a type is an `Int`, a
+  rule older than this change. Nothing is wrong in the program, and it is
+  accepted once the type is written. `nova check` accepted it before; what
+  ran it did not build, and in a function that nothing calls it did no harm;
 - what a pattern binds in what never returns, used at two types, or used
   where its type must be known; and two patterns of different types against
   it, `Some(v)` and `3` (E0010, E0011, E0013 and others);
@@ -1617,6 +1623,9 @@ with each code and what to write:
   the same closure through a tuple, a `Some`, a block or an `if`; and a
   `Vec`, an `Option` or a `Result` that only `panic(..)` was put in, used at
   two types. Both ran.
+- 2027-01-01, at the finished change's review, "ให้ปฏิเสธ และบันทึกให้ตรง
+  (แนะนำ)" ("refuse them, and record it as it is"): `p * p`, `p == p` and `-p`
+  over a value that is found later to be no `Int`.
 
 The other refusals follow from the rule, and were not asked about singly.
 
