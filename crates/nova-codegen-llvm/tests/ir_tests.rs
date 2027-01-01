@@ -199,6 +199,39 @@ fn a_float_remainder_is_frem() {
     assert_well_formed(&ir);
 }
 
+/// An `Int` `%` takes a divisor of 1 where its divisor is -1 (6.7c0, ADR
+/// 0073): the remainder is 0 for both, and LLVM's `srem` is undefined for
+/// `MIN` by -1. MIR has made sure that the divisor is not 0. A `/`, whose
+/// checks are all in MIR, and a float `%` have no such step.
+#[test]
+fn an_int_remainder_by_minus_one_divides_by_one() {
+    let ir = ir_for(
+        "fn rem(a: Int, b: Int) -> Int { a % b }\n\
+         fn div(a: Int, b: Int) -> Int { a / b }\n\
+         fn frem(a: Float, b: Float) -> Float { a % b }\n\
+         fn main() { println(\"${rem(7, 2)} ${div(7, 2)} ${frem(7.0, 2.0)}\") }",
+    );
+    let body = function_body(&ir, "\"rem");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.contains(" = srem i64 "))
+        .unwrap_or_else(|| panic!("no `srem`:\n{body}"));
+    // `%A = icmp eq i64 %B, -1`, `%C = select i1 %A, i64 1, i64 %B`,
+    // `%D = srem i64 %L, %C`.
+    let (is, rest) = lines[at - 2]
+        .split_once(" = icmp eq i64 ")
+        .unwrap_or_else(|| panic!("no compare:\n{body}"));
+    let divisor = rest.strip_suffix(", -1").expect("compared with -1");
+    let (safe, chosen) = lines[at - 1]
+        .split_once(" = ")
+        .unwrap_or_else(|| panic!("no `select`:\n{body}"));
+    assert_eq!(chosen, format!("select i1 {is}, i64 1, i64 {divisor}"));
+    assert!(lines[at].ends_with(&format!(", {safe}")), "{body}");
+    assert_eq!(ir.matches("= select ").count(), 1, "{ir}");
+    assert_well_formed(&ir);
+}
+
 /// The `.ll` emitter writes each float constant as the hex of its bits,
 /// which is what `Float.to_bits` gives at run time (5.0 spec §5.4): every
 /// literal `tests/runtime/float_bits.nova` shows is in its IR as the hex its

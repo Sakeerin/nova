@@ -1,0 +1,11 @@
+// An `Int` division by zero is a checked panic on every backend, `nova
+// build --release` included (6.7c0, ADR 0073): the line printed before it
+// stays, standard error says `nova: panic: divide by zero`, and nothing
+// after it runs.
+
+fn zero() -> Int { 0 }
+
+fn main() {
+    println("before")
+    println("after ${1 / zero()}")
+}

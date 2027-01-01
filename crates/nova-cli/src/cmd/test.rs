@@ -90,15 +90,14 @@ enum Outcome {
     /// anything the runtime did not choose to do. Carries the raw exit code
     /// for the report, but classification never depends on its *value* —
     /// the mapping from a hard trap to an exit code is platform- and
-    /// shell-dependent (`1 / 0` measured as `132` via Git Bash and
-    /// `-1073741795` / `0xC000001D` via Rust's own process API for the
-    /// identical program — see ADR 0008 §2 — and neither figure is portable).
-    /// This is a genuine trap, not an `abort()`: a checked panic reaches
-    /// `nova_rt_panic_str`'s `std::process::abort()` and is `Panicked`
-    /// above; a trap like `1 / 0` is an illegal-instruction fault the CPU
-    /// raises directly and never reaches `abort()` at all, which is exactly
-    /// why it needs its own stderr (it has none of `Panicked`'s marker) as
-    /// well as its own stdout.
+    /// shell-dependent (one illegal instruction measured as `132` via Git
+    /// Bash and `-1073741795` / `0xC000001D` via Rust's own process API — see
+    /// ADR 0008 §2 — and neither figure is portable). A checked panic, a
+    /// division by zero among them since 6.7c0 (ADR 0073), writes its line
+    /// before it aborts and is `Panicked` above; a trap ends the process
+    /// without the runtime, by a fault or C's `abort`, which is exactly why
+    /// it needs its own stderr (it has none of `Panicked`'s marker) as well
+    /// as its own stdout.
     Trapped {
         code: i32,
         stdout: String,
@@ -137,7 +136,7 @@ fn classify(output: &Output) -> Outcome {
 
 /// Print a non-passing test's captured output, the way `cargo test` prints
 /// captured output for a failure — but only ever for a stream that actually
-/// has something in it. An ordinary `assert_eq` failure or a `1 / 0` trap
+/// has something in it. An ordinary `assert_eq` failure or a hard trap
 /// writes nothing to stdout and (for the trap) nothing to stderr either, so
 /// this prints nothing extra for either and every existing test's exact
 /// rendered output is unaffected; it only ever *adds* lines, for a test that
@@ -160,8 +159,8 @@ fn print_captured(label: &str, output: &str) {
 /// the raw code — on Windows a fault arrives as an NTSTATUS reinterpreted as a
 /// signed `i32`, so `0xC0000005` (`STATUS_ACCESS_VIOLATION`, the process never
 /// reached its entry point) shows up as `-1073741819`, and `0xC000001D`
-/// (`STATUS_ILLEGAL_INSTRUCTION`, the deterministic fault a trapping test
-/// raises) as `-1073741795`. Decimal alone is unrecognizable.
+/// (`STATUS_ILLEGAL_INSTRUCTION`, an illegal instruction, as `1 / 0` gave
+/// until 6.7c0) as `-1073741795`. Decimal alone is unrecognizable.
 ///
 /// The `as u32` cast is measured to be a no-op at this type, not a fix for
 /// sign extension: Rust's `UpperHex` for a *signed* integer already formats
@@ -780,9 +779,9 @@ mod tests {
             format_exit_code(-1073741819),
             "code -1073741819 (0xC0000005)"
         );
-        // STATUS_ILLEGAL_INSTRUCTION -- the deterministic trap fault this must
-        // be told apart from. If these two rendered the same, ADR 0008's whole
-        // argument would be unverifiable.
+        // STATUS_ILLEGAL_INSTRUCTION -- an illegal instruction, as `1 / 0` gave
+        // until 6.7c0, which this must be told apart from. If these two
+        // rendered the same, ADR 0008's whole argument would be unverifiable.
         assert_ne!(format_exit_code(-1073741819), format_exit_code(-1073741795));
         assert_eq!(
             format_exit_code(-1073741795),

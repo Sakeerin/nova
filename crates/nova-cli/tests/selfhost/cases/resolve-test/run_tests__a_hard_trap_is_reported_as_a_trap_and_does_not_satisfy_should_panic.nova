@@ -1,2 +1,4 @@
+extern "C" { fn abort() }
+
 @test(should_panic)
-fn divides_by_zero() { let _ = 1 / 0 }
+fn aborts() { abort() }

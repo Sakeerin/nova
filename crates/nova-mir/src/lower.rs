@@ -1064,6 +1064,9 @@ impl<'a> Lowerer<'a> {
                 _ => MirTy::I64,
             },
         };
+        if class == OperandClass::Int && matches!(op, hir::BinOp::Div | hir::BinOp::Rem) {
+            self.check_division(op, l, r, rhs);
+        }
         let t = self.new_temp(result);
         self.push(Stmt::Bin {
             dst: t,
@@ -1073,6 +1076,40 @@ impl<'a> Lowerer<'a> {
             rhs: r,
         });
         t
+    }
+
+    /// The checks before an `Int` `l / r` or `l % r`: a panic where the
+    /// divisor is zero, and for `/` where the quotient, `MIN / -1`, does
+    /// not fit (6.7c0, ADR 0073). `MIN % -1` is 0, which each backend
+    /// gives. A divisor written as a literal other than 0 needs none: a
+    /// literal is never negative.
+    fn check_division(&mut self, op: hir::BinOp, l: Temp, r: Temp, rhs: &hir::Expr) {
+        if matches!(rhs.kind, hir::ExprKind::IntLit(n) if n != 0) {
+            return;
+        }
+        let is_div = matches!(op, hir::BinOp::Div);
+        let zero = self.new_temp(MirTy::I64);
+        self.push(Stmt::ConstInt(zero, 0));
+        let by_zero = self.bin_i64(hir::BinOp::Eq, r, zero, MirTy::I8);
+        let words = if is_div {
+            "divide by zero"
+        } else {
+            "remainder by zero"
+        };
+        self.panic_if(by_zero, words);
+        if !is_div {
+            return;
+        }
+        // `(l ^ MIN) | (r ^ -1)` is 0 for `MIN / -1` alone: one branch.
+        let min = self.new_temp(MirTy::I64);
+        self.push(Stmt::ConstInt(min, i64::MIN));
+        let minus_one = self.new_temp(MirTy::I64);
+        self.push(Stmt::ConstInt(minus_one, -1));
+        let a = self.bin_i64(hir::BinOp::BitXor, l, min, MirTy::I64);
+        let b = self.bin_i64(hir::BinOp::BitXor, r, minus_one, MirTy::I64);
+        let both = self.bin_i64(hir::BinOp::BitOr, a, b, MirTy::I64);
+        let overflows = self.bin_i64(hir::BinOp::Eq, both, zero, MirTy::I8);
+        self.panic_if(overflows, "divide overflow");
     }
 
     fn lower_logical(&mut self, lhs: &hir::Expr, rhs: &hir::Expr, is_and: bool) -> Temp {
@@ -1251,8 +1288,9 @@ impl<'a> Lowerer<'a> {
 
     /// `if bad { nova_rt_panic_str(msg) }`, continuing in a fresh block.
     ///
-    /// Shared by `[init; n]`'s two length guards so both abort through exactly
-    /// one code path, with only the message differing.
+    /// Shared by `[init; n]`'s two length guards and a division's checks, so
+    /// all abort through exactly one code path, with only the message
+    /// differing.
     fn panic_if(&mut self, bad: Temp, msg: &str) {
         let panic_b = self.new_block();
         let ok_b = self.new_block();

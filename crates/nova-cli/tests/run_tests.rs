@@ -5261,7 +5261,7 @@ fn nova_test_reports_a_pass_and_a_failure_distinctly() {
 /// compiled test binary. Shared by
 /// `a_hard_trap_is_reported_as_a_trap_and_does_not_satisfy_should_panic` and
 /// `a_trapping_tests_captured_output_is_shown_not_discarded` — both trap the
-/// process the same way (a division by zero) and both need this pair to
+/// process the same way (C's `abort`) and both need this pair to
 /// build their expected string, so a divergence between them would only
 /// mean one had bit-rotted.
 ///
@@ -5271,9 +5271,9 @@ fn nova_test_reports_a_pass_and_a_failure_distinctly() {
 /// not portable, so measured rather than hard-coded).
 ///
 /// On Unix, POSIX makes "exited normally" and "killed by a signal" mutually
-/// exclusive, and a hard trap (a CPU-raised fault — SIGFPE, SIGILL, ...) is
-/// the latter, so `.code()` is unconditionally `None` here: there is no code
-/// to measure. `classify` (`crates/nova-cli/src/cmd/test.rs:112`) already
+/// exclusive, and a hard trap (`abort`'s SIGABRT here, or a CPU-raised fault —
+/// SIGFPE, SIGILL, ...) is the latter, so `.code()` is unconditionally `None`
+/// here: there is no code to measure. `classify` (`crates/nova-cli/src/cmd/test.rs:112`) already
 /// handles exactly this via `output.status.code().unwrap_or(-1)`, so `-1`
 /// (`0xFFFFFFFF`) asserted below deliberately duplicates that production
 /// constant rather than measuring anything — asserted because that is
@@ -5313,9 +5313,11 @@ fn expect_trap_exit_code(status: &std::process::ExitStatus) -> (i32, u32) {
 }
 
 /// The load-bearing test on this branch (design doc §5, §9 risk 4; brief
-/// step 3). A division by zero exits nonzero with **no** `nova: panic:` line
-/// on stderr — a hard trap, not a checked panic — measured directly below
-/// rather than assumed. `@test(should_panic)` must NOT be satisfied by it:
+/// step 3). C's `abort` ends the process with **no** `nova: panic:` line on
+/// stderr — a hard trap, not a checked panic — measured directly below
+/// rather than assumed. (A division by zero was the trap here until 6.7c0
+/// made it a checked panic, ADR 0073: `should_panic_passes_on_a_division_by_
+/// zero`.) `@test(should_panic)` must NOT be satisfied by it:
 /// the report must call it "TRAPPED", never "ok" or plain "FAILED", and the
 /// summary must count it under `trapped`, not `passed` or `failed`.
 ///
@@ -5332,17 +5334,11 @@ fn expect_trap_exit_code(status: &std::process::ExitStatus) -> (i32, u32) {
 /// different aborts through Git Bash on this same project), so pinning a
 /// literal number here would test one shell's translation of the exit code
 /// rather than what `nova test` itself observed through Rust's own process
-/// API. Measured once, independently, while building this test: the raw
-/// code Windows reports for this exact program is `-1073741795`
-/// (`0xC000001D`, `STATUS_ILLEGAL_INSTRUCTION` — Cranelift lowers a checked
-/// `sdiv` with a `ud2`-style trap rather than letting the hardware `#DE`
-/// fault propagate, which is also consistent with Git Bash's "Illegal
-/// instruction" wording for the same program) — a different value from both
-/// this project's own 127/132 Git Bash figures and this task's 0xC0000409 /
-/// 0xC0000005 figures, because none of the three measured the same thing:
-/// different program, different platform-vs-shell layer. That mismatch is
-/// why Windows measures its own expectation rather than hard-coding one of
-/// those unrelated figures.
+/// API. While the trap was `1 / 0`, the raw code Windows reported was
+/// `-1073741795` (`0xC000001D`, `STATUS_ILLEGAL_INSTRUCTION`), a different
+/// value from every other figure measured on this project, each for another
+/// program or through another layer. That is why Windows measures its own
+/// expectation rather than hard-coding one of them.
 ///
 /// Unix has no figure to measure in the first place: a signal-terminated
 /// process reports no exit code at all. Below asserts a fatal signal was
@@ -5360,7 +5356,7 @@ fn expect_trap_exit_code(status: &std::process::ExitStatus) -> (i32, u32) {
 fn a_hard_trap_is_reported_as_a_trap_and_does_not_satisfy_should_panic() {
     let dir = write_test_project(
         "nova-test-cli-hard-trap",
-        "@test(should_panic)\nfn divides_by_zero() { let _ = 1 / 0 }\n",
+        "extern \"C\" { fn abort() }\n\n@test(should_panic)\nfn aborts() { abort() }\n",
     );
 
     // On Windows, measure the real exit code directly, the same way `nova
@@ -5373,16 +5369,13 @@ fn a_hard_trap_is_reported_as_a_trap_and_does_not_satisfy_should_panic() {
         .expect("test binary compiles and links");
     assert_eq!(
         tests.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
-        vec!["divides_by_zero"]
+        vec!["aborts"]
     );
     let direct = Command::new(&exe)
         .env("NOVA_TEST_INDEX", "0")
         .output()
         .expect("run the trap directly");
-    assert!(
-        !direct.status.success(),
-        "a division by zero must exit nonzero"
-    );
+    assert!(!direct.status.success(), "C's `abort` must exit nonzero");
     let direct_stderr = String::from_utf8_lossy(&direct.stderr);
     assert!(
         !direct_stderr.contains("nova: panic:"),
@@ -5397,7 +5390,7 @@ fn a_hard_trap_is_reported_as_a_trap_and_does_not_satisfy_should_panic() {
         stdout,
         format!(
             "running 1 test\n\
-             test divides_by_zero ... TRAPPED (exit code {code} (0x{hex:08X}))\n\
+             test aborts ... TRAPPED (exit code {code} (0x{hex:08X}))\n\
              \n\
              test result: FAILED. 0 passed; 0 failed; 1 trapped; 1 total\n"
         )
@@ -5425,6 +5418,34 @@ fn should_panic_passes_on_a_checked_panic() {
          test out_of_bounds_panics ... ok\n\
          \n\
          test result: ok. 1 passed; 0 failed; 0 trapped; 1 total\n"
+    );
+}
+
+/// An `Int` division by zero, a remainder by zero and `MIN / -1` are checked
+/// panics (6.7c0, ADR 0073), so each satisfies `should_panic`; without it,
+/// one is reported as FAILED with its message, not as a trap.
+#[test]
+fn should_panic_passes_on_a_division_by_zero() {
+    let dir = write_test_project(
+        "nova-test-cli-should-panic-division",
+        "@test(should_panic)\nfn divides() { let _ = 1 / 0 }\n\
+         @test(should_panic)\nfn takes_the_remainder() { let _ = 1 % 0 }\n\
+         @test(should_panic)\nfn overflows() { let _ = (-9223372036854775807 - 1) / -1 }\n\
+         @test\nfn is_not_expected_to() { let _ = 1 / 0 }\n",
+    );
+
+    let assert = nova().current_dir(&dir).arg("test").assert().failure();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).replace("\r\n", "\n");
+    assert_eq!(
+        stdout,
+        "running 4 tests\n\
+         test divides ... ok\n\
+         test takes_the_remainder ... ok\n\
+         test overflows ... ok\n\
+         test is_not_expected_to ... FAILED\n\
+         \x20\x20\x20\x20nova: panic: divide by zero\n\
+         \n\
+         test result: FAILED. 3 passed; 1 failed; 0 trapped; 4 total\n"
     );
 }
 
@@ -5748,7 +5769,7 @@ fn a_filter_matches_a_substring_anywhere_not_only_as_a_prefix() {
 // `nova_test_build_standalone` therefore tests the compiled binary directly —
 // bypassing the `nova` CLI subprocess for the compile-and-orchestrate step,
 // the same way `a_hard_trap_is_reported_as_a_trap_and_does_not_satisfy_
-// should_panic` above does for a single test, generalized here to all four.
+// should_panic` above does for a single test, generalized here to all five.
 //
 // Two of the task brief's seven gate items are deliberately NOT inside
 // `nova_test.nova` itself:
@@ -5760,8 +5781,8 @@ fn a_filter_matches_a_substring_anywhere_not_only_as_a_prefix() {
 //   - An unknown attribute rejected as `E0082` is
 //     `nova_test_reports_e0082_for_an_unknown_attribute` below, against its
 //     own single-line fixture. It cannot live in `nova_test.nova`: `E0082` is
-//     a compile error, and that file must compile cleanly for its other four
-//     tests to run at all.
+//     a compile error, and that file must compile cleanly for its five tests
+//     to run at all.
 
 /// Copies the checked-in gate fixture's source into a temp project's
 /// `src/main.nova`, since `nova test`'s only positional argument is a filter
@@ -5792,8 +5813,9 @@ fn read_gate_expected() -> String {
 /// full literal stdout, which is what makes it able to catch a collapsed
 /// panicked/trapped distinction. But one token in it cannot be portable:
 /// Windows translates a hardware fault into an NTSTATUS exit code
-/// (`0xC000001D`, `STATUS_ILLEGAL_INSTRUCTION`), while on Linux and macOS the
-/// same program dies from `SIGFPE` with no exit code at all, which
+/// (`0xC000001D`, `STATUS_ILLEGAL_INSTRUCTION`), and C's `abort`, the trap
+/// the fixture makes, into a code of its own, while on Linux and macOS the
+/// same program dies from a signal with no exit code at all, which
 /// `classify` (`cmd/test.rs:112`'s `unwrap_or(-1)`) renders as `-1`. CI's
 /// matrix (`.github/workflows/ci.yml`) runs ubuntu, windows and macos, so a
 /// fixture pinning either raw value cannot hold on the other two platforms.
@@ -5910,7 +5932,7 @@ fn normalize_trap_codes_elides_only_the_platform_specific_numbers() {
 /// Through the full `nova` CLI, exactly as a user would invoke it.
 /// `.failure()` is correct, not a mistake: the fixture deliberately contains
 /// a failing assertion and a hard trap (see its own header comment), so
-/// `nova test` itself must exit nonzero even though two of its four tests
+/// `nova test` itself must exit nonzero even though three of its five tests
 /// pass. The full stdout is asserted — not a pass/fail count and not a
 /// substring — because a runner that collapsed the panicked/trapped
 /// distinction would still exit nonzero here (the unrelated failing
@@ -6087,7 +6109,7 @@ fn nova_test_under_gc_stress() {
 /// the filter *mechanism* (substring match, anywhere in the name, proven not
 /// to be merely a prefix check); this test's job is narrower — confirm
 /// filtering still composes correctly against this specific fixture.
-/// `"is_correct"` is a substring of exactly one of the four names, so a
+/// `"is_correct"` is a substring of exactly one of the five names, so a
 /// selected count other than 1 is immediately visible.
 #[test]
 fn nova_test_filter_run() {
@@ -6112,8 +6134,8 @@ fn nova_test_filter_run() {
 /// through `nova test` specifically rather than only `nova check` / the
 /// resolver's own unit tests (which already cover `E0082` exhaustively —
 /// Task 2). It cannot live inside `nova_test.nova`: `E0082` is a compile
-/// error, and that file must compile cleanly for its other four tests to run
-/// at all. Asserts the diagnostic's actual text, not only its code, matching
+/// error, and that file must compile cleanly for its five tests to run at
+/// all. Asserts the diagnostic's actual text, not only its code, matching
 /// this branch's standing rule that a bare code check would still pass if
 /// the message body were replaced with something unrelated.
 #[test]
@@ -6391,9 +6413,10 @@ fn a_failing_tests_own_stdout_is_no_longer_discarded() {
 fn a_trapping_tests_captured_output_is_shown_not_discarded() {
     let dir = write_test_project(
         "nova-test-cli-captured-output-on-trap",
-        "@test(should_panic)\nfn prints_then_traps() {\n\
+        "extern \"C\" { fn abort() }\n\n\
+         @test(should_panic)\nfn prints_then_traps() {\n\
          \x20\x20\x20\x20println(\"about to trap\")\n\
-         \x20\x20\x20\x20let _ = 1 / 0\n\
+         \x20\x20\x20\x20abort()\n\
          }\n",
     );
 
@@ -14121,6 +14144,114 @@ fn float_bits_runs() {
 #[test]
 fn float_remainder_runs() {
     golden_three_ways("float_remainder", false);
+}
+
+/// `Int`'s `/` and `%` at their edges (6.7c0, ADR 0073), `MIN % -1` among
+/// them, on constants, on values and after an `.await`, under `nova run`,
+/// `nova build` and GC stress; `release_golden_suite` builds it with
+/// `--release`, where `MIN % -1` was undefined.
+#[test]
+fn int_arithmetic_edges_runs() {
+    golden_three_ways("int_arithmetic_edges", true);
+}
+
+/// `tests/runtime/<name>.nova`, then `main`s that divide as `forms` say,
+/// each printing `before` first, under `nova run`, `nova build` and, with
+/// `NOVA_REQUIRE_CLANG=1`, `nova build --release`: each keeps what it
+/// printed, writes `message` alone on standard error, and fails. How it
+/// fails is the platform's (ADR 0008 §2).
+fn a_division_panics(name: &str, forms: &[&str], message: &str) {
+    let dir = std::env::temp_dir().join(format!("nova-division-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mut programs = vec![repo_root().join(format!("tests/runtime/{name}.nova"))];
+    for (i, form) in forms.iter().enumerate() {
+        let file = dir.join(format!("form{i}.nova"));
+        let text = format!(
+            "const MIN: Int = -9223372036854775807 - 1\nconst ZERO: Int = 0\n\
+             const NEVER: Int = 1 / 0\n\n\
+             fn main() {{\n    println(\"before\")\n    {form}\n    println(\"after\")\n}}\n"
+        );
+        std::fs::write(&file, text).expect("write a form");
+        programs.push(file);
+    }
+    let panics = |mut cmd: Command, what: &str| {
+        let a = cmd.assert().failure();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
+        let out = a.get_output();
+        assert_eq!(text(&out.stderr), format!("{message}\n"), "{what}");
+        assert_eq!(text(&out.stdout), "before\n", "{what}");
+    };
+    let release = std::env::var("NOVA_REQUIRE_CLANG").as_deref() == Ok("1");
+    if !release {
+        eprintln!("{name} --release: not run (set NOVA_REQUIRE_CLANG=1 to run it)");
+    }
+    for (i, program) in programs.iter().enumerate() {
+        let form = i.checked_sub(1).map_or("the file", |k| forms[k]);
+        let mut run = nova();
+        run.arg("run").arg(program);
+        panics(run, &format!("nova run, {form}"));
+        for flags in [&[][..], &["--release"]] {
+            if !flags.is_empty() && !release {
+                continue;
+            }
+            let exe = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
+            nova()
+                .arg("build")
+                .args(flags)
+                .arg(program)
+                .arg("-o")
+                .arg(&exe)
+                .assert()
+                .success();
+            panics(Command::new(&exe), &format!("nova build {flags:?}, {form}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An `Int` division by zero is a panic with a message on every native
+/// backend (6.7c0, ADR 0073), a constant's included, which nothing folds.
+#[test]
+fn a_division_by_zero_panics_with_its_message() {
+    a_division_panics(
+        "divide_by_zero",
+        &[
+            "println(\"${1 / 0}\")",
+            "println(\"${1 / ZERO}\")",
+            "println(\"${NEVER}\")",
+            "let _x = 1 / ZERO",
+            "let mut xs = [6, 7]\n    xs[1] /= ZERO\n    println(\"${xs[1]}\")",
+        ],
+        "nova: panic: divide by zero",
+    );
+}
+
+/// A remainder by zero, the same.
+#[test]
+fn a_remainder_by_zero_panics_with_its_message() {
+    a_division_panics(
+        "remainder_by_zero",
+        &[
+            "println(\"${1 % 0}\")",
+            "println(\"${MIN % ZERO}\")",
+            "let mut n = 7\n    n %= ZERO\n    println(\"${n}\")",
+        ],
+        "nova: panic: remainder by zero",
+    );
+}
+
+/// `MIN / -1`, the one quotient that does not fit, the same.
+#[test]
+fn a_division_that_overflows_panics_with_its_message() {
+    a_division_panics(
+        "divide_overflow",
+        &[
+            "println(\"${MIN / -1}\")",
+            "let mut n = MIN\n    n /= -1\n    println(\"${n}\")",
+        ],
+        "nova: panic: divide overflow",
+    );
 }
 
 /// std's bodies see std's impls alone (6.3): a trait of the program's own

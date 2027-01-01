@@ -340,9 +340,41 @@ impl Lowerer {
         } else {
             MIR_I64
         }
+        if class == OC_INT { self.check_division(op, l, r, rhs) }
         let t = self.new_temp(result)
         self.push(SBin(t, op, class, l, r))
         t
+    }
+
+    /// The checks before an `Int` `l / r` or `l % r`: a panic where the
+    /// divisor is zero, and for `/` where the quotient, `MIN / -1`, does not
+    /// fit; none for a divisor written as a literal other than 0, which is
+    /// never negative (`check_division`, 6.7c0, ADR 0073).
+    fn check_division(mut self, op: HirBinOp, l: Int, r: Int, rhs: HirExpr) {
+        let is_div = match op {
+            OpDiv => true
+            OpRem => false
+            _ => return
+        }
+        match rhs.kind {
+            EkIntLit(n) if n != 0 => return
+            _ => ()
+        }
+        let zero = self.new_temp(MIR_I64)
+        self.push(SConstInt(zero, 0))
+        let by_zero = self.bin_i64(OpEq, r, zero, MIR_I8)
+        self.panic_if(by_zero, if is_div { "divide by zero" } else { "remainder by zero" })
+        if !is_div { return }
+        // `(l ^ MIN) | (r ^ -1)` is 0 for `MIN / -1` alone: one branch.
+        let min = self.new_temp(MIR_I64)
+        self.push(SConstInt(min, -9223372036854775807 - 1))
+        let minus_one = self.new_temp(MIR_I64)
+        self.push(SConstInt(minus_one, -1))
+        let a = self.bin_i64(OpBitXor, l, min, MIR_I64)
+        let b = self.bin_i64(OpBitXor, r, minus_one, MIR_I64)
+        let both = self.bin_i64(OpBitOr, a, b, MIR_I64)
+        let overflows = self.bin_i64(OpEq, both, zero, MIR_I8)
+        self.panic_if(overflows, "divide overflow")
     }
 
     /// `&&` (`is_and`) or `||`, as control flow (`lower_logical`).

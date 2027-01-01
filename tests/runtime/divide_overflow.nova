@@ -1,0 +1,10 @@
+// The smallest `Int` divided by -1 is one past the largest, so it is a
+// checked panic on every backend (6.7c0, ADR 0073): `nova: panic: divide
+// overflow`. Its remainder is 0, with no panic (`int_arithmetic_edges.nova`).
+
+fn min() -> Int { -9223372036854775807 - 1 }
+
+fn main() {
+    println("before")
+    println("after ${min() / -1}")
+}

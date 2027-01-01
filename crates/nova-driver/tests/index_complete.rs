@@ -261,8 +261,10 @@ fn every_name_in_the_corpora_is_indexed() {
     // `http_client_api`, `http_client_framing`, `http_client_timeouts` and
     // `http_client_large`, 201 after `http_client_redirects`, 202 after
     // `http_handler_awaits`; 204 after 6.5b added `http_client_https` and
-    // `http_client_https_failures`.
-    assert_eq!(programs.len(), 204, "{programs:#?}");
+    // `http_client_https_failures`; 208 after 6.7c0 added
+    // `int_arithmetic_edges`, `divide_by_zero`, `remainder_by_zero` and
+    // `divide_overflow`.
+    assert_eq!(programs.len(), 208, "{programs:#?}");
     let mut files = 0;
     let mut failures: Vec<String> = Vec::new();
     for (k, path) in programs.iter().enumerate() {
@@ -301,8 +303,10 @@ fn every_name_in_the_corpora_is_indexed() {
     // `http_client_api`, `http_client_framing`, `http_client_timeouts` and
     // `http_client_large`, 236 after `http_client_redirects`, 237 after
     // `http_handler_awaits`; 239 after 6.5b added `http_client_https` and
-    // `http_client_https_failures`.
-    assert_eq!(files, 239);
+    // `http_client_https_failures`; 243 after 6.7c0 added
+    // `int_arithmetic_edges`, `divide_by_zero`, `remainder_by_zero` and
+    // `divide_overflow`.
+    assert_eq!(files, 243);
     failures.sort();
     failures.dedup();
     assert!(
