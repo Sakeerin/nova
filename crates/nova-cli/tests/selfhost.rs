@@ -6239,9 +6239,9 @@ const LL_UNREACHABLE: [(&str, &str); 7] = [
 /// a value)` and `(Return _)`, `(Temp Unit)`, `(Function takes_env=true)`
 /// and `(Call an extern)`; in the `.ll`, `call @SYMBOL` of each of
 /// `runtime`, a string global with each escape (`\22`, `\5C`, `a control
-/// byte`, `a byte past ASCII`), `c"\00"`, `declare an extern` and `a
+/// byte`, `a byte past ASCII`), `c"\00"`, `declare an extern`, `a
 /// remainder's select`, by which an `Int` `%` divides by 1 where its divisor
-/// is -1 (6.7c0, ADR 0073); and each
+/// is -1, and `a shift's mask`, of its amount (6.7c0, ADR 0073); and each
 /// of [`LL_ERRORS`].
 fn ll_forms(runtime: &[String]) -> Vec<String> {
     let mut forms: Vec<String> = LL_STATEMENTS
@@ -6271,6 +6271,7 @@ fn ll_forms(runtime: &[String]) -> Vec<String> {
             "c\"\\00\"",
             "declare an extern",
             "a remainder's select",
+            "a shift's mask",
         ]
         .map(String::from),
     );
@@ -6386,6 +6387,8 @@ fn ll_forms_of(mir: &str, ll: &str, found: &mut std::collections::BTreeMap<Strin
             add("declare an extern".to_string());
         } else if line.contains(" = select i1 ") && line.contains(", i64 1, i64 ") {
             add("a remainder's select".to_string());
+        } else if line.contains(" = and i64 ") && line.ends_with(", 63") {
+            add("a shift's mask".to_string());
         }
     }
 }

@@ -227,3 +227,13 @@ fn an_int_remainder_by_minus_one_divides_by_one() {
     assert(div.contains("\n  %r2 = sdiv i64 %r0, %r1\n"), div)
     assert(!ir_of(float_bin(OpRem)).contains(" select "), "a float `%` has no `select`")
 }
+
+/// A shift's amount is masked to its low six bits, so modulo 64 (6.7c0, ADR
+/// 0073), as S0's: LLVM's `shl` and `ashr` give poison past 63.
+@test
+fn a_shifts_amount_is_masked() {
+    for (op, instr) in [(OpShl, "shl"), (OpShr, "ashr")].iter() {
+        let text = ir_of(int_bin(op))
+        assert(text.contains("\n  %r2 = and i64 %r1, 63\n  %r3 = ${instr} i64 %r0, %r2\n"), text)
+    }
+}

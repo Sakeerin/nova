@@ -8,6 +8,14 @@ constants: -7 / 2 = -3
 constants: -7 % 2 = -1
 constants: 7 / -2 = -3
 constants: 7 % -2 = 1
+constants: 1 << 63 = -9223372036854775808
+constants: 1 << 64 = 1
+constants: 1 << 65 = 2
+constants: 1 << -1 = -9223372036854775808
+constants: MIN >> 63 = -1
+constants: 256 >> 64 = 256
+constants: 256 >> 65 = 128
+constants: MIN >> -1 = -1
 values: MIN % -1 = 0
 values: MIN / 1 = -9223372036854775808
 values: MIN / 2 = -4611686018427387904
@@ -21,6 +29,17 @@ values: 7 % -2 = 1
 values: MIN %= -1 = 0
 values: MIN /= 2, in an array = -4611686018427387904
 values: 7 %= 2, in an array = 1
+values: 1 << 63 = -9223372036854775808
+values: 1 << 64 = 1
+values: 1 << 65 = 2
+values: 1 << -1 = -9223372036854775808
+values: MIN >> 63 = -1
+values: 256 >> 64 = 256
+values: 256 >> 65 = 128
+values: MIN >> -1 = -1
+values: 1 <<= 66 = 4
+values: 4 >>= 65 = 2
+values: 1 <<= 67, in an array = 8
 async: MIN % -1 = 0
 async: 7 / -1 = -7
 async: MIN %= -1 = 0
@@ -28,3 +47,6 @@ async: -1000 % 10 = 0
 async: -100 % 10 = 0
 async: -10 % 10 = 0
 async: -1 % 10 = -1
+async: 1 << 65 = 2
+async: MIN >> -1 = -1
+async: 1 <<= 66 >>= 65 = 2
