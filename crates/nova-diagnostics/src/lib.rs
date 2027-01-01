@@ -367,6 +367,45 @@ mod tests {
         assert!(help < see, "{out}");
     }
 
+    /// A carriage return with no line feed after it would send a terminal
+    /// back over the line's start, and has no width for a caret.
+    #[test]
+    fn a_lone_carriage_return_is_shown_as_a_space() {
+        let mut db = FileDb::new();
+        let mac = db.add("mac.nova", "fn main() {\r    a()\r}\r");
+        let thai = db.add("t.nova", "let ก = 1\r\nlet b\r\r\n");
+        let d = Diagnostic::error("E0000", "a carriage return")
+            .with_primary_label(Span::new(11, 12, mac), "here")
+            .with_secondary_label(Span::new(16, 17, mac), "`a`")
+            .with_secondary_label(Span::new(21, 22, mac), "the last");
+        let crlf = Diagnostic::warning("E0000", "after a CRLF line")
+            .with_primary_label(Span::new(18, 19, thai), "here");
+        let out = render::render_to_string(&db, &[d, crlf]);
+        let want = [
+            "error[E0000]: a carriage return",
+            "  ┌─ mac.nova:1:12",
+            "  │",
+            "1 │ fn main() {     a() } ",
+            "  │            ^    -    - the last",
+            "  │            │    │     ",
+            "  │            │    `a`",
+            "  │            here",
+            "  │",
+            "  = see https://sakeerin.github.io/nova/errors/E0000.html",
+            "",
+            "warning[E0000]: after a CRLF line",
+            "  ┌─ t.nova:2:6",
+            "  │",
+            "2 │ let b ",
+            "  │      ^ here",
+            "  │",
+            "  = see https://sakeerin.github.io/nova/errors/E0000.html",
+            "",
+            "",
+        ];
+        assert_eq!(out, want.join("\n"));
+    }
+
     #[test]
     fn a_code_s_url_is_its_page_on_the_site() {
         // 6.7b spec §3.5.6: the address written out, so that a change to

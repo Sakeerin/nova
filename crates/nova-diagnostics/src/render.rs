@@ -10,27 +10,50 @@ use codespan_reporting::{
     },
 };
 
-use crate::{Diagnostic, FileDb, Severity};
+use std::{
+    borrow::Cow,
+    collections::hash_map::{Entry, HashMap},
+};
 
-/// Render a slice of diagnostics to stderr.
-pub fn emit_all(db: &FileDb, diagnostics: &[Diagnostic]) {
-    let mut files: SimpleFiles<&str, &str> = SimpleFiles::new();
-    let mut id_map = std::collections::HashMap::new();
+use crate::{Diagnostic, FileDb, FileId, Severity};
 
-    // Build codespan file db from our FileDb.
-    for (raw_id, diag) in diagnostics.iter().enumerate() {
-        let _ = raw_id;
-        for label in &diag.labels {
-            let fid = label.span.file;
-            if let std::collections::hash_map::Entry::Vacant(e) = id_map.entry(fid) {
-                if let (Some(name), Some(src)) = (db.get_name(fid), db.get_source(fid)) {
-                    let cs_id = files.add(name, src);
-                    e.insert(cs_id);
-                }
+/// The files `diagnostics` have labels in, as codespan reads them, and each
+/// one's id there.
+fn shown_files<'a>(
+    db: &'a FileDb,
+    diagnostics: &[Diagnostic],
+) -> (SimpleFiles<&'a str, Cow<'a, str>>, HashMap<FileId, usize>) {
+    let mut files = SimpleFiles::new();
+    let mut id_map = HashMap::new();
+    for label in diagnostics.iter().flat_map(|d| &d.labels) {
+        let fid = label.span.file;
+        if let Entry::Vacant(e) = id_map.entry(fid) {
+            if let (Some(name), Some(src)) = (db.get_name(fid), db.get_source(fid)) {
+                e.insert(files.add(name, shown_source(src)));
             }
         }
     }
+    (files, id_map)
+}
 
+/// `source` with a space for each carriage return that no line feed
+/// follows, of the same length, so that no span moves: printed, it would
+/// send a terminal back over the line's start, and a caret under it would
+/// have no width (6.7c0, ADR 0073).
+fn shown_source(source: &str) -> Cow<'_, str> {
+    let lone = |at: usize| source.as_bytes().get(at + 1) != Some(&b'\n');
+    if !source.match_indices('\r').any(|(at, _)| lone(at)) {
+        return Cow::Borrowed(source);
+    }
+    let shown = source
+        .char_indices()
+        .map(|(at, c)| if c == '\r' && lone(at) { ' ' } else { c });
+    Cow::Owned(shown.collect())
+}
+
+/// Render a slice of diagnostics to stderr.
+pub fn emit_all(db: &FileDb, diagnostics: &[Diagnostic]) {
+    let (files, id_map) = shown_files(db, diagnostics);
     let writer = StandardStream::stderr(ColorChoice::Auto);
     let config = Config::default();
 
@@ -73,21 +96,7 @@ pub fn render_to_string(db: &FileDb, diagnostics: &[Diagnostic]) -> String {
     use codespan_reporting::term::termcolor::NoColor;
     use std::io::Write;
 
-    let mut files: SimpleFiles<&str, &str> = SimpleFiles::new();
-    let mut id_map = std::collections::HashMap::new();
-
-    for diag in diagnostics {
-        for label in &diag.labels {
-            let fid = label.span.file;
-            if let std::collections::hash_map::Entry::Vacant(e) = id_map.entry(fid) {
-                if let (Some(name), Some(src)) = (db.get_name(fid), db.get_source(fid)) {
-                    let cs_id = files.add(name, src);
-                    e.insert(cs_id);
-                }
-            }
-        }
-    }
-
+    let (files, id_map) = shown_files(db, diagnostics);
     let mut buf = Vec::new();
     let mut writer = NoColor::new(&mut buf);
     let config = Config::default();

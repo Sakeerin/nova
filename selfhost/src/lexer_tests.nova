@@ -23,7 +23,8 @@ fn u(rest: String) -> String { "\\" + "u" + rest }
 fn escapes_are_decoded_and_bad_ones_reported() {
     // Each escape decodes into the segment's text; `\q` is an error that drops
     // the text before it, after which the string goes on (lib.rs's
-    // `lex_string_content`).
+    // `lex_string_content`). The braces of a Unicode escape hold hex digits
+    // alone, so a `+` before them, which Rust's own reading takes, is one.
     let source = "\"a\\n\\t\\r\\\"\\\\\\0b\" \""
         + u("{41}")
         + u("{1F600}")
@@ -51,22 +52,21 @@ fn escapes_are_decoded_and_bad_ones_reported() {
             "56 57 StrPart \"Z\"",
             "57 58 StrEnd",
             "59 60 StrStart",
-            "60 67 StrPart \"A\"",
             "67 68 StrEnd",
             "68 68 Eof",
             "ERR 36 38 invalid escape sequence `\\q`",
             "ERR 43 51 invalid unicode escape sequence",
             "ERR 54 56 invalid escape sequence `\\u`",
+            "ERR 60 67 invalid unicode escape sequence",
         ],
     )
     assert_eq(dump_tokens(source), expected)
 }
 
 @test
-fn raw_strings_and_the_one_invalid_number_literal() {
+fn raw_strings_and_their_two_errors() {
     // A raw string ends at a `"` with as many `#`s as opened it. `r#` with no
-    // `"` is `InvalidNumberLiteral`, the only source of it; an unterminated
-    // raw string runs to the end.
+    // `"` is `InvalidRawString`; an unterminated raw string runs to the end.
     let source = "r\"a\\nb\" r#\"say \"hi\"\"# r##\"x\"#y\"## r#abc r\"open"
     let expected = dump_lines(
         [
@@ -75,7 +75,7 @@ fn raw_strings_and_the_one_invalid_number_literal() {
             "22 33 RawStr \"x\\x22#y\"",
             "36 39 Ident \"abc\"",
             "46 46 Eof",
-            "ERR 34 36 invalid numeric literal",
+            "ERR 34 36 expected `\"` after the `#`s of a raw string",
             "ERR 40 46 unterminated string literal",
         ],
     )
@@ -124,24 +124,24 @@ fn interpolation_holes_nest_and_count_their_braces() {
 }
 
 @test
-fn an_overflowing_integer_is_an_unexpected_first_digit() {
-    // logos's callback refuses an integer past `Int`, which is an
-    // `UnexpectedCharacter` at its first digit; lexing then moves on one
-    // character, so 20 nines give two errors and an integer of 18.
-    let source = "99999999999999999999 0xFFFFFFFFFFFFFFFFF 9223372036854775807 0b2 0x_1"
+fn a_number_too_large_is_one_error_over_all_of_it() {
+    // An integer past `Int` and a float past `Float` stay one token each, so
+    // that the parser gives no second error; a float that is too small is 0.
+    let source = "99999999999999999999 0xFFFFFFFFFFFFFFFFF 9223372036854775807 1e400 -1_0.0e999 1e-400"
     let expected = dump_lines(
         [
-            "2 20 Int 999999999999999999 PD",
-            "22 40 Ident \"xFFFFFFFFFFFFFFFFF\"",
+            "0 20 Int 9223372036854775807 PD",
+            "21 40 Int 9223372036854775807",
             "41 60 Int 9223372036854775807 PD",
-            "61 62 Int 0 PD",
-            "62 64 Ident \"b2\"",
-            "65 66 Int 0 PD",
-            "66 69 Ident \"x_1\"",
-            "69 69 Eof",
-            "ERR 0 1 unexpected character `9`",
-            "ERR 1 2 unexpected character `9`",
-            "ERR 21 22 unexpected character `0`",
+            "61 66 Float 7ff0000000000000",
+            "67 68 Minus",
+            "68 77 Float 7ff0000000000000",
+            "78 84 Float 0000000000000000",
+            "84 84 Eof",
+            "ERR 0 20 the number `99999999999999999999` is too large for an `Int`",
+            "ERR 21 40 the number `0xFFFFFFFFFFFFFFFFF` is too large for an `Int`",
+            "ERR 61 66 the number `1e400` is too large for a `Float`",
+            "ERR 68 77 the number `1_0.0e999` is too large for a `Float`",
         ],
     )
     assert_eq(dump_tokens(source), expected)
@@ -199,7 +199,8 @@ fn a_float_after_a_dot_splits_into_tuple_indexes() {
 @test
 fn line_breaks_are_marked_through_comments() {
     // A `\n` or a lone `\r` between two tokens marks the second, also inside
-    // a comment; a line comment's span stops before a `\r\n`.
+    // a comment; a line comment's span stops before a `\r\n`. The lone `\r`
+    // is an error too.
     let source = "a\n// c\nb /* x\n */ c\r d /* e */ f // g\r\nh \"i\nj\" k"
     let expected = dump_lines(
         [
@@ -214,6 +215,7 @@ fn line_breaks_are_marked_through_comments() {
             "45 46 StrEnd",
             "47 48 Ident \"k\"",
             "48 48 Eof",
+            "ERR 19 20 a carriage return with no line feed after it: save the file with LF or CRLF line ends",
             "COMMENT 2 6 Line",
             "COMMENT 9 17 Block",
             "COMMENT 23 30 Block",
@@ -326,4 +328,109 @@ fn descriptions_are_the_rust_ones() {
     assert_eq(RawStr("a").description(), "raw string literal")
     assert_eq(Ident("a").description(), "identifier")
     assert_eq(Eof.description(), "end of file")
+}
+
+@test
+fn a_number_run_into_a_word_is_one_error_over_the_whole_run() {
+    // A letter, a digit or a `_` straight after a number is part of none: the
+    // run is one token and one error, too large as well or not. `.` ends a
+    // number.
+    let source = "0b12 0o78 0xfg 0XFF 0x 0x_1 1abc 5i64 1.5e 1.5e+ 1.0e1_0 99999999999999999999x 1e400x 1_000 007 1.max t.0.1 1..5"
+    let expected = dump_lines(
+        [
+            "0 4 Int 1",
+            "5 9 Int 7",
+            "10 14 Int 15",
+            "15 19 Int 0",
+            "20 22 Int 0",
+            "23 27 Int 0",
+            "28 32 Int 1",
+            "33 37 Int 5",
+            "38 42 Float 3ff8000000000000",
+            "43 47 Float 3ff8000000000000",
+            "47 48 Plus",
+            "49 56 Float 4024000000000000",
+            "57 78 Int 9223372036854775807",
+            "79 85 Float 7ff0000000000000",
+            "86 91 Int 1000",
+            "92 95 Int 7",
+            "96 97 Int 1 PD",
+            "97 98 Dot",
+            "98 101 Ident \"max\"",
+            "102 103 Ident \"t\"",
+            "103 104 Dot",
+            "104 105 Int 0 PD",
+            "105 106 Dot",
+            "106 107 Int 1 PD",
+            "108 109 Int 1 PD",
+            "109 111 DotDot",
+            "111 112 Int 5 PD",
+            "112 112 Eof",
+            "ERR 0 4 invalid number `0b12`: it has a character that is not one of its digits",
+            "ERR 5 9 invalid number `0o78`: it has a character that is not one of its digits",
+            "ERR 10 14 invalid number `0xfg`: it has a character that is not one of its digits",
+            "ERR 15 19 invalid number `0XFF`: it has a character that is not one of its digits",
+            "ERR 20 22 invalid number `0x`: it has a character that is not one of its digits",
+            "ERR 23 27 invalid number `0x_1`: it has a character that is not one of its digits",
+            "ERR 28 32 invalid number `1abc`: it has a character that is not one of its digits",
+            "ERR 33 37 invalid number `5i64`: it has a character that is not one of its digits",
+            "ERR 38 42 invalid number `1.5e`: it has a character that is not one of its digits",
+            "ERR 43 47 invalid number `1.5e`: it has a character that is not one of its digits",
+            "ERR 49 56 invalid number `1.0e1_0`: it has a character that is not one of its digits",
+            "ERR 57 78 invalid number `99999999999999999999x`: it has a character that is not one of its digits",
+            "ERR 79 85 invalid number `1e400x`: it has a character that is not one of its digits",
+        ],
+    )
+    assert_eq(dump_tokens(source), expected)
+}
+
+@test
+fn a_lone_carriage_return_is_an_error_once_a_file() {
+    // At the first outside a string's and a character's text, and comments
+    // end there; one that a line feed follows is none.
+    let source = "/// a\r// b\r/* c \r */ d \"e\rf\" '\r'\r\ng\r"
+    let expected = dump_lines(
+        [
+            "0 5 DocComment \" a\"",
+            "21 22 Ident \"d\" NL",
+            "23 24 StrStart",
+            "24 27 StrPart \"e\\x0df\"",
+            "27 28 StrEnd",
+            "29 32 Char 13",
+            "34 35 Ident \"g\" NL",
+            "36 36 Eof NL",
+            "ERR 5 6 a carriage return with no line feed after it: save the file with LF or CRLF line ends",
+            "COMMENT 6 10 Line",
+            "COMMENT 11 20 Block",
+        ],
+    )
+    assert_eq(dump_tokens(source), expected)
+}
+
+@test
+fn a_lone_carriage_return_in_a_block_comment_is_an_error_by_itself() {
+    let expected = dump_lines(
+        [
+            "8 9 Ident \"a\" NL",
+            "9 9 Eof",
+            "ERR 3 4 a carriage return with no line feed after it: save the file with LF or CRLF line ends",
+            "COMMENT 0 7 Block",
+        ],
+    )
+    assert_eq(dump_tokens("/* \r */ a"), expected)
+}
+
+@test
+fn a_file_with_crlf_line_ends_has_no_lone_carriage_return() {
+    let source = "/// a\r\n// b\r\n/* c\r\n */ d\r\n"
+    let expected = dump_lines(
+        [
+            "0 6 DocComment \" a\"",
+            "23 24 Ident \"d\" NL",
+            "26 26 Eof NL",
+            "COMMENT 7 11 Line",
+            "COMMENT 13 22 Block",
+        ],
+    )
+    assert_eq(dump_tokens(source), expected)
 }

@@ -76,8 +76,8 @@ pub fn lex_with_comments(source: &str, file: FileId) -> (Tokens, Vec<Comment>, V
 pub struct Comment {
     /// Whether it is a line or a block comment.
     pub kind: CommentKind,
-    /// From `//` to the end of its line, without the line break or a `\r`
-    /// before it; or from `/*` through `*/`.
+    /// From `//` to the end of its line, without the line break, which is a
+    /// `\n`, a `\r\n` or a lone `\r`; or from `/*` through `*/`.
     pub span: Span,
 }
 
@@ -114,6 +114,12 @@ pub struct Lexer<'src> {
     in_string: bool,
     // Every comment skipped so far, in source order.
     comments: Vec<Comment>,
+    // Every error so far, in source order but for two: an unterminated
+    // hole, which `tokenize` gives at the end, and a lone `\r` inside an
+    // unterminated block comment, which comes before the comment's own.
+    errors: Vec<LexError>,
+    // Whether the file's one error for a lone `\r` has been given.
+    cr_told: bool,
 }
 
 impl<'src> Lexer<'src> {
@@ -126,6 +132,8 @@ impl<'src> Lexer<'src> {
             interp: Vec::new(),
             in_string: false,
             comments: Vec::new(),
+            errors: Vec::new(),
+            cr_told: false,
         }
     }
 
@@ -133,13 +141,12 @@ impl<'src> Lexer<'src> {
     /// every error met, none of which stops it.
     pub fn tokenize(&mut self) -> (Vec<Spanned<Token>>, Vec<LexError>) {
         let mut tokens = Vec::new();
-        let mut errors = Vec::new();
 
         while self.pos < self.source.len() {
             match self.next_token() {
                 Ok(Some(tok)) => tokens.push(tok),
                 Ok(None) => {}
-                Err(e) => errors.push(e),
+                Err(e) => self.errors.push(e),
             }
         }
 
@@ -148,9 +155,8 @@ impl<'src> Lexer<'src> {
         // parser guess at a stream that just stops mid-expression.
         if let Some(frame) = self.interp.last() {
             let end = (frame.open + 2).min(self.source.len());
-            errors.push(LexError::UnterminatedInterpolation(
-                self.span(frame.open, end),
-            ));
+            let span = self.span(frame.open, end);
+            self.errors.push(LexError::UnterminatedInterpolation(span));
         }
 
         let mut tokens = self.split_tuple_indexes(tokens);
@@ -159,7 +165,7 @@ impl<'src> Lexer<'src> {
             Span::point(self.source.len() as u32, self.file),
         ));
 
-        (tokens, errors)
+        (tokens, std::mem::take(&mut self.errors))
     }
 
     /// After a `.`, a float whose text is digits, `.`, digits becomes an
@@ -201,8 +207,19 @@ impl<'src> Lexer<'src> {
         Span::new(start as u32, end as u32, self.file)
     }
 
+    /// The `\r` at `at`, outside a string's text: an error, the file's first
+    /// alone, unless a `\n` follows it.
+    fn carriage_return(&mut self, at: usize) {
+        if !self.cr_told && self.source.as_bytes().get(at + 1) != Some(&b'\n') {
+            self.cr_told = true;
+            let span = self.span(at, at + 1);
+            self.errors.push(LexError::LoneCarriageReturn(span));
+        }
+    }
+
     /// Advance past whitespace, `//` line comments, and `/* */` block
-    /// comments, recording each comment. A `///` doc comment, exactly three
+    /// comments, recording each comment. A line comment ends at a `\r` as at a
+    /// `\n`, so that a lone one hides nothing. A `///` doc comment, exactly three
     /// slashes, is *not* trivia: it is left for the tokenizer to emit as a
     /// `DocComment`. Four or more slashes make a plain comment, as in Rust. A
     /// `/*` with no `*/` before the end of the file is an error (10-LEXER.md
@@ -212,7 +229,11 @@ impl<'src> Lexer<'src> {
         loop {
             while self.pos < b.len() {
                 match b[self.pos] {
-                    b' ' | b'\t' | b'\n' | b'\r' => self.pos += 1,
+                    b' ' | b'\t' | b'\n' => self.pos += 1,
+                    b'\r' => {
+                        self.carriage_return(self.pos);
+                        self.pos += 1;
+                    }
                     _ => break,
                 }
             }
@@ -222,17 +243,12 @@ impl<'src> Lexer<'src> {
                     break;
                 }
                 let start = self.pos;
-                while self.pos < b.len() && b[self.pos] != b'\n' {
-                    self.pos += 1;
-                }
-                let end = if self.pos > start && b[self.pos - 1] == b'\r' {
-                    self.pos - 1
-                } else {
-                    self.pos
-                };
+                let text = &b[start..];
+                let end = text.iter().position(|&c| c == b'\n' || c == b'\r');
+                self.pos += end.unwrap_or(text.len());
                 self.comments.push(Comment {
                     kind: CommentKind::Line,
-                    span: self.span(start, end),
+                    span: self.span(start, self.pos),
                 });
                 continue;
             }
@@ -240,6 +256,9 @@ impl<'src> Lexer<'src> {
                 let start = self.pos;
                 self.pos += 2;
                 while self.pos + 1 < b.len() && !(b[self.pos] == b'*' && b[self.pos + 1] == b'/') {
+                    if b[self.pos] == b'\r' {
+                        self.carriage_return(self.pos);
+                    }
                     self.pos += 1;
                 }
                 if self.pos + 1 >= b.len() {
@@ -387,7 +406,13 @@ impl<'src> Lexer<'src> {
                             if self.pos < src.len() {
                                 self.pos += 1;
                             } // skip `}`
-                            match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                              // `from_str_radix` alone takes a `+` before them.
+                            let code = if hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                                u32::from_str_radix(hex, 16).ok()
+                            } else {
+                                None
+                            };
+                            match code.and_then(char::from_u32) {
                                 Some(c) => buf.push(c),
                                 None => {
                                     return Err(LexError::InvalidUnicodeEscape(
@@ -441,7 +466,7 @@ impl<'src> Lexer<'src> {
         }
 
         if self.pos >= src.len() || src[self.pos] != b'"' {
-            return Err(LexError::InvalidNumberLiteral(self.span(start, self.pos)));
+            return Err(LexError::InvalidRawString(self.span(start, self.pos)));
         }
         self.pos += 1; // skip `"`
 
@@ -472,6 +497,31 @@ impl<'src> Lexer<'src> {
             Token::RawStr(content),
             self.span(start, self.pos),
         )))
+    }
+
+    /// A number, `tok`, was read from `start` to the cursor. A letter, a digit
+    /// or a `_` straight after it is part of no number: the error is over the
+    /// whole run, and so is the token, so the parser gives no second one. So
+    /// it is over a number past its type's range, which `too_large` says: of
+    /// the two errors, the first alone.
+    fn number(&mut self, tok: Token, start: usize, too_large: bool) -> Spanned<Token> {
+        let b = self.source.as_bytes();
+        let end = self.pos;
+        while self.pos < b.len() && (b[self.pos].is_ascii_alphanumeric() || b[self.pos] == b'_') {
+            self.pos += 1;
+        }
+        let span = self.span(start, self.pos);
+        if self.pos > end || too_large {
+            let text = self.source[start..self.pos].to_owned();
+            self.errors.push(if self.pos > end {
+                LexError::InvalidNumberLiteral(text, span)
+            } else if matches!(tok, Token::Float(_)) {
+                LexError::FloatTooLarge(text, span)
+            } else {
+                LexError::IntTooLarge(text, span)
+            });
+        }
+        Spanned::new(tok, span)
     }
 
     /// Decide what a `}` means. It closes the innermost `${…}` hole only when
@@ -514,9 +564,7 @@ impl<'src> Lexer<'src> {
                 // prefix, otherwise `pos` drifts into the comment text.
                 let tok_span = lex.span();
                 let tok_start = self.pos + tok_span.start;
-                let tok_end = self.pos + tok_span.end;
-                self.pos = tok_end;
-                let span = self.span(tok_start, tok_end);
+                self.pos += tok_span.end;
 
                 // Braces are the one pair that interacts with interpolation:
                 // a `{` opened inside a hole has to be matched before that
@@ -528,16 +576,34 @@ impl<'src> Lexer<'src> {
                         }
                     }
                     RawToken::RBrace => return Ok(Some(self.maybe_close_interp(tok_start))),
+                    RawToken::Int(n) => {
+                        return Ok(Some(self.number(Token::Int(n), tok_start, false)));
+                    }
+                    RawToken::Float(f) => {
+                        let tok = Token::Float(f);
+                        return Ok(Some(self.number(tok, tok_start, f.is_infinite())));
+                    }
+                    // `///[^\n\r]*`, and the `\r` of a `\r\n` after it.
+                    RawToken::DocComment if remaining[tok_span.end..].starts_with("\r\n") => {
+                        self.pos += 1;
+                    }
                     _ => {}
                 }
 
                 let tok = raw_to_token(raw, lex.slice());
-                Ok(Some(Spanned::new(tok, span)))
+                Ok(Some(Spanned::new(tok, self.span(tok_start, self.pos))))
             }
             Some(Err(())) => {
                 // Skip any trivia before the offending character so the
                 // error span points at the character itself.
                 let err_offset = lex.span().start;
+                if remaining.as_bytes()[err_offset].is_ascii_digit() {
+                    // An integer matched whole, and its callback refused it:
+                    // it is past `Int`'s range.
+                    let start = self.pos + err_offset;
+                    self.pos += lex.span().end;
+                    return Ok(Some(self.number(Token::Int(i64::MAX), start, true)));
+                }
                 let ch = remaining[err_offset..].chars().next().unwrap_or('?');
                 let err_start = self.pos + err_offset;
                 self.pos = err_start + ch.len_utf8();
@@ -659,7 +725,7 @@ fn raw_to_token(raw: RawToken, slice: &str) -> Token {
 
 #[derive(logos::Logos, Debug, Clone, PartialEq)]
 #[logos(skip r"[ \t\n\r]+")]
-#[logos(skip r"//[^\n]*")] // line comment
+#[logos(skip r"//[^\n\r]*")] // line comment
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")] // block comment (non-recursive)
 enum RawToken {
     // Keywords (must come before Ident)
@@ -847,7 +913,7 @@ enum RawToken {
     Char(char),
 
     // Doc comments (/// ...)
-    #[regex(r"///[^\n]*")]
+    #[regex(r"///[^\n\r]*")]
     DocComment,
 
     // Identifiers (after keywords)

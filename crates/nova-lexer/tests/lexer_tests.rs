@@ -717,7 +717,14 @@ fn the_marks_leave_the_tokens_as_they_were() {
 
 #[test]
 fn a_lone_carriage_return_is_a_line_break() {
-    assert_eq!(marks("b\r(d)")[1], ("(".to_string(), true));
+    // It is an error too, once a file (6.7c0), and the marks stay.
+    let source = "b\r(d)";
+    let mut db = FileDb::new();
+    let file = db.add("<test>", source);
+    let (tokens, errs) = lex(source, file);
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(tokens.line_break_before(1));
+    assert!(!tokens.line_break_before(2));
 }
 
 // ── Tuple indexes: the split after a `.` (5.0 spec §4.2) ───────────────────
@@ -910,4 +917,257 @@ fn the_token_dump_writes_every_field() {
 fn the_token_dump_of_nothing_is_eof() {
     assert_eq!(dump_tokens(""), "0 0 Eof\n");
     assert_eq!(dump_tokens("\r\n1"), "2 3 Int 1 NL PD\n3 3 Eof\n");
+}
+
+/// Lex `source` and say `want`: each token but the last, with its text, and
+/// each error, with its text.
+#[track_caller]
+fn assert_lexes(source: &str, toks: &[(Token, &str)], errors: &[(&str, &str)]) {
+    let mut db = FileDb::new();
+    let file = db.add("<test>", source);
+    let (got, errs) = lex(source, file);
+    let text = |s: nova_diagnostics::Span| &source[s.start as usize..s.end as usize];
+    let got: Vec<(Token, &str)> = got
+        .into_iter()
+        .filter(|t| t.value != Token::Eof)
+        .map(|t| (t.value, text(t.span)))
+        .collect();
+    assert_eq!(got, toks, "{source:?}");
+    let errs: Vec<(String, &str)> = errs
+        .iter()
+        .map(|e| (e.to_string(), text(e.span())))
+        .collect();
+    let want: Vec<(String, &str)> = errors.iter().map(|(m, t)| ((*m).to_owned(), *t)).collect();
+    assert_eq!(errs, want, "{source:?}");
+}
+
+#[test]
+fn a_number_run_into_a_word_is_one_error_over_the_whole_run() {
+    for (run, token) in [
+        ("0b12", Token::Int(1)),
+        ("0b2", Token::Int(0)),
+        ("0o78", Token::Int(7)),
+        ("0xfg", Token::Int(15)),
+        ("0xff_z1", Token::Int(255)),
+        ("0XFF", Token::Int(0)),
+        ("0x", Token::Int(0)),
+        ("0x_1", Token::Int(0)),
+        ("1abc", Token::Int(1)),
+        ("5i64", Token::Int(5)),
+        ("1_000k", Token::Int(1000)),
+        ("1e", Token::Int(1)),
+        ("1.5e", Token::Float(1.5)),
+        ("1.5f64", Token::Float(1.5)),
+        ("1e5x", Token::Float(1e5)),
+        ("1.0e1_0", Token::Float(10.0)),
+        // Too large as well: that is not said too.
+        ("99999999999999999999x", Token::Int(i64::MAX)),
+        ("1e400x", Token::Float(f64::INFINITY)),
+    ] {
+        let message =
+            format!("invalid number `{run}`: it has a character that is not one of its digits");
+        for (before, after) in [("", ""), ("(", ")"), ("-", "+ 2")] {
+            let source = format!("{before}{run}{after}");
+            let mut toks = Vec::new();
+            match before {
+                "(" => toks.push((Token::LParen, "(")),
+                "-" => toks.push((Token::Minus, "-")),
+                _ => {}
+            }
+            toks.push((token.clone(), run));
+            match after {
+                ")" => toks.push((Token::RParen, ")")),
+                "+ 2" => toks.extend([(Token::Plus, "+"), (Token::Int(2), "2")]),
+                _ => {}
+            }
+            assert_lexes(&source, &toks, &[(&message, run)]);
+        }
+    }
+}
+
+#[test]
+fn a_number_too_large_is_one_error_over_all_of_it() {
+    for run in [
+        "9223372036854775808",
+        "99_999_999_999_999_999_999",
+        "0x8000000000000000",
+        "0b1000000000000000000000000000000000000000000000000000000000000000",
+        "0o1000000000000000000000",
+    ] {
+        let message = format!("the number `{run}` is too large for an `Int`");
+        assert_lexes(run, &[(Token::Int(i64::MAX), run)], &[(&message, run)]);
+        assert_lexes(
+            &format!("-{run};"),
+            &[
+                (Token::Minus, "-"),
+                (Token::Int(i64::MAX), run),
+                (Token::Semicolon, ";"),
+            ],
+            &[(&message, run)],
+        );
+    }
+    for run in ["1e400", "1_0.5e999", "1e99999999999999999999"] {
+        let message = format!("the number `{run}` is too large for a `Float`");
+        assert_lexes(
+            run,
+            &[(Token::Float(f64::INFINITY), run)],
+            &[(&message, run)],
+        );
+    }
+}
+
+#[test]
+fn numbers_that_are_right_stay_as_they_were() {
+    assert_lexes(
+        "1_000 1_ 007 0x7FFF_FFFF_FFFF_FFFF 9223372036854775807 1e-400 0_81.5 1e308",
+        &[
+            (Token::Int(1000), "1_000"),
+            (Token::Int(1), "1_"),
+            (Token::Int(7), "007"),
+            (Token::Int(i64::MAX), "0x7FFF_FFFF_FFFF_FFFF"),
+            (Token::Int(i64::MAX), "9223372036854775807"),
+            (Token::Float(0.0), "1e-400"),
+            (Token::Float(81.5), "0_81.5"),
+            (Token::Float(1e308), "1e308"),
+        ],
+        &[],
+    );
+    assert_lexes(
+        "t.0.1 1..5 1.max(2)",
+        &[
+            (ident("t"), "t"),
+            (Token::Dot, "."),
+            (Token::Int(0), "0"),
+            (Token::Dot, "."),
+            (Token::Int(1), "1"),
+            (Token::Int(1), "1"),
+            (Token::DotDot, ".."),
+            (Token::Int(5), "5"),
+            (Token::Int(1), "1"),
+            (Token::Dot, "."),
+            (ident("max"), "max"),
+            (Token::LParen, "("),
+            (Token::Int(2), "2"),
+            (Token::RParen, ")"),
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn a_raw_strings_broken_start_says_what_is_missing() {
+    let message = "expected `\"` after the `#`s of a raw string";
+    assert_lexes("r#a", &[(ident("a"), "a")], &[(message, "r#")]);
+    assert_lexes("r##", &[], &[(message, "r##")]);
+}
+
+#[test]
+fn a_unicode_escape_holds_hex_digits_alone() {
+    let message = "invalid unicode escape sequence";
+    for hex in ["+41", "-41", " 41", "4_1", "", "zz", "+", "110000", "d800"] {
+        let source = format!("\"\\u{{{hex}}}\"");
+        let escape = &source[1..source.len() - 1];
+        assert_lexes(
+            &source,
+            &[(Token::StrStart, "\""), (Token::StrEnd, "\"")],
+            &[(message, escape)],
+        );
+    }
+    let source = "\"\\u{000000000041}\"";
+    assert_lexes(
+        source,
+        &[
+            (Token::StrStart, "\""),
+            (part("A"), &source[1..source.len() - 1]),
+            (Token::StrEnd, "\""),
+        ],
+        &[],
+    );
+}
+
+const LONE_CR: &str = "a carriage return with no line feed after it: save the file with LF or \
+                       CRLF line ends";
+
+#[test]
+fn a_lone_carriage_return_is_an_error_once_a_file() {
+    let (a, b) = ((ident("a"), "a"), (ident("b"), "b"));
+    // The first alone, and not one that a line feed follows.
+    assert_lexes("a\rb", &[a.clone(), b.clone()], &[(LONE_CR, "\r")]);
+    assert_lexes("a\r\nb\r\n", &[a.clone(), b.clone()], &[]);
+    assert_lexes("a\r\r\nb\r", &[a.clone(), b.clone()], &[(LONE_CR, "\r")]);
+    assert_lexes("\r", &[], &[(LONE_CR, "\r")]);
+    // A comment ends at it, so what follows is not hidden.
+    assert_lexes(
+        "// c\ra\r// d\rb",
+        &[a.clone(), b.clone()],
+        &[(LONE_CR, "\r")],
+    );
+    assert_lexes(
+        "/// c \ra\r/// d\rb",
+        &[
+            (Token::DocComment(" c".into()), "/// c "),
+            a.clone(),
+            (Token::DocComment(" d".into()), "/// d"),
+            b.clone(),
+        ],
+        &[(LONE_CR, "\r")],
+    );
+    // With CRLF, a doc comment's token goes to the line feed, as before.
+    assert_lexes(
+        "/// c\r\nb",
+        &[(Token::DocComment(" c".into()), "/// c\r"), b.clone()],
+        &[],
+    );
+    // In a block comment it is outside a string too, and an error by itself.
+    assert_lexes("/* \r */ a", std::slice::from_ref(&a), &[(LONE_CR, "\r")]);
+    assert_lexes("/* \r */ a\rb", &[a.clone(), b.clone()], &[(LONE_CR, "\r")]);
+    assert_lexes("/* \r\n */ a", std::slice::from_ref(&a), &[]);
+    assert_lexes("/* \r", &[], &[("unterminated block comment", "/* \r")]);
+}
+
+#[test]
+fn a_carriage_return_in_a_strings_text_is_kept() {
+    for (source, toks) in [
+        (
+            "\"a\rb\"",
+            vec![
+                (Token::StrStart, "\""),
+                (part("a\rb"), "a\rb"),
+                (Token::StrEnd, "\""),
+            ],
+        ),
+        (
+            "r\"a\rb\"",
+            vec![(Token::RawStr("a\rb".into()), "r\"a\rb\"")],
+        ),
+        ("'\r'", vec![(Token::Char('\r'), "'\r'")]),
+    ] {
+        assert_lexes(source, &toks, &[]);
+    }
+    // In a hole it is not the string's text.
+    assert_lexes(
+        "\"${a\r}\"",
+        &[
+            (Token::StrStart, "\""),
+            (Token::InterpOpen, "${"),
+            (ident("a"), "a"),
+            (Token::InterpClose, "}"),
+            (Token::StrEnd, "\""),
+        ],
+        &[(LONE_CR, "\r")],
+    );
+}
+
+#[test]
+fn comments_end_at_a_lone_carriage_return_as_at_a_line_break() {
+    let source = "// a\r// b\r\n// c\n// d";
+    let mut db = FileDb::new();
+    let file = db.add("<test>", source);
+    let (_, comments, errors) = lex_with_comments(source, file);
+    let texts: Vec<&str> = comments
+        .iter()
+        .map(|c| &source[c.span.start as usize..c.span.end as usize])
+        .collect();
+    assert_eq!(texts, ["// a", "// b", "// c", "// d"]);
+    assert_eq!(errors.len(), 1, "{errors:?}");
 }

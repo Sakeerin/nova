@@ -190,15 +190,19 @@ const MUTATION_COUNT: usize = 250;
 const DEEP_SEEDS: [u64; 2] = [201, 202];
 const DEEP_MIXED: usize = 20;
 
-/// The beginning of each of the seven lex errors' messages
+/// Words of each of the eleven lex errors' messages, no other's
 /// (nova-lexer's `error.rs`).
-const LEX_ERRORS: [&str; 7] = [
+const LEX_ERRORS: [&str; 11] = [
     "unterminated string literal",
     "unterminated string interpolation",
     "unterminated block comment",
     "invalid escape sequence",
     "invalid unicode escape sequence",
-    "invalid numeric literal",
+    "expected `\"` after the `#`s of a raw string",
+    "invalid number `",
+    "is too large for an `Int`",
+    "is too large for a `Float`",
+    "a carriage return with no line feed after it",
     "unexpected character",
 ];
 
@@ -952,7 +956,7 @@ fn the_soup_agrees_and_holds_every_lex_error() {
                 && line
                     .splitn(4, ' ')
                     .nth(3)
-                    .is_some_and(|m| m.starts_with(error))
+                    .is_some_and(|m| m.contains(error))
         });
         assert!(found, "no `{error}` in the soup of seeds {SOUP_SEEDS:?}");
     }

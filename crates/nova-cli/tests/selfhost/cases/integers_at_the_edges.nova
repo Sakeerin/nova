@@ -1,6 +1,7 @@
-// Integers at Int's edges: one past the largest overflows, in each radix,
-// so its first digit is an unexpected character and lexing moves on one
-// character; `_` after a prefix, and a prefix with no digit, are no integer.
+// Integers at Int's edges: one past the largest is too large, in each radix,
+// and is one token and one error; `_` after a prefix, a prefix with no digit
+// and a digit of another radix run the number into a word, which is one
+// error over the whole run.
 let a = 9223372036854775807
 let b = 9223372036854775808
 let c = -9223372036854775808

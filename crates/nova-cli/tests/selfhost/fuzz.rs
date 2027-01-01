@@ -9,7 +9,7 @@
 //!
 //! 1. [`soup`]: lexical soup, as the 5.0 spike's `gen.py` made it, with
 //!    more atoms and an unterminated tail now and then, weighted so that
-//!    all seven lex errors occur among the fixed seeds' inputs.
+//!    all eleven lex errors occur among the fixed seeds' inputs.
 //! 2. [`mutate`]: a corpus file, lexed by S0's lexer into its tokens'
 //!    spans, then edited a few times: a whole token deleted, duplicated,
 //!    swapped with another or inserted elsewhere, or one ASCII byte
@@ -237,7 +237,7 @@ fn atoms() -> Vec<String> {
 
 /// Endings that leave something open at the end of the file: what
 /// `UnterminatedInterpolation`, `UnterminatedBlockComment`,
-/// `UnterminatedString` and `InvalidNumberLiteral` need, and random soup
+/// `UnterminatedString` and `InvalidRawString` need, and random soup
 /// rarely makes.
 const TAILS: [&str; 12] = [
     "\"${",
