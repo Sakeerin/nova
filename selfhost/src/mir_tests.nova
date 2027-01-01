@@ -181,6 +181,41 @@ fn a_generic_function_instantiated_twice_keeps_its_own_nodes() {
     assert(program.function(0).unwrap().generics == 1, "still generic")
 }
 
+// The one diagnostic lowering `source` gives, an E0601, as `message |
+// notes`, its `main`s renamed first as the driver does; empty when it
+// lowers.
+fn main_error(source: String) -> String {
+    let c = check_bodies_of(source)
+    if !c.diagnostics.is_empty() { panic("a test source does not check") }
+    let program = full_module(c)
+    keep_the_entry_main(program, c.defs)
+    match lower_module_with(program, true) {
+        Ok(_) => ""
+        Err(diagnostics) => {
+            let d = diagnostics.at(0)
+            if diagnostics.len() != 1 || d.code != "E0601" { panic("not one E0601") }
+            "${d.message} | ${", ".join(d.notes.to_array())}"
+        }
+    }
+}
+
+@test
+fn a_main_returns_nothing_and_is_not_a_constant() {
+    let fails = "`main` cannot return a value | when `main` returns, the program has succeeded: to report a failure, print it with `eprintln` and call `exit(1)`"
+    assert_eq(main_error("fn main() -> Int { 1 }\n"), fails)
+    assert_eq(main_error("async fn main() -> Int { 1 }\n"), fails)
+    assert_eq(
+        main_error("async fn go() {}\nfn main() -> Future<()> { go() }\n"),
+        "`main` cannot return a value | to run a future, write `async fn main()` and `.await` it there",
+    )
+    assert_eq(
+        main_error("const main: Int = 3\n"),
+        "no `main` function found; `nova run` needs a `fn main()` entry point | ",
+    )
+    assert_eq(main_error("fn main() -> () {}\n"), "")
+    assert_eq(main_error("async fn main() {}\n"), "")
+}
+
 // --- std's functions spliced in ---
 
 // A std of one module, `$std.zz`, holding a function with a closure and

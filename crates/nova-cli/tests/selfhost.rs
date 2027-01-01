@@ -5865,15 +5865,17 @@ fn both_sides_refuse_the_mir_dumps_shapes_alike() {
 }
 
 /// The codes MIR gives natively from source (5.4, spec §7.3), each with
-/// its site's words, which the cases print: E0601 with no `main` and with
-/// one that is generic or takes parameters (`mono.rs`'s two), E0013 at the
+/// its site's words, which the cases print: E0601 with no `main`, with one
+/// that is generic or takes parameters and with one that returns a value
+/// (`mono.rs`'s three), E0013 at the
 /// bound check of monomorphization, E0075, E0078 at both of its limits and
 /// E0079. E0013's other site, an unresolvable trait call in lowering
 /// (`lower.rs`), is unreachable from source, as monomorphization's E0011
 /// is, and E0091 is the WASM target's (ADR 0057).
-const MIR_CODES: [(&str, &str); 7] = [
+const MIR_CODES: [(&str, &str); 8] = [
     ("E0601", "no `main` function found"),
     ("E0601", "`main` cannot be generic or take parameters"),
+    ("E0601", "`main` cannot return a value"),
     ("E0013", "is not satisfied when instantiating"),
     ("E0075", "is declared with conflicting signatures"),
     ("E0078", "the chain of bindings is more than"),

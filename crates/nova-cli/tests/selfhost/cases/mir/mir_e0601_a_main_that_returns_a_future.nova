@@ -1,0 +1,7 @@
+async fn go() {
+    println("never")
+}
+
+fn main() -> Future<()> {
+    go()
+}

@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use nova_driver::{analyze, analyze_program, Analysis, DiskSources, Options, Program, Roots};
+use nova_driver::{
+    analyze, analyze_program, build_test_program, Analysis, DiskSources, Options, Program, Roots,
+};
 use nova_pm::PackageId;
 
 /// A fresh, empty directory with a fixed name, so each run replaces the last.
@@ -362,6 +364,29 @@ fn an_entry_without_main_is_e0601_even_when_a_dependency_has_one() {
     );
     let a = check(Program::for_package(&app, Roots::Program));
     assert_eq!(codes(&a), ["E0601"], "{}", messages(&a));
+}
+
+/// `nova test`'s program has a `main` of its own, so a package's `main`
+/// that returns a value refuses the program, not its tests (6.7c0 spec
+/// §3.3).
+#[test]
+fn a_main_that_returns_a_value_does_not_stop_the_packages_tests() {
+    let dir = fresh("main-value");
+    write(
+        &dir,
+        &[
+            ("nova.toml", manifest("app", "").as_str()),
+            (
+                "src/main.nova",
+                "fn main() -> Int { 1 }\n\n@test\nfn t() { assert(true, \"it runs\") }\n",
+            ),
+        ],
+    );
+    let a = check(Program::for_package(&dir, Roots::Program));
+    assert_eq!(codes(&a), ["E0601"], "{}", messages(&a));
+    let (_, tests) =
+        build_test_program(Program::for_package(&dir, Roots::Test)).expect("the tests build");
+    assert_eq!(tests.len(), 1);
 }
 
 #[test]

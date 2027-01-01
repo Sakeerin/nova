@@ -2656,3 +2656,89 @@ fn a_float_division_is_not_checked() {
         "{mir:?}"
     );
 }
+
+/// `src`'s first MIR diagnostic, as `code: message | label | notes`; empty
+/// when it lowers.
+fn first_diagnostic(src: &str) -> String {
+    let file_id = FileId::DUMMY;
+    let (tokens, _) = lex(src, file_id);
+    let (ast, _) = parse(&tokens, file_id);
+    let resolved = resolve(&ast.expect("no AST"));
+    let checked = check(&resolved.file, &resolved.definitions);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    match lower_module(&checked.module) {
+        Ok(_) => String::new(),
+        Err(diags) => {
+            assert_eq!(diags.len(), 1, "{diags:?}");
+            let d = &diags[0];
+            let labels: Vec<String> = d
+                .labels
+                .iter()
+                .map(|l| format!("{}..{} {}", l.span.start, l.span.end, l.message))
+                .collect();
+            format!(
+                "{}: {} | {} | {}",
+                d.code,
+                d.message,
+                labels.join(", "),
+                d.notes.join(", ")
+            )
+        }
+    }
+}
+
+/// `main` returns nothing (6.7c0 spec §3.3): its return type, or the type
+/// in an `async fn main`'s `Future`, is `()`, or E0601 says how a program
+/// reports a failure, or runs a future; one note, never both.
+#[test]
+fn a_main_that_returns_a_value_is_e0601() {
+    let fails = "when `main` returns, the program has succeeded: to report a failure, \
+                 print it with `eprintln` and call `exit(1)`";
+    let future = "to run a future, write `async fn main()` and `.await` it there";
+    for (src, start, note) in [
+        (
+            "fn main() -> Result<(), String> { Err(\"disk full\") }",
+            3,
+            fails,
+        ),
+        ("fn main() -> Int { 1 }", 3, fails),
+        ("async fn main() -> Int { 1 }", 9, fails),
+        (
+            "fn main() -> Future<()> { go() }\nasync fn go() {}",
+            3,
+            future,
+        ),
+        (
+            "async fn main() -> Future<()> { go() }\nasync fn go() {}",
+            9,
+            fails,
+        ),
+    ] {
+        let end = start + 4;
+        assert_eq!(
+            first_diagnostic(src),
+            format!(
+                "E0601: `main` cannot return a value | \
+                 {start}..{end} invalid `main` signature | {note}"
+            ),
+            "{src}"
+        );
+    }
+    // A component returns a view, which it does not write: how to report a
+    // failure is no answer to it.
+    assert_eq!(
+        first_diagnostic(
+            "import ui\nimport ui::html::{div}\ncomponent main() { view { div { } } }"
+        ),
+        "E0601: `main` cannot return a value | 43..47 invalid `main` signature | a component is \
+         not a program: give it another name, and mount it from `fn main()`"
+    );
+    for src in [
+        "fn main() {}",
+        "fn main() -> () {}",
+        "async fn main() {}",
+        "async fn main() -> () {}",
+    ] {
+        assert_eq!(first_diagnostic(src), "", "{src}");
+    }
+}

@@ -3505,6 +3505,7 @@ impl<'a> Checker<'a> {
             locals: fcx.locals,
             ret_ty: sig.ret,
             is_async: f.is_async,
+            is_component: f.is_component,
             body,
             span: f.name.span,
         };
@@ -3582,6 +3583,7 @@ impl<'a> Checker<'a> {
             locals: fcx.locals,
             ret_ty: sig.ret,
             is_async: false,
+            is_component: false,
             body: value,
             span: value_ast.span,
         };
@@ -5766,6 +5768,7 @@ impl<'a> Checker<'a> {
             // Nova has no `async` closure syntax (see the reset in
             // `check_closure`), so a lifted closure body is never async.
             is_async: false,
+            is_component: false,
             body: lifted_body,
             span,
         };
@@ -5843,6 +5846,7 @@ impl<'a> Checker<'a> {
             // `.await` — irrespective of whether `target` itself is async
             // (then `ret` is already its `Future<_>`, forwarded unchanged).
             is_async: false,
+            is_component: false,
             body,
             span,
         };
