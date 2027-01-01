@@ -1,0 +1,30 @@
+// An arm that never returns says nothing of what the other arms leave to be
+// known, whichever comes first (6.7c0, ADR 0073): each such result is E0011
+// where it is made, in a function that is called and in one that is not.
+
+fn called(o: Option<Int>) -> Int {
+    let seen = match o { None => { return 0 }, Some(_) => Map::new() }
+    let gone = match o { Some(_) => Map::new(), None => { return 0 } }
+    seen.len() + gone.len()
+}
+
+fn first(n: Int) {
+    let a = match n { 0 => { return }, _ => None }
+    let b = match n { 0 => { return }, _ => Vec::new() }
+    let c = match n { 0 => panic("c"), _ => |k| n }
+    let d = match n { 0 => panic("d"), 1 => { return }, _ => (n, []) }
+}
+
+fn last(n: Int) {
+    let a = match n { 1 => None, _ => { return } }
+    let b = match n { 1 => Vec::new(), _ => { return } }
+    let c = match n { 1 => |k| n, _ => panic("c") }
+    let d = match n { 1 => (n, []), 0 => { return }, _ => panic("d") }
+}
+
+fn between(n: Int) {
+    let a = match n { 0 => { return }, 1 => None, _ => { return } }
+    for i in 0..n { let b = match i { 1 => { continue }, 2 => { break }, _ => Err(i) } }
+}
+
+fn main() { println("${called(Some(1))}") }

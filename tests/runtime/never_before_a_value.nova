@@ -1,0 +1,268 @@
+// What never returns says nothing of a type: a variable, a part of a tuple,
+// an array or a function's type that met `panic(..)` or `return` first takes
+// the type of the value that comes after it, and holds that value (6.7c0).
+// Where none ever comes, the program runs as far as it is right.
+
+record Box<T> { v: T }
+
+fn no() -> Bool { false }
+
+fn some() -> Int {
+    let mut o = None
+    if no() { o = Some(panic("x")) }
+    o = Some(5)
+    let mut y = 0
+    y = match o { Some(n) => n, None => 0 }
+    y
+}
+
+fn err(how: Int) -> Int {
+    let mut r = Ok(1)
+    if how == 0 { r = Err({ return 9 }) }
+    if how == 1 { r = Err(4) }
+    match r { Ok(n) => n, Err(n) => n + 1 }
+}
+
+fn a_tuple() -> Int {
+    let mut a = None
+    if no() { a = Some((panic("x"), 1)) }
+    a = Some((7, 8))
+    let mut t = 0
+    t = a.unwrap().0
+    t
+}
+
+fn an_array() -> Int {
+    let mut a = None
+    if no() { a = Some([panic("x"); 2]) }
+    a = Some([7, 8])
+    let mut t = 0
+    t = a.unwrap()[1]
+    if no() { a = Some([panic("x"), 1]) }
+    t
+}
+
+fn an_array_walked() -> Int {
+    let mut a = None
+    if no() { a = Some([panic("x"); 2]) }
+    a = Some([7, 8])
+    let mut t = 0
+    for x in a.unwrap() { t = t * 10 + x }
+    t
+}
+
+fn a_record() -> Int {
+    let mut b = None
+    if no() { b = Some(Box { v: { return -1 } }) }
+    b = Some(Box { v: 6 })
+    let mut t = 0
+    t = b.unwrap().v
+    t
+}
+
+fn a_vec() -> Int {
+    let mut xs = Vec::new()
+    if no() { xs.push(panic("x")) }
+    xs.push(3)
+    if no() { xs.push({ return -1 }) }
+    let mut t = 0
+    t = xs.pop().unwrap()
+    t
+}
+
+fn a_handler() -> Int {
+    let mut h = |x| panic("no handler")
+    h = |x| x + 1
+    let mut y = 0
+    y = h(4)
+    y
+}
+
+fn a_handler_chosen() -> Int {
+    let f = if no() { |x| panic("none") } else { |x| x + 1 }
+    let g = if no() { |x| x + 1 } else { |x| x + 2 }
+    let mut y = f(4)
+    y = y * 10 + g(4)
+    y
+}
+
+fn a_handler_called() -> Int {
+    let call = |g| { if no() { g(panic("x")) } else { g(6) } }
+    let mut y = 0
+    y = call(|n| n + 1)
+    y
+}
+
+// Only the call says what the handler is given.
+fn a_handler_s_answer() -> String {
+    let call = |g| { if no() { g(panic("x")) } else { g(6) } }
+    let o = call(|n| Some(n))
+    shown(o.unwrap())
+}
+
+trait Less { fn less(self, n: Int) -> Int }
+impl Less for Int { fn less(self, n: Int) -> Int { self - n } }
+
+fn not_less(n: Int) -> Int {
+    if n < 5 { return n.less(1) }
+    if n < 6 { return n.less(panic("x")) }
+    n.less({ return 9 })
+}
+
+fn applied(f: fn(Int) -> Int, x: Int) -> Int { if x > 0 { x } else { f(x) } }
+
+// One closure that never returns, where an `Int`, a `String` and nothing
+// are wanted, and as a `fn(Int) -> Int`.
+fn dies(n: Int) -> String {
+    let die = |m| panic(m)
+    let a: Int = if n > 2 { n } else { die("a") }
+    let b: String = if n > 2 { "b" } else { die("b") }
+    if n < 2 { die("c") }
+    let stop = |x| panic("stop")
+    let c = applied(stop, a)
+    if n < 2 { stop(1) }
+    "${a}${b}${c}"
+}
+
+fn or_else() -> Int {
+    let o = Some(4)
+    o.unwrap_or(if no() { panic("x") } else { 5 })
+}
+
+trait Show { fn show(self) -> String }
+impl Show for Int { fn show(self) -> String { "i${self}" } }
+
+fn shown<T: Show>(x: T) -> String { x.show() }
+
+// A closure that names its return type gives a value of that type, though
+// its body has none yet.
+fn todos(n: Int) -> Int {
+    let todo = |x: Int| -> Int { panic("todo") }
+    let text = |x: Int| -> String { panic("todo") }
+    if n > 8 { println("${todo(1)} ${text(1).len()} ${shown(todo(n))}") }
+    if n > 7 {
+        let mut x = todo(3)
+        x = 5
+        println("${x}")
+    }
+    if n > 6 { return -todo(n) }
+    n
+}
+
+// What only `!` met, and a pattern gave a type with a part no value has.
+fn no_value_inside() -> Int {
+    let mut o = None
+    if no() { o = Some(panic("x")) }
+    let a = match o {
+        Some(p) => match p {
+            Some(w) => 1
+            None => 2
+        }
+        None => 3
+    }
+    o = Some(None)
+    let b = match o {
+        Some(p) => match p {
+            Some(w) => 1
+            None => 2
+        }
+        None => 3
+    }
+    let mut xs = Vec::new()
+    if no() { xs.push(panic("x")) }
+    let c = match xs.pop() {
+        Some(p) => match p {
+            Ok(v) => 4
+            Err(e) => 5
+        }
+        None => 6
+    }
+    let mut h = None
+    if no() { h = Some(panic("x")) }
+    h = Some(|k| 7)
+    let d = if h.is_some() { 7 } else { 8 }
+    a * 1000 + b * 100 + c * 10 + d
+}
+
+// No round gives `last` a value.
+fn no_value_at_all() -> Int {
+    let mut last = None
+    let mut rounds = 0
+    for i in 0..3 {
+        rounds += 1
+        last = Some(
+            match last {
+                Some(v) => v
+                None => break
+            },
+        )
+    }
+    if last.is_none() { rounds } else { 9 }
+}
+
+// What a pattern would bind in what never returns gives no variable a type
+// of its own.
+fn matched() -> Int {
+    let mut last = None
+    if no() {
+        last = Some(
+            match panic("x") {
+                Some(v) => v
+                None => panic("y")
+            },
+        )
+    }
+    last = Some(5)
+    let mut n = 0
+    n = match last {
+        Some(k) => k
+        None => 7
+    }
+    n
+}
+
+fn split() -> Int {
+    let mut last = None
+    if no() {
+        let Ok(v) | Err(v) = panic("x")
+        last = Some(v)
+    }
+    if no() {
+        let (a, b) = panic("x")
+        last = Some((a, b))
+    }
+    last = Some((6, "s"))
+    let mut n = 0
+    n = last.unwrap().0
+    n
+}
+
+async fn give<T>(x: T) -> T { x }
+
+async fn no_value_awaited() -> Int {
+    let mut last = None
+    let mut n = 0
+    while n < 3 {
+        n = give(n).await + 1
+        let was = give(last).await
+        if n > 1 {
+            last = Some(
+                match was {
+                    Some(v) => v
+                    None => return n * 10
+                },
+            )
+        }
+    }
+    n
+}
+
+async fn main() {
+    println("${some()} ${err(0)} ${err(1)} ${err(2)}")
+    println("${a_tuple()} ${an_array()} ${a_record()} ${a_vec()}")
+    println("${a_handler()} ${a_handler_chosen()} ${a_handler_called()}")
+    println("${an_array_walked()} ${a_handler_s_answer()} ${not_less(4)} ${not_less(7)}")
+    println("${dies(3)} ${or_else()}")
+    println("${matched()} ${split()}")
+    println("${todos(4)} ${no_value_inside()} ${no_value_at_all()} ${no_value_awaited().await}")
+}

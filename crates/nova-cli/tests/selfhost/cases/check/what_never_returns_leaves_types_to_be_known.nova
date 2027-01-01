@@ -1,0 +1,76 @@
+// The messages of a value whose type is not known, of which `!` says
+// nothing (6.7c0, ADR 0073), and of a closure that has one type: none names
+// `!`, but the last function's, whose value is one.
+
+record Box<T> { v: T }
+
+fn unmet() {
+    let o = None
+    let p = match o { Some(v) => Some(v), None => None }
+    let q = match o { Some(v) => panic("some"), None => None }
+    let id = |v| match v { w => w }
+}
+
+fn too_early() {
+    let mut o = None
+    let p = match o { Some(v) => v, None => return }
+    let s = "${p}"
+    let n = p.len()
+    let f = p.field
+    let g = p + 1
+    o = Some("s")
+}
+
+fn two_types(c: Bool) {
+    let mut o = None
+    if c { o = Some(panic("x")) }
+    o = Some(5)
+    o = Some("s")
+    let mut t = None
+    if c { t = Some((panic("x"), 1)) }
+    t = Some(("a", 2))
+    t = Some((3, 4))
+    let mut die = |m| panic(m)
+    let a: Int = die("a")
+    let b: String = die("b")
+}
+
+fn taken_apart(c: Bool) {
+    let mut o = None
+    if c { o = Some(match panic("x") { Some(v) => v, None => panic("y") }) }
+    o = Some(5)
+    o = Some("s")
+    let mut t = None
+    if c { let (a, b) = panic("x") ; t = Some(a) }
+    t = Some(5)
+    t = Some("s")
+    let n = match panic("x") { Some(v) => v.len(), None => 1 }
+    let s = match panic("x") { Ok(v) => "${v}", Err(e) => e }
+    match panic("x") { Some(v) => (), 3 => (), _ => () }
+}
+
+fn one_type(c: Bool) -> Int {
+    let f = |k: Int| { if k > 0 { return }; panic("neg") }
+    let n: Int = if c { f(1) } else { 3 }
+    let die: fn(String) -> Int = |m| panic(m)
+    let b: String = die("a")
+    let todo = |x: Int| -> Int { panic("todo") }
+    let s: String = todo(1)
+    match todo(2) { 1 => () }
+    if c { todo(3) }
+    n
+}
+
+fn no_else(c: Bool) {
+    let mut o = None
+    if c { match o { Some(v) => v, None => panic("x") } }
+    o = Some(1)
+}
+
+fn all_diverge(o: Option<Int>) -> Int {
+    let x = match o { Some(v) => { return v }, None => panic("x") }
+    let y = "${x}"
+    x + "s"
+}
+
+fn main() {}

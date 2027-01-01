@@ -42,7 +42,8 @@ import typeck_ty
 /// variables, its locals, its scopes of names, its generic parameters and
 /// their bounds, the type its `return`s must have, how many loops enclose
 /// the expression being checked, whether `.await` is allowed, the closures
-/// lifted from it so far, whether it is `main`'s or a test's, and whether
+/// lifted from it so far, the locals an immutable `let` bound to a closure
+/// that never returns, whether it is `main`'s or a test's, and whether
 /// it is a constant's value.
 pub record FnCtx {
     pub icx: InferCtx,
@@ -54,6 +55,7 @@ pub record FnCtx {
     pub loop_depth: Int,
     pub in_async: Bool,
     pub pending_closures: Vec<HirFunction>,
+    pub never_returning: Vec<Int>,
     pub entry: Bool,
     pub in_const: Bool,
 }
@@ -79,6 +81,7 @@ pub fn new_fn_ctx(
         loop_depth: 0,
         in_async: in_async,
         pending_closures: Vec::new(),
+        never_returning: Vec::new(),
         entry: entry,
         in_const: in_const,
     }
@@ -321,14 +324,20 @@ impl Checker {
             body: body,
             span: FileSpan { file: self.cur_file, span: f.name.span },
         }
+        self.finalize_body(func, fcx)
+        Some(func)
+    }
+
+    // The end of `func`'s inference: the variables only `!` met become `!`,
+    // then every type of the function, and of the closures and wrappers
+    // lifted from its body, is read for the last time (`finalize_body`).
+    fn finalize_body(mut self, func: HirFunction, mut fcx: FnCtx) {
+        fcx.icx.settle_never()
         self.finalize_function(func, fcx.icx)
-        // The closures and wrappers lifted from this body, finalized with
-        // its inference context.
         for c in fcx.pending_closures.iter() {
             self.finalize_function(c, fcx.icx)
             self.extra_functions.push(c)
         }
-        Some(func)
     }
 
     /// A new id for a closure or a wrapper, past every definition
@@ -378,11 +387,7 @@ impl Checker {
             body: value,
             span: FileSpan { file: self.cur_file, span: c.value.span },
         }
-        self.finalize_function(func, fcx.icx)
-        for cl in fcx.pending_closures.iter() {
-            self.finalize_function(cl, fcx.icx)
-            self.extra_functions.push(cl)
-        }
+        self.finalize_body(func, fcx)
         Some(func)
     }
 
@@ -457,11 +462,13 @@ impl Checker {
                     }
                     let mut value = self.check_expr(fcx, init)
                     self.judge_split(fcx, value, next)
+                    let mut bound_ty = value.ty
                     match annotation {
                         Some(annot) => {
                             let annot_ty = self.convert_ty(annot, fcx.generics, fcx.param_bounds)
                             // Normalization seam: the annotation replaces
-                            // the value's type.
+                            // the value's type, but for one that never
+                            // returns, which has no value to bind.
                             let annot_ty = self.normalize(annot_ty, self.cur_file, annot.span)
                             if !fcx.icx.unify(value.ty, annot_ty) {
                                 self.error(
@@ -470,7 +477,11 @@ impl Checker {
                                     init.span,
                                 )
                             }
-                            value.ty = annot_ty
+                            match fcx.icx.apply(value.ty) {
+                                TyNever => ()
+                                _ => value.ty = annot_ty
+                            }
+                            bound_ty = annot_ty
                         }
                         None => ()
                     }
@@ -484,11 +495,13 @@ impl Checker {
                             self.pats.mutable = is_mut
                             self.pats.let_head = Some(let_head(pattern.value))
                             let errors = self.pattern_errors()
-                            let pat = self.check_whole_pattern(fcx, pattern, value.ty)
+                            // As a `match`'s patterns see it (`check_match`).
+                            let matched_ty = fcx.icx.part(bound_ty)
+                            let pat = self.check_whole_pattern(fcx, pattern, matched_ty)
                             self.pats.mutable = false
                             self.pats.let_head = None
                             if self.pattern_errors() == errors {
-                                self.require_irrefutable(fcx, pat, value.ty, pattern.span, "`let`")
+                                self.require_irrefutable(fcx, pat, bound_ty, pattern.span, "`let`")
                             }
                             stmts.push(let_pattern(pat, value, stmt.span))
                             continue
@@ -497,11 +510,14 @@ impl Checker {
                     let local = self.bind_local(
                         fcx,
                         name,
-                        value.ty,
+                        bound_ty,
                         is_mut || pat_mut,
                         name_span,
                         BindingLet,
                     )
+                    if !is_mut && !pat_mut && never_returns(value, fcx) {
+                        fcx.never_returning.push(local)
+                    }
                     stmts.push(HirExpr { kind: EkLet(local, value), ty: TyUnit, span: stmt.span })
                 }
                 StmtExpr(e) => {
@@ -673,6 +689,44 @@ pub fn body_result_span(body: Spanned<Block>) -> Span {
         Some(e) => e.span
         None => body.span
     }
+}
+
+// Whether `value` is a closure literal, just checked, that never returns:
+// nothing gave it a return type (one written on it or on its `let`, or the
+// `()` of a bare `return`), its body is `!`, and no `return` in it has a
+// value to give (`never_returns`).
+fn never_returns(value: HirExpr, fcx: FnCtx) -> Bool {
+    match value.kind {
+        EkMakeClosure(func, _, _) => {
+            for c in fcx.pending_closures.iter() {
+                if c.def_id == func {
+                    let untyped = match fcx.icx.apply(c.ret_ty) {
+                        TyVar(_) => true
+                        _ => false
+                    }
+                    return untyped && is_never(c.body, fcx) && !returns(c.body, fcx)
+                }
+            }
+            false
+        }
+        _ => false
+    }
+}
+
+fn is_never(e: HirExpr, fcx: FnCtx) -> Bool {
+    match fcx.icx.apply(e.ty) {
+        TyNever => true
+        _ => false
+    }
+}
+
+fn returns(e: HirExpr, fcx: FnCtx) -> Bool {
+    match e.kind {
+        EkReturn(Some(v)) => if !is_never(v, fcx) { return true }
+        _ => ()
+    }
+    for c in child_exprs(e).iter() { if returns(c, fcx) { return true } }
+    false
 }
 
 /// `expr` with the substitution applied to every type it holds, each place

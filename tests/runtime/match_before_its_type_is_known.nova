@@ -1,0 +1,265 @@
+// A `match` whose value has no type yet where it ends is not one that never
+// returns: its value was lost, or the program trapped (6.7c0). The type is
+// solved after the `match`, between its uses or before it.
+
+record R { v: Int }
+
+record Box<T> { v: T }
+
+fn assigned() -> Int {
+    let mut prev = None
+    let mut last = 0
+    for x in [1, 4, 6].iter() {
+        if prev.is_some() {
+            last = match prev {
+                Some(p) => p
+                None => panic("none")
+            }
+        }
+        prev = Some(x)
+    }
+    last
+}
+
+fn in_an_operator() -> Int {
+    let mut prev = None
+    let mut total = 0
+    for x in [1, 4, 6, 10].iter() {
+        if prev.is_some() {
+            let p = match prev {
+                Some(p) => p
+                None => panic("none")
+            }
+            total += x - p
+        }
+        prev = Some(x)
+    }
+    total
+}
+
+fn on_both_sides() -> Int {
+    let mut a = None
+    let mut b = None
+    let mut sum = 0
+    for x in [2, 3].iter() {
+        if a.is_some() {
+            let v = match x {
+                2 => a.unwrap()
+                _ => b.unwrap()
+            }
+            if v + x == 5 && v * 10 > 15 { sum = v * v + x / (v - 1) + -v }
+        }
+        a = Some(x)
+        b = Some(x)
+    }
+    sum
+}
+
+fn joined() -> String {
+    let mut a = None
+    let mut out = ""
+    for x in ["l", "r", "s"].iter() {
+        if a.is_some() {
+            let l = match x {
+                "q" => panic("q")
+                _ => a.unwrap()
+            }
+            out = out + "<" + (l + x)
+        }
+        a = Some(x)
+    }
+    out
+}
+
+fn as_the_tail(c: Bool) -> Int {
+    let mut o = None
+    if c { o = Some(8) }
+    match o {
+        Some(n) => n
+        None => return -1
+    }
+}
+
+fn twice(n: Int) -> Int { n * 2 }
+
+fn passed() -> Int {
+    let mut o = None
+    let mut out = 0
+    for x in 0..3 {
+        if x > 0 {
+            out = twice(match o {
+                Some(n) => n
+                None => return -1
+            })
+        }
+        o = Some(x + 5)
+    }
+    out
+}
+
+fn stored() -> Int {
+    let mut o = None
+    let mut r = R { v: 0 }
+    let mut b = Box { v: 0 }
+    let mut t = (0, "a")
+    let mut xs = [0, 0]
+    for x in 0..3 {
+        if x > 0 {
+            r.v = match o { Some(n) => n, None => continue }
+            b = Box { v: match o { Some(n) => n, None => continue } }
+            t = (match o { Some(n) => n, None => continue }, "b")
+            xs[1] = match o { Some(n) => n, None => continue }
+        }
+        o = Some(x + 5)
+    }
+    r.v * 1000 + b.v * 100 + t.0 * 10 + xs[1]
+}
+
+fn captured() -> Int {
+    let mut o = None
+    let mut out = 0
+    for x in 0..3 {
+        if x > 0 {
+            let n = match o { Some(n) => n, None => break }
+            let add = |k: Int| n + k
+            out = add(100)
+        }
+        o = Some(x)
+    }
+    out
+}
+
+fn closures() -> Int {
+    let id = |v| match v { w => w }
+    let or_none = |o| match o { Some(v) => v, None => panic("none") }
+    let back = |o| { return o }
+    let mut s = 0
+    s = id(5)
+    s = s * 10 + or_none(Some(7))
+    s = s * 10 + back(3)
+    s
+}
+
+fn given(xs: Vec<Int>) -> Int {
+    xs.iter().map(|o| match o { 3 => o, _ => o + 1 }).fold(0, |a, b| a + b)
+}
+
+fn from_a_vec() -> Int {
+    let mut xs = Vec::new()
+    let mut last = 0
+    let mut i = 0
+    while i < 3 {
+        if i > 0 { last = match xs.get(i - 1) { Some(v) => v, None => return -1 } }
+        xs.push(i * 10)
+        i += 1
+    }
+    last
+}
+
+fn from_a_map() -> Int {
+    let mut m = Map::new()
+    let mut last = 0
+    for i in 0..3 {
+        if i > 0 { last = match m.get("k") { Some(v) => v, None => return -1 } }
+        let _ = m.insert("k", i * 10)
+    }
+    last
+}
+
+fn broken_out_of() -> Int {
+    let mut stack = Vec::new()
+    let mut sum = 0
+    for i in [1, 2, 3, 4].iter() {
+        if i > 1 {
+            let top = match stack.pop() { Some(t) => t, None => break }
+            if top > 1 { sum += 10 }
+            sum += top
+        }
+        stack.push(i)
+    }
+    sum
+}
+
+fn nested() -> Int {
+    let mut o = None
+    let mut out = 0
+    for x in 0..4 {
+        if x > 0 {
+            out += match o {
+                Some(a) => match a {
+                    Some(n) => match x { 9 => return -1, _ => n }
+                    None => continue
+                }
+                None => return -2
+            }
+        }
+        o = Some(if x == 1 { None } else { Some(x + 1) })
+    }
+    out
+}
+
+fn first<T>(xs: Vec<T>, last: Bool) -> T {
+    let mut seen = None
+    let mut i = 0
+    while i < xs.len() {
+        if last || seen.is_none() { seen = xs.get(i) }
+        i += 1
+    }
+    match seen { Some(v) => v, None => panic("empty") }
+}
+
+fn generic_in_the_middle<T>(xs: Vec<T>, none: T) -> T {
+    let mut prev = None
+    let mut out = none
+    for x in xs.iter() {
+        if prev.is_some() { out = match prev { Some(p) => p, None => panic("none") } }
+        prev = Some(x)
+    }
+    out
+}
+
+fn a_statement() -> Int {
+    let mut o = None
+    for x in 0..2 {
+        match o { Some(n) => n, None => { o = Some(x + 4); continue } }
+        return match o { Some(n) => n, None => 0 }
+    }
+    return -1
+}
+
+fn floats() -> Float {
+    let mut o = None
+    let mut f = 0.5
+    for x in [1.5, 2.5].iter() {
+        if o.is_some() { f = match o { Some(n) => n, None => panic("none") } }
+        o = Some(x)
+    }
+    f
+}
+
+async fn give(n: Int) -> Int { n }
+
+async fn awaited() -> Int {
+    let mut o = None
+    let mut out = 0
+    for x in 0..3 {
+        if x > 0 {
+            let p = match o { Some(n) => n, None => return -1 }
+            let q = give(x).await
+            out = out * 10 + p + q
+        }
+        o = Some(give(x + 2).await)
+    }
+    out
+}
+
+async fn main() {
+    println("${assigned()} ${in_an_operator()} ${on_both_sides()} ${joined()}")
+    println("${as_the_tail(true)} ${as_the_tail(false)} ${passed()} ${stored()} ${captured()}")
+    println("${closures()} ${given(Vec::from_array([3, 4]))}")
+    println("${from_a_vec()} ${from_a_map()} ${broken_out_of()} ${nested()}")
+    let xs = Vec::from_array([7, 8, 9])
+    println("${first(xs, false)} ${first(xs, true)} ${generic_in_the_middle(xs, 0)}")
+    println("${generic_in_the_middle(Vec::from_array(["a", "b"]), "z")}")
+    println("${a_statement()} ${floats()} ${awaited().await}")
+}

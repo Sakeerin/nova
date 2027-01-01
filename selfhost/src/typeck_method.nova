@@ -168,9 +168,15 @@ impl Checker {
             // The same seam, defence in depth (S0's comment).
             let field_ty = self.instantiate(field.ty, type_args, fcx.icx, span)
             match provided.get(field.name) {
-                Some(local) => ordered.push(
-                    HirExpr { kind: EkLocal(local), ty: field_ty, span: span },
-                )
+                Some(local) => {
+                    // A value that never returns leaves its local with
+                    // nothing in it, whatever the field's type.
+                    let ty = match fcx.locals.at(local).ty {
+                        TyNever => TyNever
+                        _ => field_ty
+                    }
+                    ordered.push(HirExpr { kind: EkLocal(local), ty: ty, span: span })
+                }
                 None => {
                     if base_local >= 0 {
                         let target = HirExpr {

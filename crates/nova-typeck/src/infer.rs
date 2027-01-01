@@ -9,6 +9,9 @@ use nova_hir::Ty;
 #[derive(Debug, Default)]
 pub struct InferCtx {
     vars: Vec<Option<Ty>>,
+    /// The variables `Never` met while they were unsolved, which
+    /// [`InferCtx::settle_never`] reads.
+    met_never: Vec<u32>,
 }
 
 impl InferCtx {
@@ -81,10 +84,22 @@ impl InferCtx {
     ///
     /// `Never` unifies with anything (it is the bottom type), and `Error`
     /// unifies with anything to suppress cascading diagnostics.
+    ///
+    /// **`Never` binds no variable** (6.7c0, ADR 0073). What never returns
+    /// says nothing of the type of the place it stands in: bound to it, `o`
+    /// in `o = Some(panic("x"))` was an `Option<!>` that took `Some(5)` too,
+    /// and whatever read the 5 was compiled as code that is never reached.
+    /// The variable is remembered instead, for [`InferCtx::settle_never`].
+    /// So no variable ever holds `Never`, and no type built here may hold it
+    /// inside: see [`InferCtx::part`].
     pub fn unify(&mut self, a: &Ty, b: &Ty) -> bool {
         let a = self.shallow_resolve(a);
         let b = self.shallow_resolve(b);
         match (&a, &b) {
+            (Ty::Var(v), Ty::Never) | (Ty::Never, Ty::Var(v)) => {
+                self.met_never.push(*v);
+                true
+            }
             (Ty::Var(v), _) => {
                 if let Ty::Var(w) = b {
                     if *v == w {
@@ -176,6 +191,39 @@ impl InferCtx {
             _ => false,
         }
     }
+
+    /// `ty`, an expression's type, as a part of a larger one: an element's of
+    /// a tuple or an array, or a parameter's of a function. `Never` there is
+    /// a fresh variable that `Never` met, so that `(panic("x"), 1)` is a
+    /// `(?0, Int)` that a later `(7, 8)` makes a `(Int, Int)`: `unify`
+    /// passes over a `Never` inside a type, and the type would keep it.
+    pub fn part(&mut self, ty: &Ty) -> Ty {
+        if self.shallow_resolve(ty) != Ty::Never {
+            return ty.clone();
+        }
+        let var = self.fresh();
+        self.unify(&var, &Ty::Never);
+        var
+    }
+
+    /// Bind each variable that is still unsolved, and that `Never` met, to
+    /// `Never`: once a function, after all of its unification and before its
+    /// types are read for the last time. A variable `Never` met and that was
+    /// then bound to another unsolved one settles that one, so the memory
+    /// needs no care when two variables become one; and one bound to a type,
+    /// as a pattern's `Some(w)` makes it an `Option<?1>`, settles what is
+    /// unsolved in that.
+    ///
+    /// No value ever came to such a variable's type, or the value's own type
+    /// would have solved it, so an expression of that type cannot return.
+    pub fn settle_never(&mut self) {
+        let met = std::mem::take(&mut self.met_never);
+        for v in 0..self.vars.len() as u32 {
+            if self.vars[v as usize].is_none() && met.iter().any(|m| self.occurs(v, &Ty::Var(*m))) {
+                self.vars[v as usize] = Some(Ty::Never);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -212,6 +260,90 @@ mod tests {
         let mut cx = InferCtx::default();
         assert!(cx.unify(&Ty::Never, &Ty::Int));
         assert!(cx.unify(&Ty::String, &Ty::Never));
+    }
+
+    // `Never` binds nothing, on either side: the value that comes next does.
+    #[test]
+    fn never_leaves_a_variable_to_the_next_value() {
+        let mut cx = InferCtx::default();
+        let (v, w) = (cx.fresh(), cx.fresh());
+        assert!(cx.unify(&v, &Ty::Never));
+        assert!(cx.unify(&Ty::Never, &w));
+        assert_eq!(cx.apply(&v), v);
+        assert!(cx.unify(&v, &Ty::Int));
+        assert!(cx.unify(&Ty::String, &w));
+        cx.settle_never();
+        assert_eq!(cx.apply(&v), Ty::Int);
+        assert_eq!(cx.apply(&w), Ty::String);
+    }
+
+    // One that nothing else solves is `Never` once settled, whichever of two
+    // variables made one met it, and whether before or after; one that never
+    // met it stays unsolved.
+    #[test]
+    fn a_variable_only_never_met_settles_to_never() {
+        for (first, swap, late) in [
+            (true, false, false),
+            (true, true, false),
+            (false, false, false),
+            (false, true, false),
+            (true, false, true),
+            (false, false, true),
+        ] {
+            let mut cx = InferCtx::default();
+            let (v, w, other) = (cx.fresh(), cx.fresh(), cx.fresh());
+            let met = if first { &v } else { &w };
+            if !late {
+                assert!(cx.unify(met, &Ty::Never));
+            }
+            assert!(if swap {
+                cx.unify(&w, &v)
+            } else {
+                cx.unify(&v, &w)
+            });
+            if late {
+                assert!(cx.unify(met, &Ty::Never));
+            }
+            cx.settle_never();
+            assert_eq!(cx.apply(&v), Ty::Never, "{first} {swap} {late}");
+            assert_eq!(cx.apply(&w), Ty::Never, "{first} {swap} {late}");
+            assert_eq!(cx.apply(&other), other);
+        }
+    }
+
+    // A part of a larger type that never returns is a variable, solved by
+    // the part that stands in its place later; any other part is itself.
+    #[test]
+    fn never_as_a_part_is_a_variable() {
+        let mut cx = InferCtx::default();
+        let known = cx.fresh();
+        assert!(cx.unify(&known, &Ty::Bool));
+        assert_eq!(cx.part(&Ty::Int), Ty::Int);
+        assert_eq!(cx.part(&known), known);
+        let pair = Ty::Tuple(vec![cx.part(&Ty::Never), cx.part(&Ty::Never)]);
+        assert!(cx.unify(&pair, &Ty::Tuple(vec![Ty::Int, Ty::Never])));
+        cx.settle_never();
+        assert_eq!(cx.apply(&pair), Ty::Tuple(vec![Ty::Int, Ty::Never]));
+    }
+
+    // So is each unsolved part of what one it met was solved to; a part that
+    // was solved keeps its type, and what is no part of it is left.
+    #[test]
+    fn settling_reaches_the_parts_of_what_never_met() {
+        let mut cx = InferCtx::default();
+        let (v, a, b, other) = (cx.fresh(), cx.fresh(), cx.fresh(), cx.fresh());
+        assert!(cx.unify(&v, &Ty::Never));
+        let f = Ty::Fn {
+            params: vec![a.clone(), Ty::Array(Box::new(b.clone()))],
+            ret: Box::new(Ty::Tuple(vec![Ty::Int, a.clone()])),
+        };
+        assert!(cx.unify(&v, &f));
+        assert!(cx.unify(&b, &Ty::Bool));
+        cx.settle_never();
+        assert_eq!(cx.apply(&a), Ty::Never);
+        assert_eq!(cx.apply(&b), Ty::Bool);
+        assert_eq!(cx.apply(&other), other);
+        assert!(!cx.apply(&v).has_vars());
     }
 
     #[test]

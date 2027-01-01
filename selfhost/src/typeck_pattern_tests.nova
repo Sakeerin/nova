@@ -427,6 +427,134 @@ fn a_witness_escapes_the_marks_spaces_and_unassigned_points_rust_escapes() {
     assert(debug_char(' ', t) == "'${u}{a0}'", debug_char(' ', t))
 }
 
+// --- what never returns ---
+
+// The type of the first local `name` of `source`'s functions, after the
+// types and functions the sources share.
+fn type_of(source: String, name: String) -> String {
+    let c = check_bodies_of("type Opt<T> = | Some(T) | None\nfn no() -> Bool { false }\n" + source)
+    if !c.diagnostics.is_empty() { panic(source + report(c)) }
+    for f in c.functions.iter() {
+        for l in f.locals.iter() { if l.name == name { return display_ty(l.ty, c.defs) } }
+    }
+    "no local"
+}
+
+@test
+fn a_match_is_never_only_when_every_arm_is() {
+    let head = "fn main() {\n    let mut o = None\n    let p = match o { Some(v) => "
+    let table = [
+        (head + "v, None => panic(\"none\") }\n    o = Some(1)\n}\n", "Int"),
+        (head + "v, None => return }\n    let n: Int = p\n}\n", "Int"),
+        (head + "{ return }, None => panic(\"none\") }\n    o = Some(1)\n}\n", "!"),
+    ]
+    for (source, want) in table { assert_eq(type_of(source, "p"), want) }
+    // No value reaches the outer `match`, so no arm of it is missed.
+    let outer = "fn main() {\n    let o = Some(1)\n    match match o { Some(v) => { return }, None => panic(\"\") } { 1 => () }\n}\n"
+    assert_eq(type_of(outer, "o"), "Opt<Int>")
+}
+
+@test
+fn a_type_that_never_met_takes_the_type_of_the_value() {
+    let table = [
+        ("Some(panic(\"x\"))", "Some(5)", "Opt<Int>"),
+        ("Some((panic(\"x\"), 1))", "Some((true, 2))", "Opt<(Bool, Int)>"),
+        ("Some([panic(\"x\"); 2])", "Some([5])", "Opt<[Int]>"),
+        ("Some(|n: Int| panic(\"x\"))", "Some(|n: Int| 1.5)", "Opt<fn(Int) -> Float>"),
+        ("Some(panic(\"x\"))", "Some({ return })", "Opt<!>"),
+    ]
+    for (first, second, want) in table {
+        assert_eq(
+            type_of("fn main() {\n    let mut o = ${first}\n    o = ${second}\n}\n", "o"),
+            want,
+        )
+    }
+    // A parameter's type is the later call's, and what is left when the body
+    // ends takes the return type's.
+    let call = "fn main() {\n    let f = |g| { if no() { g(panic(\"x\")) } else { g(6) } }\n    let n = f(|k| Some(k))\n}\n"
+    assert_eq(type_of(call, "n"), "Opt<Int>")
+    let ret = "fn f() -> Opt<Int> {\n    let mut o = None\n    if no() { o = Some(panic(\"x\")) }\n    o\n}\n"
+    assert_eq(type_of(ret, "o"), "Opt<Int>")
+}
+
+@test
+fn a_closure_that_never_returns_stands_where_any_type_is_wanted() {
+    let source = "fn main() {\n    let die = |m| panic(m)\n    let a = if no() { die(\"a\") } else { 1 }\n    let b = if no() { die(\"b\") } else { 1.5 }\n}\n"
+    assert_eq(type_of(source, "a") + type_of(source, "b"), "IntFloat")
+}
+
+@test
+fn a_part_that_nothing_solved_of_what_never_met_is_never() {
+    let table = [
+        (
+            "None\n    if no() { o = Some(panic(\"x\")) }\n    let r = match o { Some(p) => match p { Some(w) => 1, None => 2 }, None => 3 }",
+            "Opt<Opt<!>>",
+        ),
+        ("Some(panic(\"x\"))\n    o = Some(|k| 1)", "Opt<fn(!) -> Int>"),
+        ("None\n    for i in 0..3 { o = Some(match o { Some(v) => v, None => break }) }", "Opt<!>"),
+        ("None\n    let p = match o { None => { return }, Some(v) => v }", "Opt<!>"),
+    ]
+    for (body, want) in table {
+        assert_eq(type_of("fn main() {\n    let mut o = ${body}\n}\n", "o"), want)
+    }
+}
+
+@test
+fn what_a_pattern_binds_in_what_never_returns_has_a_type() {
+    let head = "fn main() {\n    let mut o = None\n    if no() { "
+    let table = [
+        "o = Some(match panic(\"x\") { Some(a) => a, None => panic(\"y\") })",
+        "o = Some(match panic(\"x\") { (a, _) => a })",
+        "let (a, b) = panic(\"x\")\n o = Some(a)",
+        "let (Some(a), _) | (_, Some(a)) = { return }\n o = Some(a)",
+    ]
+    for body in table {
+        assert_eq(type_of("${head}${body} }\n}\n", "a"), "!")
+        assert_eq(type_of("${head}${body} }\n    o = Some(5)\n}\n", "a"), "Int")
+        let two = "    o = Some(5)\n    o = Some(\"s\")\n"
+        assert_eq(codes_of("type Opt<T> = | Some(T) | None\n${head}${body} }\n${two}}\n"), "E0010 ")
+    }
+    // No arm is missed: there is no value.
+    let one = "match panic(\"x\") { Some(a) => () }"
+    assert_eq(type_of("${head}${one} }\n    o = Some(5)\n}\n", "o"), "Opt<Int>")
+}
+
+// The errors' codes, in order.
+fn codes_of(source: String) -> String {
+    let c = check_bodies_of("fn no() -> Bool { false }\n" + source)
+    let mut out = ""
+    for d in c.diagnostics.iter() { out = out + d.code + " " }
+    out
+}
+
+@test
+fn an_arm_that_diverges_gives_no_part_of_another_a_type() {
+    for value in ["None", "[]", "|k| 1", "(1, None)"] {
+        for arms in ["0 => { return }, _ => ${value}", "0 => ${value}, _ => { return }"] {
+            let codes = codes_of(
+                "type Opt<T> = | Some(T) | None\nfn f(n: Int) {\n    let a = match n { ${arms} }\n}\n",
+            )
+            assert(codes.contains("E0011 "), "${arms}: ${codes}")
+        }
+    }
+}
+
+@test
+fn a_closure_with_one_type_stands_for_no_other() {
+    let f = "    let f = |x: Int| -> Int { panic(\"todo\") }\n"
+    let source = "fn main() {\n${f}    let y = if no() { f(1) } else { 2 }\n    let z = -f(1)\n}\n"
+    assert_eq(type_of(source, "y") + type_of(source, "z"), "IntInt")
+    let table = [
+        ("${f}    let s: String = f(1)", "E0010 "),
+        (
+            "    let f = |k: Int| { if k > 0 { return }; panic(\"neg\") }\n    let n: Int = if no() { f(1) } else { 3 }",
+            "E0010 E0010 ",
+        ),
+        ("    let die: fn(String) -> Int = |m| panic(m)\n    let b: String = die(\"a\")", "E0010 "),
+    ]
+    for (body, want) in table { assert_eq(codes_of("fn main() {\n${body}\n}\n"), want) }
+}
+
 // --- `for` ---
 
 // The names of `f`'s locals, in order.

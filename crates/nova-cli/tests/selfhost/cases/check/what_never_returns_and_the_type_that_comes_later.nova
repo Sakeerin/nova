@@ -1,0 +1,127 @@
+// What `!` leaves to a value's type (6.7c0, ADR 0073), clean, so MIR's
+// dump holds it too: a `match` whose value has no type where it ends, a
+// variable, a tuple's or an array's part and a function's parameter that
+// met `!`, a closure that never returns, one that says what it would, a
+// field and an annotated local that hold nothing, calls with an argument
+// that never returns, a trait's method's too, what no value ever gives a
+// type, or the return type alone, and what a pattern binds in one.
+
+record Box<T> { v: T }
+
+fn no() -> Bool { false }
+
+fn later() -> Int {
+    let mut o = None
+    if no() { o = Some(panic("x")) }
+    let n = match o { Some(v) => v, None => return 1 }
+    o = Some(2)
+    n
+}
+
+fn parts() {
+    let mut a = None
+    if no() { a = Some((panic("x"), [panic("x"); 2], { return })) }
+    a = Some((1, ["s"], 'c'))
+    let mut b = None
+    if no() { b = Some([panic("x"), 1.5]) }
+    let f = |g, h| { if no() { g({ return }, h) } else { g(6, "k") } }
+    f(|n, s| (), "j")
+    let _only = Some((panic("x"), None, 1)).map(|t| match t { (_, Some(y), _) => y, (a, _, _) => a })
+}
+
+fn closures(c: Bool) -> String {
+    let id = |v| match v { w => w }
+    let back = |o| { return o }
+    let n: Int = id(5) + back(6)
+    let die = |m| panic(m)
+    let a: Int = if c { die("a") } else { n }
+    let b = if c { die("b") } else { "${a}" }
+    if c { die("c") }
+    let mut may = |m| panic(m)
+    may = |m| println(m)
+    let early = |k: Int| { if k > 0 { return "e" }; panic("x") }
+    let both = |k: Int| { if k > 0 { return panic("f") }; panic("g") }
+    if c { both(1) }
+    let _f: Int = if c { both(1) } else { 1 }
+    let nested = |k: Int| { let inner = |j: Int| { return j }; panic("${inner(k)}") }
+    if c { nested(1) }
+    b + early(1)
+}
+
+fn todo(c: Bool) -> Int {
+    let int = |x: Int| -> Int { panic("todo") }
+    let text = |x: Int| -> String { panic("todo") }
+    let s = if c { "${int(1)}" } else { "${text(1).len()}" }
+    let mut x = int(3)
+    x = 5
+    match int(x) { 1 => (), _ => () }
+    return -int(s.len())
+}
+
+fn load<T>(f: fn() -> T) -> T { f() }
+
+fn no_value_ever(c: Bool) -> Int {
+    let mut o = None
+    if c { o = Some(panic("x")) }
+    let n = match o { Some(p) => match p { Some(w) => 1, None => 2 }, None => 3 }
+    let m = match load(|| panic("x")) { Ok((a, _)) => 1, Err(e) => 2 }
+    let mut xs = Vec::new()
+    if c { xs.push(panic("x")) }
+    match xs.pop() { Some(Some(w)) => (), _ => () }
+    let mut h = None
+    if c { h = Some(panic("x")) }
+    h = Some(|k, l| 1)
+    let mut last = None
+    for i in 0..3 { last = Some(match last { Some(v) => v, None => break }) }
+    let none = None
+    let _p = match none { Some(v) => v, None => return n }
+    m
+}
+
+fn taken_apart(c: Bool) -> Int {
+    let mut o = None
+    if c { o = Some(match panic("x") { Some(v) => v, None => panic("y") }) }
+    if c { o = Some(match { return 1 } { (Ok(v), _) | (Err(v), _) if v > 1 => v, (_, w) => w }) }
+    o = Some(5)
+    let mut t = None
+    if c {
+        let (a, (b, _)) = panic("x")
+        t = Some((a, b))
+    }
+    if c {
+        let Ok(p) | Err(p) = { return 2 }
+        t = Some(p)
+    }
+    t = Some((1.5, "s"))
+    match panic("x") { Some(_) => (), None => () }
+    let (_e, _f) = panic("x")
+    match panic("x") { 1 => 2 }
+}
+
+fn nothing_to_read(c: Bool) -> Int {
+    let b = Box { v: { return 1 } }
+    let n: Int = { println("a"); panic("x") }
+    let (p, q): (Int, String) = { return 2 }
+    let mut xs = Vec::new()
+    xs.push(panic("x"))
+    let m: Int = b.v
+    xs.push(p + n + m)
+    println(panic("x"))
+    xs.at(0)
+}
+
+trait Less { fn less(self, n: Int) -> Int }
+impl Less for Int { fn less(self, n: Int) -> Int { self - n } }
+
+fn from_the_return_type(c: Bool) -> Option<Int> {
+    let mut o = None
+    if c { o = Some(panic("x")) }
+    if c { return Some(5.less({ return None })) }
+    o
+}
+
+fn main() {
+    println("${from_the_return_type(false).is_some()}")
+    parts()
+    println("${later()} ${closures(false)} ${todo(true)} ${no_value_ever(false)} ${taken_apart(false)} ${nothing_to_read(true)}")
+}

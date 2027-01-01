@@ -14284,9 +14284,26 @@ fn an_operand_that_panics_is_the_programs_panic() {
     );
 }
 
+/// A `match` whose value has no type yet where the `match` ends (6.7c0,
+/// ADR 0073), under `nova run`, `nova build` and GC stress: `check` called it
+/// one that never returns, so its value was left out, silently, or the
+/// program trapped; `release_golden_suite` builds it with `--release`.
+#[test]
+fn match_before_its_type_is_known_runs() {
+    golden_three_ways("match_before_its_type_is_known", true);
+}
+
+/// The same where a `panic(..)` or a `return` gave a variable, or a part of
+/// a tuple, an array or a function's type, the type of what never returns,
+/// and a value came after it.
+#[test]
+fn never_before_a_value_runs() {
+    golden_three_ways("never_before_a_value", true);
+}
+
 /// An argument that panics, in each kind of call, and what panics where a
-/// variant, a tuple or an array takes a value: its message alone, and
-/// nothing of what takes it.
+/// variant, a tuple, an annotated local or a `match` takes a value: its
+/// message alone, and nothing of what takes it.
 #[test]
 fn an_argument_that_panics_is_the_programs_panic() {
     a_division_panics(
@@ -14298,9 +14315,11 @@ fn an_argument_that_panics_is_the_programs_panic() {
             "println(\"${\"abc\".slice(1, panic(\"no\"))}\")",
             "println(\"${[1, 2].iter().map(|x| panic(\"no\")).fold(0, |a, b| a + b)}\")",
             "let b: Option<Int> = Some(panic(\"no\"))\n    println(\"${b.unwrap()}\")",
+            "let n: Int = { let _s = \"a\".trim(); panic(\"no\") }\n    println(\"${n}\")",
             "let t: (Int, String) = (1, panic(\"no\"))\n    println(t.1)",
             "let f = |x: Int| -> Int { panic(\"no\") }\n    println(\"${f(1)}\")",
             "let f = |x: Int| -> String { panic(\"no\") }\n    println(\"${f(1).len()}\")",
+            "match Some(1).map(|x| panic(\"no\")) { Some(Ok(v)) => (), Some(Err(e)) => (), None => () }",
             "for x in [panic(\"no\")] { match x { Some(w) => println(\"w\"), None => println(\"n\") } }",
         ],
         "nova: panic: no",
