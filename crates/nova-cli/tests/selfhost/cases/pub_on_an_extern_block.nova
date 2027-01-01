@@ -1,0 +1,4 @@
+// `pub` on an `extern` block.
+pub extern "C" { fn f(); }
+pub extern { fn g(x: Int) -> Int }
+pub fn h() {}

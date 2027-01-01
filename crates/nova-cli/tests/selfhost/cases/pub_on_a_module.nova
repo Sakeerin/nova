@@ -1,0 +1,3 @@
+// `pub` on a module declaration, and on one with an error of its own.
+pub module a
+pub module b::

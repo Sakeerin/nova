@@ -1,0 +1,9 @@
+// A function, a component, an `extern` function and a closure may have a
+// parameter named `self`, wherever it stands: it is a name like any other.
+fn f(a: Int, self: Int, self: Int) {}
+component C(a: Int, self: Int) { text("") }
+extern "C" { fn g(a: Int, self: Int); }
+record P { self: Int }
+impl P { fn m(self) { let h = |a: Int, self: Int| 1
+    fn n(a: Int, self: Int) {} } }
+fn main() { let self = 1 }

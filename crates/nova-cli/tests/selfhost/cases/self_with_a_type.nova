@@ -1,0 +1,13 @@
+// `self` takes no type, the right one or another; with two of the three
+// mistakes, the first of twice, not first and typed is said.
+record P { v: Int }
+impl P {
+    fn a(self: String) {}
+    fn b(mut self: P) {}
+    fn c(x: Int, self: P) {}
+    fn d(self, self: P) {}
+    fn e(self: P, self: P) {}
+}
+trait A { fn f(self: Int)
+    fn g(self: Int) { let x = } }
+fn main() {}

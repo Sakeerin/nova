@@ -476,10 +476,12 @@ impl<'a> Checker<'a> {
     }
 
     /// E0403 for each parameter whose name repeats in one list; `_` binds
-    /// nothing, so it may.
+    /// nothing, so it may. A method's second `self` is the parser's error
+    /// already, which an editor shows beside the checker's.
     fn check_duplicate_params(&mut self, params: &[ast::Param], owner: &str) {
+        let exempt = |name: &str| name == "_" || (owner == "method" && name == "self");
         self.check_duplicate_names(
-            params.iter().map(|p| &p.name).filter(|n| n.value != "_"),
+            params.iter().map(|p| &p.name).filter(|n| !exempt(&n.value)),
             &format!("a parameter of this {owner}"),
         );
     }
@@ -1041,10 +1043,11 @@ impl<'a> Checker<'a> {
                     params: m_params,
                     ret: m_ret,
                     // `any`, not `first`: `method_sig_parts` strips *every*
-                    // parameter named `self`, and the parser accepts a misplaced
-                    // receiver (`fn m(x: Int, self)`), so the same predicate must
-                    // decide both or `params` and `has_self` disagree. Mirrors
-                    // `collect_impls`.
+                    // parameter named `self`, so the same predicate must decide
+                    // both or `params` and `has_self` disagree. The parser
+                    // refuses a misplaced or a second `self` (P0001) but keeps
+                    // it in the tree, which an editor has checked all the same.
+                    // Mirrors `collect_impls`.
                     has_self: params.iter().any(|p| p.name.value == "self"),
                     // The same predicate `collect_impls` uses for the impl side
                     // of this flag, for the same reason `has_self` uses `any`:
@@ -1504,13 +1507,10 @@ impl<'a> Checker<'a> {
                 // `check_fn_body` zips positionally. The predicate mirrors
                 // `method_sig_parts`, which strips *every* param named `self`, so
                 // `sig.params.len()` equals `f.params.len()` for a method with
-                // zero or exactly one `self` parameter — the only shapes this
-                // insert re-aligns. Nothing enforces that shape: a duplicated
-                // receiver (`impl P { fn g(self, self) -> Int { 1 } }`) still
-                // checks `ok`, because `method_sig_parts` strips both `self`s but
-                // only one is re-inserted here, leaving `sig.params` one short of
-                // `f.params` and desynchronising the positional zip again —
-                // calling `p.g()` ICEs in codegen. Pre-existing, not fixed here.
+                // zero or exactly one `self` parameter, and the parser gives no
+                // other: a second `self`, or one that is not first, is its
+                // P0001 (6.7c0, ADR 0073). A file with one is checked only for
+                // an editor, which builds nothing from it.
                 let has_self = f.params.iter().any(|p| p.name.value == "self");
                 if has_self {
                     params.insert(0, self_ty.clone());
@@ -11906,23 +11906,6 @@ mod tests {
                  let mut o = Outer { inner: Inner { v: 1 } }\n\
                  o.bump_inner()\n\
              }",
-        );
-        assert!(error_codes(&r).contains(&"E0060"), "{:?}", r.diagnostics);
-    }
-
-    #[test]
-    fn misplaced_mut_self_receiver_is_still_a_mutator() {
-        // `mut_self` must use the same `.any(…)` scan as `has_self`, because
-        // `method_sig_parts` strips a `self` at *any* position and the parser
-        // accepts a misplaced receiver. A `params[0]`-shaped predicate would
-        // classify this method as a non-mutator while the signature machinery
-        // still treated it as having a receiver — the two disagreeing about the
-        // same parameter. Everything else about this shape is pre-existing
-        // garbage (`self` ends up typed `Int`), so only the E0060 is asserted.
-        let r = check_src(
-            "record P { v: Int }\n\
-             impl P { fn odd(x: Int, mut self) -> Int { x } }\n\
-             fn main() { let p = P { v: 1 }\n println(\"${p.odd(1)}\") }",
         );
         assert!(error_codes(&r).contains(&"E0060"), "{:?}", r.diagnostics);
     }

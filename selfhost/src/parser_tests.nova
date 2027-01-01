@@ -450,3 +450,50 @@ fn a_range_pattern_has_both_its_ends() {
     )
     assert_eq(parse_errors("fn f() { match x { 1..2 | 3..=4 => 1\n 'a'..='z' => 2 } }"), "")
 }
+
+@test
+fn a_methods_self_comes_first_once_and_without_a_type() {
+    // At most one error for each `self`: twice, then not first, then typed;
+    // and once in a trait's method, which is read twice. Outside a method
+    // `self` is a name.
+    assert_eq(
+        parse_errors("impl R { fn m(a: Int, mut self) {} }"),
+        "PARSE 26 30 `self` comes first: write it before the other parameters\n",
+    )
+    assert_eq(
+        parse_errors("impl R { fn m(self, a: Int, self) {} }"),
+        "PARSE 28 32 a method has one `self`\n",
+    )
+    assert_eq(
+        parse_errors("impl R { fn m(self: R) {} }"),
+        "PARSE 14 18 `self` takes no type: it is always the type the method is for\n",
+    )
+    assert_eq(
+        parse_errors("trait A { fn m(self: R, self: R)\n fn n(a: Int, self: R) {} }"),
+        "PARSE 15 19 `self` takes no type: it is always the type the method is for\nPARSE 24 28 a method has one `self`\nPARSE 47 51 `self` comes first: write it before the other parameters\n",
+    )
+    assert_eq(
+        parse_errors(
+            "fn f(a: Int, self: Int) {}\nimpl R { fn m(mut self) { let g = |a, self| 1 } }",
+        ),
+        "",
+    )
+}
+
+@test
+fn pub_is_refused_where_it_does_nothing() {
+    assert_eq(
+        parse_errors("pub import a::{b}"),
+        "PARSE 0 3 an import cannot be `pub`: Nova has no re-exports\n",
+    )
+    assert_eq(
+        parse_errors("pub impl R { pub fn m(self) {} }"),
+        "PARSE 0 3 an impl block cannot be `pub`: mark its methods `pub`\n",
+    )
+    assert_eq(parse_errors("pub module a"), "PARSE 0 3 a module declaration cannot be `pub`\n")
+    assert_eq(
+        parse_errors("pub extern \"C\" { fn f(); }"),
+        "PARSE 0 3 an extern block cannot be `pub`: write a `pub fn` that calls its function\n",
+    )
+    assert_eq(parse_errors("pub fn f() {}\npub const C: Int = 1"), "")
+}

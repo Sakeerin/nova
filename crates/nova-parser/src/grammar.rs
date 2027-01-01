@@ -837,7 +837,13 @@ impl<'a> Parser<'a> {
     fn try_parse_item(&mut self) -> Option<Spanned<Item>> {
         let start = self.peek_span();
         let (docs, attrs) = self.parse_item_prefix();
+        // Captured before `parse_visibility` consumes it, so that `pub` where
+        // it does nothing is an error at the `pub`.
+        let vis_span = self.peek_span();
         let vis = self.parse_visibility();
+        if vis == Visibility::Pub {
+            self.refuse_pub(vis_span);
+        }
 
         let item = match self.peek() {
             Token::Fn | Token::Async => {
@@ -1031,6 +1037,55 @@ impl<'a> Parser<'a> {
             return_ty,
             where_clause,
         })
+    }
+
+    /// P0001 at a `pub`, `span`, before an item that `pub` does nothing for:
+    /// the item is read as if it were not there.
+    fn refuse_pub(&mut self, span: Span) {
+        let message = match self.peek() {
+            Token::Import => "an import cannot be `pub`: Nova has no re-exports",
+            Token::Impl => "an impl block cannot be `pub`: mark its methods `pub`",
+            Token::Module => "a module declaration cannot be `pub`",
+            Token::Extern => {
+                "an extern block cannot be `pub`: write a `pub fn` that calls its function"
+            }
+            _ => return,
+        };
+        self.errors.push(ParseError::Custom {
+            message: message.into(),
+            span,
+        });
+    }
+
+    /// P0001 at each `self` of a method's `params` that is a second one, that
+    /// does not come first, or that has a type: one for each, the first of
+    /// the three that it is (6.7c0 spec §3.5). Only a method's `self` is the
+    /// value it is called on: a function, a component, an `extern` function
+    /// and a closure may have a parameter of that name, which is one like any
+    /// other, so the loops over an `impl`'s and a trait's members ask.
+    fn check_receiver(&mut self, params: &[Param]) {
+        let mut seen = false;
+        for (i, param) in params.iter().enumerate() {
+            if param.name.value != "self" {
+                continue;
+            }
+            let message = if seen {
+                "a method has one `self`"
+            } else if i > 0 {
+                "`self` comes first: write it before the other parameters"
+            } else if param.ty.span != param.name.span {
+                // With no type written, `parse_param` puts one at the name.
+                "`self` takes no type: it is always the type the method is for"
+            } else {
+                seen = true;
+                continue;
+            };
+            seen = true;
+            self.errors.push(ParseError::Custom {
+                message: message.into(),
+                span: param.name.span,
+            });
+        }
     }
 
     fn parse_params(&mut self) -> Vec<Param> {
@@ -1313,6 +1368,7 @@ impl<'a> Parser<'a> {
                     self.told = None;
                     let func_vis = Visibility::Private;
                     if let Some(mut func) = self.parse_function(func_vis) {
+                        self.check_receiver(&func.params);
                         func.docs = docs;
                         func.attrs = attrs;
                         items.push(TraitItem::Provided(func));
@@ -1320,6 +1376,7 @@ impl<'a> Parser<'a> {
                 } else {
                     // Required method — expect semicolon.
                     self.eat(&Token::Semicolon);
+                    self.check_receiver(&sig.params);
                     sig.docs = docs;
                     sig.attrs = attrs;
                     items.push(TraitItem::Required(sig));
@@ -1418,6 +1475,7 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 Token::Fn | Token::Async => {
                     if let Some(mut f) = self.parse_function(vis) {
+                        self.check_receiver(&f.params);
                         f.docs = docs;
                         f.attrs = attrs;
                         functions.push(f);

@@ -1,0 +1,5 @@
+// `pub` does nothing on an import, and is an error at the `pub`; the import is
+// read as today.
+pub import a::{b}
+pub import c as d
+fn main() {}

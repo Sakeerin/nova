@@ -1,0 +1,14 @@
+// `self` after another parameter is the parser's error, on a method of an `impl`
+// and of a trait, `mut self` too: the checker once read it as the receiver,
+// wherever it stood (ADR 0005).
+record P { v: Int }
+impl P {
+    fn odd(x: Int, mut self) -> Int { x }
+    fn b(x: Int, self) {}
+}
+trait A {
+    fn c(x: Int, self)
+    fn d(x: Int, self) {}
+}
+fn main() { let p = P { v: 1 }
+ println("${p.odd(1)}") }

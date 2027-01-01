@@ -1708,3 +1708,84 @@ fn malformed_text_ends_and_does_not_cascade() {
     let (_, errs) = parse_str(&nested);
     assert_eq!(errs.len(), 1, "{errs:?}");
 }
+
+#[test]
+fn a_methods_self_comes_first_once_and_without_a_type() {
+    let first = "`self` comes first: write it before the other parameters";
+    let once = "a method has one `self`";
+    let untyped = "`self` takes no type: it is always the type the method is for";
+    for (params, messages) in [
+        ("a: Int, «self»", vec![first]),
+        ("a: Int, mut «self»", vec![first]),
+        ("self, «self»", vec![once]),
+        ("self, a: Int, mut «self»", vec![once]),
+        ("self, «self», «self»", vec![once, once]),
+        ("«self»: String", vec![untyped]),
+        ("mut «self»: R", vec![untyped]),
+        ("«self»: Vec<Int>, a: Int", vec![untyped]),
+        // At most one for each `self`: twice, then not first, then typed.
+        ("a: Int, «self»: R", vec![first]),
+        ("self, «self»: R", vec![once]),
+        ("a: Int, «self», «self»: R", vec![first, once]),
+        ("«self»: R, «self»: R", vec![untyped, once]),
+    ] {
+        for member in [
+            format!("impl R {{ fn m({params}) {{}} }}"),
+            format!("impl A for R {{ pub async fn m({params}) {{}} }}"),
+            format!("trait A {{ fn m({params}) }}"),
+            // Read twice, and said once.
+            format!("trait A {{ fn m({params}) {{}} }}"),
+            format!("fn f() {{ impl R {{ fn m({params}) {{}} }} }}"),
+        ] {
+            assert_refused(&member, &messages);
+        }
+    }
+    assert_parses(
+        "impl R { fn a(self) {}\n fn b(mut self, x: Int) {}\n fn c() {}\n fn d(selfish: Int) {} }",
+    );
+}
+
+#[test]
+fn a_parameter_named_self_outside_a_method_is_a_name() {
+    for source in [
+        "fn f(self: Int) {}",
+        "fn f(a: Int, self: Int, self: Int) {}",
+        "fn f(a: Int, self) {}",
+        "component C(a: Int, self: Int) {}",
+        "extern \"C\" { fn f(a: Int, self: Int); }",
+        "fn f() { let g = |a, self| 1\n let self = 1 }",
+        "impl R { fn m(self) { let g = |a: Int, self: Int| 1\n fn n(a: Int, self: Int) {} } }",
+    ] {
+        assert_parses(source);
+    }
+}
+
+#[test]
+fn pub_is_refused_where_it_does_nothing() {
+    let import = "an import cannot be `pub`: Nova has no re-exports";
+    let impl_ = "an impl block cannot be `pub`: mark its methods `pub`";
+    let module = "a module declaration cannot be `pub`";
+    let extern_ = "an extern block cannot be `pub`: write a `pub fn` that calls its function";
+    for (source, message) in [
+        ("«pub» import a::{b}", import),
+        ("«pub» impl R { pub fn m(self) {} }", impl_),
+        ("«pub» impl A for R {}", impl_),
+        ("«pub» module a", module),
+        ("«pub» extern \"C\" { fn f(); }", extern_),
+        ("/// Said.\n@a «pub» impl R {}", impl_),
+        ("fn f() { «pub» impl R {} }", impl_),
+    ] {
+        assert_refused(source, &[message]);
+    }
+    assert_refused(
+        "«pub» import a::b::«»",
+        &[import, "expected a name (after `::`), found end of file"],
+    );
+    let (file, _) = parse_str("pub impl R { fn m(self) {} }\npub import a\nfn main() {}");
+    assert_eq!(file.items.len(), 3);
+    assert_parses(
+        "pub fn f() {}\npub record R {}\npub type T = Int\npub trait A {}\npub const C: Int = 1\npub component D() {}",
+    );
+    let (_, errs) = parse_str(&"pub impl R { fn m(a: Int, self) {} }\n".repeat(200));
+    assert_eq!(errs.len(), 400);
+}
