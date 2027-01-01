@@ -7994,22 +7994,32 @@ impl<'a> Checker<'a> {
         let scrut_ty = fcx.icx.apply(&scrut.ty);
         // A type we cannot yet resolve to constructors (an unresolved inference
         // variable or generic parameter) carries no enumerable signature, so we
-        // cannot analyze its arms — with one exception: a match with *no* arms
-        // still leaves every value of an inhabited type uncovered. `Never` is
-        // uninhabited (an empty match is fine) and `Error` already reported a
-        // type error, so neither should pile on here.
+        // cannot analyze its arms — but for this: a pattern that left the type
+        // so is `_`, a name or an or-pattern of these, which matches every
+        // value. So a match with an unguarded arm covers them all, and one
+        // with none, or with guarded arms alone, covers no value of an
+        // inhabited type. `Never` is uninhabited (an empty match is fine) and
+        // `Error` already reported a type error, so neither should pile on
+        // here.
         if matches!(scrut_ty, Ty::Var(_) | Ty::Param(_) | Ty::Error | Ty::Never) {
-            if arm_pats.is_empty() && matches!(scrut_ty, Ty::Var(_) | Ty::Param(_)) {
-                self.error(
-                    "E0020",
-                    "non-exhaustive match: this match has no arms",
-                    span,
-                );
+            if matches!(scrut_ty, Ty::Var(_) | Ty::Param(_)) && arm_pats.iter().all(|a| a.guarded) {
+                let (message, note) = if arm_pats.is_empty() {
+                    (
+                        "non-exhaustive match: this match has no arms",
+                        "a `match` on an inhabited type needs at least one arm",
+                    )
+                } else {
+                    (
+                        "non-exhaustive match: pattern `_` not covered",
+                        "add the missing arms or a `_ => ...` catch-all",
+                    )
+                };
+                self.error("E0020", message, span);
                 self.diagnostics
                     .last_mut()
                     .expect("just pushed")
                     .notes
-                    .push("a `match` on an inhabited type needs at least one arm".to_string());
+                    .push(note.to_string());
             }
             return;
         }

@@ -1,0 +1,40 @@
+// A `match` whose arms all have guards covers no value, whatever its type:
+// one that is known, a parameter, a projection, or not known where the
+// `match` ends (6.7c0). Nothing else is said of such arms.
+
+trait Weighs { fn weight(self) -> Int }
+
+fn known(n: Int, c: Bool) -> Int { match n { w if c => w } }
+
+fn parameter<T>(x: T, c: Bool) -> Int { match x { w if c => 1, _ | _ if !c => 2 } }
+
+fn bounded<T: Weighs>(x: T) -> Int { match x { w if w.weight() > 1 => 1 } }
+
+fn projected<I: Iterator>(it: I, c: Bool) -> Int {
+    let mut it = it
+    match it.next() { Some(v) => match v { w if c => 1 }, None => 0 }
+}
+
+fn inside<T>(x: T, c: Bool) -> Int {
+    let a = match Some(x) { Some(w) if c => 1, None => 2 }
+    match (x, 1) { (w, _) if c => a }
+}
+
+fn not_known(c: Bool) -> Int {
+    let f = |v| match v { w if c => 1 }
+    let mut u = None
+    let n = match u.unwrap() { a | a if c => 1 }
+    u = Some("s")
+    let mut late = None
+    let m = match late.unwrap() { w if w > 1 => 1 }
+    late = Some(2)
+    let mut never = None
+    if c { never = Some(panic("x")) }
+    match never.unwrap() { w if c => 1 }
+    f(5) + n + m
+}
+
+// The pattern that is refused is the one mistake.
+fn refused<T>(x: T, c: Bool) -> Int { match x { w if c => 1, Some(_) if c => 2 } }
+
+fn main() {}

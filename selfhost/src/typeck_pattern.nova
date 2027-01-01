@@ -168,8 +168,10 @@ impl Checker {
     ) {
         let scrut_ty = fcx.icx.apply(scrut.ty)
         // A type not yet resolved to constructors has no signature to
-        // analyze, but a match on it with no arm still misses every value;
-        // `Never` is uninhabited and `Error` already reported.
+        // analyze, but a pattern that left it so matches every value: a match
+        // on it with no arm, or with guarded arms alone, misses them all, and
+        // any other none. `Never` is uninhabited and `Error` already
+        // reported.
         let (unknown, inhabited) = match scrut_ty {
             TyVar(_) => (true, true)
             TyParam(_) => (true, true)
@@ -178,11 +180,22 @@ impl Checker {
             _ => (false, false)
         }
         if unknown {
-            if arm_pats.is_empty() && inhabited {
-                self.error("E0020", "non-exhaustive match: this match has no arms", span)
-                let mut d = self.diagnostics.last()
-                d.notes.push("a `match` on an inhabited type needs at least one arm")
+            for ap in arm_pats.iter() { if !ap.guarded { return } }
+            if !inhabited { return }
+            let (message, note) = if arm_pats.is_empty() {
+                (
+                    "non-exhaustive match: this match has no arms",
+                    "a `match` on an inhabited type needs at least one arm",
+                )
+            } else {
+                (
+                    "non-exhaustive match: pattern `_` not covered",
+                    "add the missing arms or a `_ => ...` catch-all",
+                )
             }
+            self.error("E0020", message, span)
+            let mut d = self.diagnostics.last()
+            d.notes.push(note)
             return
         }
         let cx = new_match_cx(self.sums)

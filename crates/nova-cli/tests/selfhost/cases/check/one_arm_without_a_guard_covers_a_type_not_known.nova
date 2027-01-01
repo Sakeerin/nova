@@ -1,0 +1,22 @@
+// An arm without a guard covers a value whose type is a parameter or is not
+// known where the `match` ends, and its order says nothing new (6.7c0). What
+// never returns needs no arm.
+
+fn parameter<T>(x: T, c: Bool) -> Int { match x { w if c => 1, _ => 2 } }
+
+fn first<T>(x: T, c: Bool) -> Int { match x { _ | _ => 1, w if c => 2, _ => 3 } }
+
+fn not_known(c: Bool) -> Int {
+    let f = |v| match v { w if c => w, w => w }
+    let mut u = None
+    if c { u = Some(panic("x")) }
+    let n = match u { Some(v) => match v { a | a if c => 1, _ => 2 }, None => 3 }
+    u = Some("s")
+    f(5) + n
+}
+
+fn never(c: Bool) -> Int { match { return 1 } { w if c => 1 } }
+
+fn main() {
+    println("${parameter(1, false)} ${first("a", true)} ${not_known(false)} ${never(true)}")
+}
