@@ -6,6 +6,12 @@ import ast
 import parser
 import token
 
+/// P0001 where a range pattern has one end.
+const HALF_OPEN_RANGE: String = "a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end"
+
+/// P0001 where a range pattern's upper end is negative.
+const NEGATIVE_IN_PATTERN: String = "a pattern has no negative numbers: use a guard, such as `n if n >= -5 && n <= -1`"
+
 impl Parser {
     pub fn parse_pattern(mut self, ctx: String) -> Option<Spanned<Pattern>> {
         // `nested`
@@ -37,6 +43,17 @@ impl Parser {
         Some(pat)
     }
 
+    /// P0001 at the token where a range pattern's upper end should be; its
+    /// lower end alone is then the pattern, so what follows reads as before.
+    /// A `-` there is no end that is missing, but one no pattern can have:
+    /// it has an error of its own, the one error at the `-`.
+    pub fn half_open_range(mut self) {
+        let negative = self.check(Minus)
+        let message = if negative { NEGATIVE_IN_PATTERN } else { HALF_OPEN_RANGE }
+        self.errors.push(Custom(message, self.peek_span()))
+        if negative { self.told = self.pos }
+    }
+
     pub fn parse_pattern_atom(mut self, ctx: String) -> Option<Spanned<Pattern>> {
         let start = self.peek_span()
         match self.peek() {
@@ -48,7 +65,6 @@ impl Parser {
                 let _ = self.advance()
                 // Range pattern?
                 if self.eat(DotDot).is_some() {
-                    let inclusive = self.eat(Eq).is_some()
                     let hi_start = self.peek_span()
                     match self.peek() {
                         Int(hi) => {
@@ -59,13 +75,13 @@ impl Parser {
                                     PatternRange(
                                         Spanned::new(PatternLit(LiteralInt(n)), start),
                                         Spanned::new(PatternLit(LiteralInt(hi)), end),
-                                        inclusive,
+                                        false,
                                     ),
                                     start.merge(end),
                                 ),
                             )
                         }
-                        _ => ()
+                        _ => self.half_open_range()
                     }
                 } else if self.eat(DotDotEq).is_some() {
                     let hi_start = self.peek_span()
@@ -84,7 +100,7 @@ impl Parser {
                                 ),
                             )
                         }
-                        _ => ()
+                        _ => self.half_open_range()
                     }
                 }
                 Some(Spanned::new(PatternLit(LiteralInt(n)), start))
@@ -113,7 +129,7 @@ impl Parser {
                                 ),
                             )
                         }
-                        _ => ()
+                        _ => self.half_open_range()
                     }
                 }
                 Some(Spanned::new(PatternLit(LiteralChar(c)), start))
@@ -277,8 +293,7 @@ impl Parser {
                 Some(Spanned::new(PatternIdent(false, name), start))
             }
             _ => {
-                let span = self.peek_span()
-                self.errors.push(Expected("pattern (in ${ctx})", self.peek().description(), span))
+                self.expected("pattern (in ${ctx})")
                 None
             }
         }

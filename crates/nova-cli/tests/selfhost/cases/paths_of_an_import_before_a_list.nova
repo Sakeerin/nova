@@ -1,0 +1,5 @@
+// An import's `::` before `{` is the one that needs no name after it.
+import a::{b, c}
+import a::b::{c}
+import a::{}
+fn main() {}

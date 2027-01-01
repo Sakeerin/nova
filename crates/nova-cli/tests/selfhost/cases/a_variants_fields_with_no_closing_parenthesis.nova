@@ -1,0 +1,8 @@
+// A variant's fields with no `)`: at the token found there, once.
+type A = | X(Int | Y
+type B = | X(Int, Bool
+fn f() {}
+type C = | X(Int Bool)
+fn g() {}
+type D = | X(Int, | Y
+type E = | X() | Y(Int,)

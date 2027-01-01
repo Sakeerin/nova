@@ -132,6 +132,19 @@ pub record Parser {
     // Count of closing `>` "borrowed" from a `>>` token while closing
     // nested generic argument lists (`Option<Option<Int>>`).
     pending_gt: Int,
+    // How many lists of type arguments are open around the cursor, back to
+    // the innermost bracket of another kind: a `>>` closes two of them.
+    open_args: Int,
+    // The type after an expression's `as` is being read, where a `<` may be
+    // a comparison: a `>>` that would close one list and no other is then a
+    // shift.
+    in_cast: Bool,
+    // The token at which `expected_once`, or `half_open_range` at a `-`,
+    // gave its error, or -1.
+    told: Int,
+    // An `impl` was read to its end and left out of the tree, so there is
+    // nothing to skip after it. The loop that reads the items takes it.
+    left_out: Bool,
     // Each place the newline rule ended a statement the parser before it
     // would have continued, for the checker's E0103.
     splits: Vec<NewlineSplit>,
@@ -170,6 +183,10 @@ pub fn new_parser(tokens: Tokens) -> Parser {
         no_struct_literal: false,
         stmt_ctx: false,
         pending_gt: 0,
+        open_args: 0,
+        in_cast: false,
+        told: -1,
+        left_out: false,
         splits: Vec::new(),
         halt: -1,
         arm_end_split: None,
@@ -362,11 +379,38 @@ impl Parser {
 
     pub fn expect(mut self, tok: Token, ctx: String) -> Option<Spanned<Token>> {
         if self.peek().kind() == tok.kind() { return Some(self.advance()) }
-        let span = self.peek_span()
-        self.errors.push(
-            Expected("${tok.description()} (in ${ctx})", self.peek().description(), span),
-        )
+        self.expected("${tok.description()} (in ${ctx})")
         None
+    }
+
+    /// "expected `what`, found …" at the token at the cursor, unless an
+    /// error there has said so (`expected_once`).
+    pub fn expected(mut self, what: String) {
+        if self.told == self.pos { return }
+        self.errors.push(Expected(what, self.peek().description(), self.peek_span()))
+    }
+
+    /// `expected` for text that the parser then reads on from as if `what`
+    /// were there: the one error of that kind at this token, before or
+    /// after. `fn f<T: A<Int>>(x: T)` lacks a `>` before its second `<`,
+    /// and is not told that it lacks a `(` too.
+    pub fn expected_once(mut self, what: String) {
+        let here = self.peek_span()
+        let count = self.errors.len()
+        let mut said = false
+        if count > 0 {
+            let last = self.errors.at(count - 1).span()
+            said = last.start == here.start && last.end == here.end
+        }
+        if !said { self.expected(what) }
+        self.told = self.pos
+    }
+
+    /// Whether an `impl` was just left out of the tree (`left_out`), once.
+    pub fn take_left_out(mut self) -> Bool {
+        let was = self.left_out
+        self.left_out = false
+        was
     }
 
     pub fn is_at_end(self) -> Bool { self.check(Eof) }
@@ -564,15 +608,15 @@ impl Parser {
                 Some(Spanned::new("Self", span))
             }
             _ => {
-                self.errors.push(
-                    Expected("identifier (in ${ctx})", self.peek().description(), span),
-                )
+                self.expected("identifier (in ${ctx})")
                 None
             }
         }
     }
 
-    pub fn try_parse_path(mut self) -> Option<Path> {
+    /// A path, if a name is at the cursor. `import_` says that it is an
+    /// import's, where a `{` after a `::` begins the list of names.
+    pub fn try_parse_path(mut self, import_: Bool) -> Option<Path> {
         let span = self.peek_span()
         let first = match self.peek() {
             Ident(s) => {
@@ -597,18 +641,21 @@ impl Parser {
                     let _ = self.advance()
                     path.segments.push(Spanned::new(s, seg_span))
                 }
-                _ => break
+                LBrace if import_ => break
+                _ => {
+                    self.expected_once("a name (after `::`)")
+                    break
+                }
             }
         }
         Some(path)
     }
 
-    pub fn parse_path(mut self, ctx: String) -> Option<Path> {
-        match self.try_parse_path() {
+    pub fn parse_path(mut self, ctx: String, import_: Bool) -> Option<Path> {
+        match self.try_parse_path(import_) {
             Some(p) => Some(p)
             None => {
-                let span = self.peek_span()
-                self.errors.push(Expected("path (in ${ctx})", self.peek().description(), span))
+                self.expected("path (in ${ctx})")
                 None
             }
         }
@@ -619,13 +666,27 @@ impl Parser {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Try to convert a `Type::Path` to a `Path` (for trait-impl
-/// disambiguation).
-pub fn type_to_path(ty: Spanned<Type>) -> Option<Path> {
-    match ty.value {
-        TypePath(path, _) => Some(path)
-        _ => None
+/// `path` as it is written, `a::b`.
+fn path_text(path: Path) -> String {
+    let mut text = ""
+    for segment in path.segments.iter() {
+        if text != "" { text = text + "::" }
+        text = text + segment.value
     }
+    text
+}
+
+/// `ty` as an error quotes it: a type's name, or `…` for any other.
+fn type_text(ty: Type) -> String {
+    match ty {
+        TypePath(path, args) if args.is_empty() => path_text(path)
+        _ => "…"
+    }
+}
+
+/// The error of an `impl` whose trait, `path`, has type arguments, on `ty`.
+pub fn trait_arguments_text(path: Path, ty: Type) -> String {
+    "a trait takes no type arguments: write `impl ${path_text(path)} for ${type_text(ty)}`"
 }
 
 /// Whether `tok` can begin an expression: a literal, a name, a bracket, a

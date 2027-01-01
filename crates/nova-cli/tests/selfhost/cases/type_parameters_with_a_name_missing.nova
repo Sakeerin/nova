@@ -1,0 +1,4 @@
+// A missing name is the one error: the missing `>` after it is not a second.
+fn f<T, (x: T) {}
+fn g<A, , B>() {}
+fn main() {}

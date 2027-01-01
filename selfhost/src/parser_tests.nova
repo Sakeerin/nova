@@ -182,6 +182,21 @@ fn one_hundred_and_twenty_eight_parentheses_parse_and_129_are_p0002() {
 }
 
 @test
+fn a_failure_where_an_error_was_given_before_the_crossing_lets_it_stand() {
+    // The cast's type passes the limit after an error, and is read again as
+    // comparisons, which fail at that error's `>`: P0002 stands beside it.
+    let deep = "(".repeat(127) + "1" + ")".repeat(127)
+    let expected = ast_lines(
+        [
+            "(File)",
+            "PARSE 19 20 expected a type (in type arguments), found `>`",
+            "PARSE 150 151 this is nested too deeply (more than 128 levels)",
+        ],
+    )
+    assert_eq(dump_ast("fn f() { x as A<(B<>), " + deep + "> }\n"), expected)
+}
+
+@test
 fn attributes_take_strings_and_go_before_members() {
     // An attribute's argument is an identifier or a string, plain or raw,
     // escapes read; attributes go before an impl's methods and consts and
@@ -257,4 +272,181 @@ fn an_attributes_missing_name_and_missing_paren_say_in_once() {
         ],
     )
     assert_eq(dump_ast("@x(a\nfn main() { }\n"), expected)
+}
+
+/// The parse errors of `source`, as a dump lists them.
+fn parse_errors(source: String) -> String {
+    let mut errors = StringBuilder::new()
+    for line in dump_ast(source).split("\n") {
+        if line.starts_with("PARSE ") {
+            errors.push(line)
+            errors.push("\n")
+        }
+    }
+    errors.to_string()
+}
+
+@test
+fn a_type_parameter_list_needs_a_name_and_its_closing_bracket() {
+    // A `>` that is missing is said once, and not after a missing name.
+    assert_eq(
+        parse_errors("fn f<T(x: T) {}"),
+        "PARSE 6 7 expected `>` (in type parameters), found `(`\n",
+    )
+    assert_eq(
+        parse_errors("fn f<T"),
+        "PARSE 6 6 expected `>` (in type parameters), found end of file\n",
+    )
+    assert_eq(
+        parse_errors("fn f<T: A<Int>>(x: T)"),
+        "PARSE 9 10 expected `>` (in type parameters), found `<`\n",
+    )
+    assert_eq(
+        parse_errors("fn f<T, (x: T) {}"),
+        "PARSE 8 9 expected identifier (in type parameter), found `(`\n",
+    )
+    assert_eq(
+        parse_errors("fn f<>() {}"),
+        "PARSE 5 6 expected identifier (in type parameter), found `>`\n",
+    )
+    assert_eq(
+        parse_errors("trait A { fn m<T(self) {} }"),
+        "PARSE 16 17 expected `>` (in type parameters), found `(`\n",
+    )
+    assert_eq(parse_errors("fn f<T,>() {}"), "")
+}
+
+@test
+fn a_bound_needs_a_trait_and_a_path_a_name() {
+    // An import's `::` before `{` is the one that needs no name.
+    assert_eq(parse_errors("fn f<T:>() {}"), "PARSE 7 8 expected a trait (after `:`), found `>`\n")
+    assert_eq(
+        parse_errors("trait A: B + { }"),
+        "PARSE 13 14 expected a trait (after `+`), found `{`\n",
+    )
+    assert_eq(
+        parse_errors("trait A { type I: }"),
+        "PARSE 18 19 expected a trait (after `:`), found `}`\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { x::y:: }"),
+        "PARSE 16 17 expected a name (after `::`), found `}`\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { let r = R:: { a: 1 } }"),
+        "PARSE 21 22 expected a name (after `::`), found `{`\n",
+    )
+    assert_eq(
+        parse_errors("import a::b::as c"),
+        "PARSE 13 15 expected a name (after `::`), found `as`\n",
+    )
+    assert_eq(parse_errors("import a::{b}\nimport a::{}"), "")
+}
+
+@test
+fn type_arguments_are_not_empty_and_close_no_other_list() {
+    // The `>>` that closes one list and no other is an error at its second
+    // half, inside other brackets and in a method that is read twice too.
+    assert_eq(
+        parse_errors("fn f(x: Int<>) {}"),
+        "PARSE 12 13 expected a type (in type arguments), found `>`\n",
+    )
+    assert_eq(
+        parse_errors("fn f(x: Vec<Int>>, y: Vec<Vec<Int>>) {}"),
+        "PARSE 16 17 this `>` closes no list of type arguments\n",
+    )
+    assert_eq(
+        parse_errors("fn f(x: Vec<(Vec<Int>>, Int)>) {}"),
+        "PARSE 21 22 this `>` closes no list of type arguments\n",
+    )
+    assert_eq(
+        parse_errors("trait A { fn m(self, x: Vec<Int>>) {}\n fn n(self, y: Vec<Int>) {} }"),
+        "PARSE 32 33 this `>` closes no list of type arguments\n",
+    )
+    assert_eq(parse_errors("fn f(a: Vec<Vec<Vec<Int>>>, b: Vec<fn() -> Vec<Int>>) {}"), "")
+    // After an expression's `as` it is a shift, and the `<` a comparison.
+    assert_eq(
+        parse_errors(
+            "fn f() { let a = x as Int < b >> 1\n g(x as Int < b, c >> 1)\n let d = x as Vec<Vec<Int>> }",
+        ),
+        "",
+    )
+}
+
+@test
+fn a_question_mark_after_two_closed_lists_is_the_outer_types() {
+    let glued = dump_ast("fn f(x: Vec<Vec<Int>>?) {}")
+    assert(glued.contains("(Type.Optional 8..22"), glued)
+    assert(!glued.contains("(Type.Optional 12"), glued)
+    let inner = dump_ast("fn f(x: Vec<Vec<Int>?>) {}")
+    assert(inner.contains("(Type.Optional 12..21"), inner)
+}
+
+@test
+fn a_variants_fields_need_their_closing_parenthesis() {
+    assert_eq(
+        parse_errors("type T = | X(Int | Y"),
+        "PARSE 17 18 expected `)` (in variant fields), found `|`\n",
+    )
+    assert_eq(
+        parse_errors("type T = | X(Int, | Y"),
+        "PARSE 18 19 expected type (in variant field type), found `|`\n",
+    )
+    assert_eq(parse_errors("type T = | X(Int,) | Y()"), "")
+}
+
+@test
+fn an_impls_trait_is_a_name_with_no_type_arguments() {
+    // The `impl` with no trait's name is read to its end and left out, at the
+    // top and in a block.
+    assert_eq(
+        parse_errors("impl a::B<Int> for c::D {}"),
+        "PARSE 5 14 a trait takes no type arguments: write `impl a::B for c::D`\n",
+    )
+    assert_eq(
+        parse_errors("impl<T> A<T> for Vec<T> {}"),
+        "PARSE 8 12 a trait takes no type arguments: write `impl A for …`\n",
+    )
+    assert_eq(
+        parse_errors("impl [A] for Int { fn m(self) -> Int { = } }\nfn main() {}"),
+        "PARSE 5 8 expected a trait's name before `for`\nPARSE 39 40 expected expression (in statement), found `=`\n",
+    )
+    assert_eq(
+        parse_errors("fn main() {\n impl (A, B) for Int { fn m(self) {} }\n let x = { 1 }\n}"),
+        "PARSE 18 24 expected a trait's name before `for`\n",
+    )
+}
+
+@test
+fn a_range_pattern_has_both_its_ends() {
+    assert_eq(
+        parse_errors("fn f() { match x { 1.. => 1 } }"),
+        "PARSE 23 25 a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { match x { (1..=, 2) => 1 } }"),
+        "PARSE 24 25 a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { match x { 'a'..= => 1 } }"),
+        "PARSE 26 28 a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { match x { 1..N => 1 } }"),
+        "PARSE 22 23 a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end\nPARSE 22 23 expected `=>` (in match arm), found identifier\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { match x { 1.. =2 => 1 } }"),
+        "PARSE 23 24 a range pattern needs a number or a character at both ends: write `1..=9`, or `n if n >= 1` for no upper end\nPARSE 23 24 expected `=>` (in match arm), found `=`\n",
+    )
+    // Both ends are written: what is wrong is that a pattern has no `-`.
+    assert_eq(
+        parse_errors("fn f() { match x { 0..=-1 => 1 } }"),
+        "PARSE 23 24 a pattern has no negative numbers: use a guard, such as `n if n >= -5 && n <= -1`\n",
+    )
+    assert_eq(
+        parse_errors("fn f() { let 1..-1 = n }"),
+        "PARSE 16 17 a pattern has no negative numbers: use a guard, such as `n if n >= -5 && n <= -1`\n",
+    )
+    assert_eq(parse_errors("fn f() { match x { 1..2 | 3..=4 => 1\n 'a'..='z' => 2 } }"), "")
 }

@@ -1,0 +1,2 @@
+// The file ends where the upper end should be.
+fn f(x: Int) -> Int { match x { 1..

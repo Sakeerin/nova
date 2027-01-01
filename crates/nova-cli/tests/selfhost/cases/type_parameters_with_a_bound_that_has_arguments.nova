@@ -1,0 +1,4 @@
+// A trait takes no type arguments: the list ends before the `<`, and the `(` it
+// lacks there too is not a second error.
+fn f<T: Iterator<Int>>(x: T) -> Int { 1 }
+fn main() {}

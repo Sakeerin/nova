@@ -1,0 +1,12 @@
+// A `?` after a `>>` is the whole type's, as after `> >`, and one between
+// them the inner type's.
+
+fn a(x: Vec<Vec<Int>>?) {}
+
+fn b(x: Vec<Vec<Int> >?) {}
+
+fn c(x: Vec<Vec<Int>?>) {}
+
+fn d(x: Vec<Vec<Vec<Int>>?>??) {}
+
+fn e(x: Vec<(Vec<Vec<Int>>?, Int)>?) -> Option<Option<Int>>? { x }

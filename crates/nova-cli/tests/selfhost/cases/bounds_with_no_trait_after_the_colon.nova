@@ -1,0 +1,8 @@
+// A `:` with no trait after it: P0001 at the token found there.
+fn f<T:>(x: T) {}
+fn g<T:, U>(x: T) {}
+trait A: { fn m(self) }
+fn h<T>(x: T) where T: {}
+trait B { type I:
+ fn m(self) }
+fn main() {}

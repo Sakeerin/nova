@@ -1,0 +1,9 @@
+// A `::` with no name after it, in an expression, a type, a bound and a module.
+// In an expression the path is what came before, and the text goes on from there.
+module a::
+import b::c:: as d
+fn f(x: Int::) { x:: }
+fn g() { h(x::) + x::y::(1) }
+fn i<T: A::>(x: T) {}
+fn j() { x::=1
+    let r = R:: { a: 1 } }

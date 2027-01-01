@@ -1,0 +1,2 @@
+// The file ends inside a type parameter list: one error for the `>`.
+fn f<T

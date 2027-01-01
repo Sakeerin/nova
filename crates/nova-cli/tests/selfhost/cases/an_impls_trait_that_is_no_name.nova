@@ -1,0 +1,8 @@
+// A type that is no name where the trait's should be: the body is read, with its
+// own errors, the `impl` is left out of the tree, and what follows is read.
+impl [A] for Int { fn m(self) -> Int { = } }
+impl A? for Int {}
+fn main() {
+    impl (A, B) for Int { fn m(self) {} }
+    let x = { 1 }
+}

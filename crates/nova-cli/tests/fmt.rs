@@ -160,6 +160,15 @@ fn a_file_with_a_syntax_error_is_left_untouched_and_the_rest_are_formatted() {
     assert!(stderr(&out).contains("P0001"), "{}", stderr(&out));
     assert_eq!(read(&broken), bad);
     assert_eq!(read(&good), FORMATTED);
+    // A pattern has no `-`: this was `let 1` and `-1 = n`, and written so.
+    let bad = "fn main() {\n    let 1..-1 = n\n}\n";
+    write(&dir, "a.nova", bad);
+    let out = nova().arg("fmt").arg(&dir).assert().code(2);
+    let said = "error[P0001]: a pattern has no negative numbers: use a guard, such as \
+                `n if n >= -5 && n <= -1`";
+    assert!(stderr(&out).contains(said), "{}", stderr(&out));
+    assert_eq!(stderr(&out).matches("error[").count(), 1);
+    assert_eq!(read(&broken), bad);
     // With `--check`, the error outranks a file that would change.
     write(&dir, "b.nova", UNFORMATTED);
     nova().arg("fmt").arg("--check").arg(&dir).assert().code(2);

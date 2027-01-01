@@ -225,11 +225,25 @@ fn a_long_where_clause_takes_lines_of_its_own() {
 }
 
 #[test]
-fn an_impl_keeps_its_traits_type_arguments() {
+fn an_impl_whose_trait_has_type_arguments_is_refused() {
+    let source = "impl Into<String> for Name { fn into(self) -> String { self.value } }\n";
+    match nova_fmt::format(source) {
+        Err(nova_fmt::FormatError::Syntax { rendered, .. }) => assert!(
+            rendered.contains("a trait takes no type arguments: write `impl Into for Name`"),
+            "{rendered}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `>>?` once printed as `>?>`, another type, and `> >?` was refused.
+#[test]
+fn an_optional_type_that_ends_in_two_lists_keeps_its_question_mark() {
     assert_formats(
-        "impl Into<String> for Name { fn into(self) -> String { self.value } }\n",
-        "impl Into<String> for Name {\n    fn into(self) -> String { self.value }\n}\n",
+        "fn f(x: Vec<Vec<Int> >?, y: Vec<Vec<Int>?>) {}\n",
+        "fn f(x: Vec<Vec<Int>>?, y: Vec<Vec<Int>?>) {}\n",
     );
+    assert_stable("fn f(x: Vec<Vec<Int>>?) {}\n");
 }
 
 #[test]

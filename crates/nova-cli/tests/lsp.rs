@@ -439,6 +439,25 @@ fn completion_works_in_a_file_with_a_syntax_error() {
     assert_eq!(push["detail"], "fn push(mut self, x: T)");
 }
 
+/// A path being typed, `Shape::`, is a P0001 (6.7c0 spec §3.7), and the tree
+/// keeps the path before it, so its completions are there all the same.
+#[test]
+fn completion_after_a_path_with_no_name_yet_offers_the_variants() {
+    let text = "type Shape = | Circle(Int) | Empty\n\nfn main() {\n    let s = Shape::\n}\n";
+    let (mut client, uri) = loose("path-typed", text);
+    let names = labels(&complete(&mut client, &uri, after(text, "Shape::")));
+    for want in ["Circle", "Empty"] {
+        assert!(names.contains(&want.to_string()), "{want}: {names:?}");
+    }
+    let diagnostics = client.diagnostics(&uri, nonempty);
+    let codes = codes(&diagnostics);
+    assert_eq!(
+        codes.iter().filter(|c| *c == "P0001").count(),
+        1,
+        "{diagnostics}"
+    );
+}
+
 #[test]
 fn completion_after_a_dot_followed_by_a_name_on_the_next_line() {
     let text = "fn main() {\n    let s = \"a\"\n    s.\n    println(\"x\")\n}\n";

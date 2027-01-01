@@ -1,0 +1,4 @@
+// A comma after the last name is right.
+fn f<T,>(x: T) {}
+record R<A, B,> { a: A, b: B }
+fn main() {}

@@ -1,0 +1,8 @@
+// `<>` holds no name, which is an error on each of the declarations that take a
+// list; a comma after the last name is right.
+fn f<>() {}
+record R<> { a: Int }
+type S<> = Int
+trait A<> { fn m<>(self) {} }
+impl<> R { fn n<>(self) {} }
+fn main() {}

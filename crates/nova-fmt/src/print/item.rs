@@ -403,10 +403,6 @@ impl<'s, 't> Printer<'s, 't> {
             text(" "),
         ];
         if let Some(tr) = &i.trait_ {
-            // As written: the parser keeps the trait's path but drops its
-            // type arguments (`grammar.rs:2511-2515`), so `impl Into<String>
-            // for X` printed from the AST would lose `<String>`, and the
-            // self-check could not notice.
             head.push(self.leading(tr.span.start));
             head.push(self.verbatim(tr.span));
             head.push(text(" for "));

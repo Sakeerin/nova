@@ -1,0 +1,5 @@
+// A `+` with no trait after it.
+fn f<T: A + >(x: T) {}
+trait C: A + B + {}
+fn h<T>(x: T) where T: A + {}
+fn main() {}

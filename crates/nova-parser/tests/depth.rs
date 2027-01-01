@@ -409,6 +409,26 @@ fn a_rolled_back_crossing_stands_only_if_the_tokens_fail_the_other_way() {
     }
 }
 
+/// Read the other way, the tokens may fail where the abandoned attempt
+/// already gave an error, one before its crossing, which stays: they fail
+/// there all the same, so the crossing stands.
+#[test]
+fn a_failure_where_an_error_was_given_before_the_crossing_lets_it_stand() {
+    let body = |n: usize| format!("x as A<(B<>), {}leaf{}>", rep("(", n), rep(")", n));
+    for (n, codes) in [
+        (MAX_DEPTH - 2, vec!["P0001"]),
+        (MAX_DEPTH - 1, vec!["P0001", "P0002"]),
+    ] {
+        let src = in_body(body(n));
+        let (names, errors) = parse_src(src.clone());
+        let found: Vec<&str> = errors.iter().map(|e| e.code()).collect();
+        assert_eq!(found, codes, "{n}: {errors:?}");
+        let at = src.find(">)").expect("the empty list's end");
+        assert_eq!(errors[0].span().start as usize, at);
+        assert_eq!(names.len(), 2 - codes.len());
+    }
+}
+
 /// A call directly after any `.` postfix, `.await` or a tuple index as
 /// well as a field, counts with it, as a method call's `(…)` with its
 /// `.name`: after a name, 129 `.await()`s or `.0()`s parse, and 130 are

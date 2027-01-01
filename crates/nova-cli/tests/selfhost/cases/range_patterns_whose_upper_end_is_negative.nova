@@ -1,0 +1,20 @@
+// A range pattern with both its ends written, the upper one negative: the
+// error is at the `-`, once, and says that no pattern has one, not that an
+// end is missing. `let 1` and `-1 = n` would be two statements, with none.
+
+fn arm(n: Int) -> Int {
+    match n {
+        0..=-1 => 1
+        _ => 4
+    }
+}
+
+fn nested(n: Int) -> Int { match n { Some('a'..=-1) => 3, _ => 4 } }
+
+fn or(n: Int) -> Int { match n { 5 | 1..-1 => 3, _ => 4 } }
+
+fn bound(n: Int) {
+    let 1..-1 = n
+    let (a, 1..=-1) = (n, n)
+    for 'a'..=-1 in n {}
+}

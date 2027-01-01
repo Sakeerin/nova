@@ -1,0 +1,8 @@
+// A type parameter list with no `>`: P0001 at the token found there, and the
+// function is read on.
+fn f<T(x: T) -> T { x }
+record R<T { a: T }
+type S<T = Int
+trait A { fn m<U(self, x: U) {} }
+impl R<Int> { fn n<U: A(self) {} }
+fn main() {}

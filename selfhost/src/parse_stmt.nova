@@ -44,7 +44,7 @@ impl Parser {
                         _ => stmts.push(stmt)
                     }
                 }
-                None => self.sync_to_stmt_boundary()
+                None => if !self.take_left_out() { self.sync_to_stmt_boundary() }
             }
         }
 

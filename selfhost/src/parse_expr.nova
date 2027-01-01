@@ -264,7 +264,10 @@ impl Parser {
         while true {
             if self.eat(As).is_some() {
                 if !self.deeper() { return None }
-                let ty = self.parse_type_here(ctx)?
+                self.in_cast = true
+                let read = self.parse_type_here(ctx)
+                self.in_cast = false
+                let ty = read?
                 let span = start.merge(ty.span)
                 expr = Spanned::new(ExprCast(expr, ty), span)
             } else {
@@ -439,13 +442,7 @@ impl Parser {
                                 // An unfinished `foo.` keeps its receiver, so
                                 // an editor can complete after the `.`. The
                                 // error is the one `parse_ident` reports.
-                                self.errors.push(
-                                    Expected(
-                                        "identifier (in field access)",
-                                        self.peek().description(),
-                                        self.peek_span(),
-                                    ),
-                                )
+                                self.expected("identifier (in field access)")
                                 let dot_end = self.tokens.at(self.pos - 1).span.end
                                 let gap = Span { start: dot_end, end: dot_end }
                                 expr = Spanned::new(
@@ -602,7 +599,7 @@ impl Parser {
 
             // Path or record literal
             Ident(_) | SelfLower | SelfUpper => {
-                let path = self.parse_path(ctx)?
+                let path = self.parse_path(ctx, false)?
                 let path_end = self.prev_span_or(start)
 
                 // Record literal: `Type { field: val, ... }`, only when not
@@ -616,10 +613,7 @@ impl Parser {
             }
 
             _ => {
-                let span = self.peek_span()
-                self.errors.push(
-                    Expected("expression (in ${ctx})", self.peek().description(), span),
-                )
+                self.expected("expression (in ${ctx})")
                 None
             }
         }
